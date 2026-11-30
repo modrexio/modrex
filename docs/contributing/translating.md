@@ -1,7 +1,8 @@
 # Translating Modrex
 
 You can contribute a translation without building Modrex or installing its development tools.
-The optional commands below need only [Bun](https://bun.sh), with no `bun install`.
+The optional commands below need [Bun](https://bun.sh). Run `bun install` once first, and run
+the commands from the repository root.
 The language files are in [`apps/desktop/src/renderer/src/i18n`](../../apps/desktop/src/renderer/src/i18n).
 See the [translation status](../../README.md#translations) for the languages currently available and
 their key coverage.

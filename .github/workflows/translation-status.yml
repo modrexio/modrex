@@ -6,6 +6,7 @@ on:
         paths:
             - 'apps/desktop/src/renderer/src/i18n/*.json'
             - 'apps/desktop/translation-contributors.generated.json'
+            - 'apps/desktop/package.json'
             - 'lexmit.config.json'
             - '.github/workflows/translation-status.yml'
     schedule:
@@ -17,13 +18,12 @@ permissions:
 
 jobs:
     update-readme:
-        # Keep both versions equal to the lexmit script and the @shulha/lexmit dependency in
-        # apps/desktop/package.json, so the bot writes exactly what the local commands check.
-        uses: ShulhaOleh/lexmit/.github/workflows/translation-status.yml@v0.1.0
+        # Must name the @shulha/lexmit version pinned in package-json.
+        uses: ShulhaOleh/lexmit/.github/workflows/translation-status.yml@v0.3.0
         permissions:
             contents: write
         with:
-            lexmit-version: 0.1.0
+            package-json: apps/desktop/package.json
         secrets:
             # The main ruleset exempts this deploy key, because it cannot exempt the workflow token.
             push-key: ${{ secrets.MAIN_PUSH_KEY }}

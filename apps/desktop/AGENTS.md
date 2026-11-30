@@ -158,9 +158,9 @@ remount on language switch) is documented in `src/renderer/src/AGENTS.md`. The r
 `AGENTS.md` owns the AI translation policy. Missing keys are valid and use the English
 fallback, and so is a translation awaiting review after an English change.
 
-The tooling is the `@shulha/lexmit` package. Every `bun i18n:*` script runs it through the
-pinned `lexmit` script, `bun i18n:help` lists the commands, and
-`docs/architecture/i18n-ownership.md` describes the wiring and the versions to bump together.
+The tooling is the `@shulha/lexmit` package. Every `bun i18n:*` script runs its installed
+`lexmit` command, `bun i18n:help` lists the commands, and
+`docs/architecture/i18n-ownership.md` describes the wiring and how upgrades stay in step.
 Its hints name translator commands as `lexmit translate de`, which run here as
 `bun i18n:translate de`. The `translation-status` workflow rewrites the README translation block
 and the status SVGs in `assets/i18n/status/` after locale changes reach `main`, so manual edits to
