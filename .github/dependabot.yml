@@ -1,5 +1,16 @@
 version: 2
 
+# Bumps lexmit's npm pin and workflow tag in one pull request, so the bun and github-actions
+# entries below ignore lexmit. check-lexmit enforces that the two match.
+multi-ecosystem-groups:
+    lexmit:
+        schedule:
+            interval: monthly
+        commit-message:
+            prefix: chore(deps)
+        labels:
+            - dependencies
+
 updates:
     - package-ecosystem: bun
       directory: /
@@ -13,6 +24,7 @@ updates:
           - dependency-name: typescript
             update-types:
                 - version-update:semver-major
+          - dependency-name: '@shulha/lexmit'
       groups:
           npm-all:
               patterns:
@@ -20,6 +32,12 @@ updates:
               update-types:
                   - minor
                   - patch
+
+    - package-ecosystem: bun
+      directory: /apps/desktop
+      patterns:
+          - '@shulha/lexmit'
+      multi-ecosystem-group: lexmit
 
     - package-ecosystem: cargo
       directory: /apps/desktop/src-tauri
@@ -58,10 +76,18 @@ updates:
           prefix: chore(deps)
       labels:
           - dependencies
+      ignore:
+          - dependency-name: 'ShulhaOleh/lexmit*'
       groups:
           actions-all:
               patterns:
                   - '*'
+
+    - package-ecosystem: github-actions
+      directory: /.github/workflows
+      patterns:
+          - 'ShulhaOleh/lexmit*'
+      multi-ecosystem-group: lexmit
 
     - package-ecosystem: rust-toolchain
       directory: /

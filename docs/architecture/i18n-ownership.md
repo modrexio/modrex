@@ -21,6 +21,7 @@ Modrex wires it in.
 
 ## Upgrading lexmit
 
-The workflow tag must name the same version as the dependency. To upgrade, change both, run
-`bun install`, then `bun run i18n:check-readonly`. A new version can change the README table,
-which the bot rewrites after the change reaches `main`.
+The workflow tag must name the same version as the dependency, which `bun run check-lexmit`
+enforces in CI. The `lexmit` group in `.github/dependabot.yml` bumps both in one pull request. To
+upgrade by hand, change both, run `bun install`, then `bun run i18n:check-readonly`. A new
+version can change the README table, which the bot rewrites after the change reaches `main`.
