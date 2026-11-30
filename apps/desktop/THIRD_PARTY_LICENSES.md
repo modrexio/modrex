@@ -1505,7 +1505,7 @@ SOFTWARE.
 
 ---
 
-### @shulha/lexmit 0.1.0
+### @shulha/lexmit 0.3.0
 
 **License:** MIT
 
