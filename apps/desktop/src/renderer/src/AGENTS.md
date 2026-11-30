@@ -93,8 +93,8 @@ alongside the other renderer modules.
 
 **No manual locale registry.** `locales.ts` discovers every file in `i18n/*.json` at build
 time via `import.meta.glob` — a locale exists the moment its JSON file exists, nothing else
-declares it. Its display name comes from `Intl.DisplayNames` (a language's name in its own
-language, e.g. `uk` → "українська"), so there's no hand-maintained label either. Adding a
+declares it. Its display name comes from lexmit's `localeNativeName` (a language's name in its own
+language, e.g. `uk` → "Українська", `zh-CN` → "简体中文"), so there's no hand-maintained label either. Adding a
 language is exactly one new file — see `CONTRIBUTING.md` for the contributor-facing steps.
 `en.json` is the canonical key set; every other locale is a `DeepPartial` of it, and a key
 missing from a translation falls back to English at runtime, and to the raw key only when

@@ -12,7 +12,8 @@ Modrex wires it in.
 - The `@shulha/lexmit` dependency in `apps/desktop/package.json` is the one version pin. Every
   `bun i18n:*` script runs the `lexmit` command it installs, so translators run `bun install`
   first.
-- The renderer imports `@shulha/lexmit/runtime` to turn stored values into displayed text.
+- The renderer imports `@shulha/lexmit/runtime` to turn stored values into displayed text and to
+  name languages, so the app and the README table agree.
 - `.github/workflows/translation-status.yml` calls lexmit's reusable workflow, which installs the
   version pinned in `apps/desktop/package.json`. It pushes with the `MAIN_PUSH_KEY` deploy key,
   because the main ruleset can exempt that key but not the workflow token.

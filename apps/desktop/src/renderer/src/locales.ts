@@ -1,8 +1,9 @@
+import { localeNativeName } from '@shulha/lexmit/runtime'
+
 // Locale ids are discovered from the files in i18n/ rather than declared in a manual
 // registry, so adding a language is exactly one new JSON file, with no list to edit and
-// forget. Native display names come from Intl.DisplayNames (built into every modern
-// webview) instead of a hand-maintained label, so there is nothing to keep in sync there
-// either.
+// forget. Native display names come from lexmit's runtime, the same names the README
+// translation table shows, so there is no hand-maintained label either.
 
 export type LocaleId = string
 
@@ -53,19 +54,6 @@ export function matchLocale(value: string, available: readonly LocaleId[]): Loca
     }
 
     return null
-}
-
-export function localeNativeName(id: LocaleId): string {
-    let name: string
-    try {
-        name = new Intl.DisplayNames([id], { type: 'language' }).of(id) ?? id
-    } catch {
-        return id
-    }
-    // Some languages (e.g. Russian) don't capitalize their own name in running text, but
-    // every language picker (Windows, Android, this app's own reference points) shows each
-    // entry capitalized as a label, which is a UI convention, not a grammar rule.
-    return name.charAt(0).toLocaleUpperCase(id) + name.slice(1)
 }
 
 export function localeLabel(id: LocaleId): string {
