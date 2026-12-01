@@ -5648,7 +5648,7 @@ Used by: moxcms 0.8.1, pxfm 0.1.30
 
 ## Apache License 2.0
 
-Used by: lzma-rust2 0.23.0, sevenz-rust 0.6.1
+Used by: lzma-rust2 0.25.0, sevenz-rust 0.6.1
 
 ```
                                  Apache License
@@ -7281,7 +7281,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## MIT License
 
-Used by: cc 1.2.64, cfg-if 1.0.4, filetime 0.2.29, find-msvc-tools 0.1.9, jobserver 0.1.34, openssl-probe 0.2.1, pkg-config 0.3.33, socket2 0.6.4, toml_datetime 0.6.3
+Used by: cc 1.2.64, cfg-if 1.0.4, filetime 0.2.30, find-msvc-tools 0.1.9, jobserver 0.1.34, openssl-probe 0.2.1, pkg-config 0.3.33, socket2 0.6.4, toml_datetime 0.6.3
 
 ```
 Copyright (c) 2014 Alex Crichton
@@ -7481,7 +7481,7 @@ THE SOFTWARE.
 
 ## MIT License
 
-Used by: bitflags 1.3.2, bitflags 2.13.0, getopts 0.2.24, glob 0.3.3, log 0.4.34, num-bigint 0.4.8, num-complex 0.4.6, num-integer 0.1.46, num-iter 0.1.46, num-rational 0.4.2, num-traits 0.2.19, num 0.4.3, regex-automata 0.4.14, regex-syntax 0.8.11, regex 1.12.4
+Used by: bitflags 1.3.2, bitflags 2.13.0, getopts 0.2.24, glob 0.3.3, log 0.4.35, num-bigint 0.4.8, num-complex 0.4.6, num-integer 0.1.46, num-iter 0.1.46, num-rational 0.4.2, num-traits 0.2.19, num 0.4.3, regex-automata 0.4.14, regex-syntax 0.8.11, regex 1.12.4
 
 ```
 Copyright (c) 2014 The Rust Project Developers
@@ -7516,7 +7516,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## MIT License
 
-Used by: uuid 1.29.0
+Used by: uuid 1.29.3
 
 ```
 Copyright (c) 2014 The Rust Project Developers
@@ -7732,7 +7732,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## MIT License
 
-Used by: flate2 1.1.10
+Used by: flate2 1.1.11
 
 ```
 Copyright (c) 2014-2026 Alex Crichton
@@ -10352,7 +10352,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## MIT License
 
-Used by: chacha20 0.10.1
+Used by: chacha20 0.10.1, zeroize_derive 1.5.0
 
 ```
 Copyright (c) 2019-2026 The RustCrypto Project Developers
@@ -11109,7 +11109,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ## MIT License
 
-Used by: libc 0.2.186
+Used by: libc 0.2.191
 
 ```
 Copyright (c) The Rust Project Developers
@@ -11283,7 +11283,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ## MIT License
 
-Used by: rand 0.10.3
+Used by: rand 0.10.4
 
 ```
 Copyright 2018 Developers of the Rand project
@@ -11734,7 +11734,7 @@ SOFTWARE.
 
 ## MIT License
 
-Used by: crc32fast 1.5.3
+Used by: crc32fast 1.5.6
 
 ```
 MIT License
@@ -12502,7 +12502,7 @@ SOFTWARE.
 
 ## MIT License
 
-Used by: jmap 0.1.0, oodle_loader 0.2.3, repak 0.2.3, retoc 0.1.5, ser-hex 0.1.0, modrex 0.17.0, modrex-game-package 0.0.0, brotli-decompressor 5.0.3, brotli-decompressor 6.0.1, cargo_toml 1.0.1, chrono 0.4.45, dlopen2 0.8.2, dlopen2_derive 0.4.3, dpi 0.1.2, minisign-verify 0.3.0, pariter 0.5.1, siphasher 1.0.3, specta-macros 2.0.0-rc.25, specta-serde 0.0.12, specta-typescript 0.0.12, specta-util 0.0.12, specta 2.0.0-rc.25, tauri-plugin-deep-link 2.6.1, tauri-plugin-dialog 2.8.4, tauri-plugin-fs 2.7.1, tauri-plugin-log 2.10.1, tauri-plugin-single-instance 2.5.3, tauri-plugin-updater 2.14.1, tauri-plugin 2.7.1, tauri-specta-macros 2.0.0-rc.25, tauri-specta 2.0.0-rc.25, unrar_sys 0.5.8, webview2-com-macros 0.8.1, webview2-com-sys 0.39.1, webview2-com 0.39.1, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.2.1, windows-numerics 0.3.1, windows-registry 0.6.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.52.0, windows-sys 0.59.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows-version 0.1.7, windows 0.62.2, windows_x86_64_gnu 0.52.6, windows_x86_64_msvc 0.52.6
+Used by: jmap 0.1.0, oodle_loader 0.2.3, repak 0.2.3, retoc 0.1.5, ser-hex 0.1.0, modrex 0.17.0, modrex-game-package 0.0.0, brotli-decompressor 5.0.3, brotli-decompressor 6.0.1, cargo_toml 1.0.1, chrono 0.4.45, dlopen2 0.8.2, dlopen2_derive 0.4.3, dpi 0.1.2, minisign-verify 0.3.0, pariter 0.5.1, siphasher 1.0.3, specta-macros 2.0.0-rc.25, specta-serde 0.0.12, specta-typescript 0.0.12, specta-util 0.0.12, specta 2.0.0-rc.25, tauri-plugin-deep-link 2.6.1, tauri-plugin-dialog 2.8.4, tauri-plugin-fs 2.7.1, tauri-plugin-log 2.10.2, tauri-plugin-single-instance 2.5.3, tauri-plugin-updater 2.14.1, tauri-plugin 2.7.1, tauri-specta-macros 2.0.0-rc.25, tauri-specta 2.0.0-rc.25, unrar_sys 0.5.8, webview2-com-macros 0.8.1, webview2-com-sys 0.39.1, webview2-com 0.39.1, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.2.1, windows-numerics 0.3.1, windows-registry 0.6.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.52.0, windows-sys 0.59.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows-version 0.1.7, windows 0.62.2, windows_x86_64_gnu 0.52.6, windows_x86_64_msvc 0.52.6
 
 ```
 MIT License
@@ -13074,7 +13074,7 @@ SOFTWARE.
 
 ## MIT License
 
-Used by: zip 9.1.3
+Used by: zip 9.7.3
 
 ```
 The MIT License (MIT)
@@ -13280,7 +13280,7 @@ SOFTWARE.
 
 ## MIT License
 
-Used by: sysinfo 0.40.0
+Used by: sysinfo 0.40.4
 
 ```
 The MIT License (MIT)
