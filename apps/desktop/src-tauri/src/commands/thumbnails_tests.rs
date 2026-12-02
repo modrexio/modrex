@@ -1,11 +1,16 @@
 use super::{cleanup_dir, is_safe_thumb_filename, sanitize_thumb_filename, thumb_content_type};
-use filetime::FileTime;
+use std::fs::File;
 use std::time::{Duration, SystemTime};
 use tempfile::tempdir;
 
 fn set_mtime_days_ago(path: &std::path::Path, days: u64) {
     let t = SystemTime::now() - Duration::from_secs(days * 24 * 60 * 60);
-    filetime::set_file_mtime(path, FileTime::from_system_time(t)).unwrap();
+    File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(t)
+        .unwrap();
 }
 
 #[test]

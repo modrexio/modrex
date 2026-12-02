@@ -252,12 +252,17 @@ fn a_change_rehashes_even_when_size_and_time_look_unchanged() {
     let fixture = Fixture::new();
     fixture.install("pakchunk99-New_P.pak", b"new mod").unwrap();
     let active = fixture.paks.join("pakchunk99-New_P.pak");
-    let modified = filetime::FileTime::from_last_modification_time(&fs::metadata(&active).unwrap());
+    let modified = fs::metadata(&active).unwrap().modified().unwrap();
     let scan = NativeGuard::load_for_scan(fixture.game_path(), &XBOX_PAK_ENGINE).unwrap();
     assert!(!scan.protects(&active).unwrap());
 
     fs::write(&active, b"new MOD").unwrap();
-    filetime::set_file_mtime(&active, modified).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&active)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
     let error = install::uninstall_mod_op(
         fixture.game_path(),
         &fixture.state_path,
