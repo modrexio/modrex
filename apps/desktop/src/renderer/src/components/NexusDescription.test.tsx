@@ -175,7 +175,7 @@ describe('NexusDescription', () => {
 
     it('leaves an unknown or malformed entity as its literal text', () => {
         const { container } = render(
-            <NexusDescription text="&notreal; &#xD800; &#1114112; &amp;notreal;" />
+            <NexusDescription text={'&notreal; &#xD800; &#1114112; &amp;notreal;'} />
         )
         expect(container.textContent).toBe('&notreal; &#xD800; &#1114112; &notreal;')
     })

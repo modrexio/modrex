@@ -227,7 +227,7 @@ Apache License
 
 ---
 
-### @tauri-apps/api 2.12.4
+### @tauri-apps/api 2.13.0
 
 **License:** Apache-2.0 OR MIT
 
@@ -292,7 +292,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ---
 
-### simple-icons 16.36.0
+### simple-icons 16.38.1
 
 **License:** CC0-1.0
 
@@ -355,7 +355,7 @@ PERFORMANCE OF THIS SOFTWARE.
 
 ---
 
-### lucide-react 1.63.0
+### lucide-react 1.81.0
 
 **License:** ISC
 
@@ -1701,7 +1701,7 @@ MIT License
 
 ---
 
-### @types/react 19.3.0
+### @types/react 19.3.3
 
 **License:** MIT
 
@@ -2511,7 +2511,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ---
 
-### hast-util-to-jsx-runtime 2.3.6
+### hast-util-to-jsx-runtime 2.3.7
 
 **License:** MIT
 
@@ -2635,7 +2635,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ---
 
-### inline-style-parser 0.2.7
+### inline-style-parser 0.2.9
 
 **License:** MIT
 
@@ -3933,7 +3933,7 @@ SOFTWARE.
 
 ---
 
-### overlayscrollbars 2.17.0
+### overlayscrollbars 2.17.1
 
 **License:** MIT
 
@@ -4348,38 +4348,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ---
 
-### style-to-js 1.1.21
-
-**License:** MIT
-
-```
-The MIT License (MIT)
-
-Copyright (c) 2020 Menglin "Mark" Xu <mark@remarkablemark.org>
-
-Permission is hereby granted, free of charge, to any person obtaining
-a copy of this software and associated documentation files (the
-"Software"), to deal in the Software without restriction, including
-without limitation the rights to use, copy, modify, merge, publish,
-distribute, sublicense, and/or sell copies of the Software, and to
-permit persons to whom the Software is furnished to do so, subject to
-the following conditions:
-
-The above copyright notice and this permission notice shall be
-included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
-NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
-LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
-WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-```
-
----
-
-### style-to-object 1.0.14
+### style-to-object 2.0.2
 
 **License:** MIT
 
@@ -4410,7 +4379,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ---
 
-### tailwind-merge 3.7.0
+### tailwind-merge 3.7.1
 
 **License:** MIT
 
@@ -4929,7 +4898,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ---
 
-### @tauri-apps/plugin-log 2.10.1
+### @tauri-apps/plugin-log 2.10.2
 
 **License:** MIT OR Apache-2.0
 
