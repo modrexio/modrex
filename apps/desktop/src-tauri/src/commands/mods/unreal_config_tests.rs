@@ -1,13 +1,23 @@
 use super::*;
 use crate::game_package::ConfigLocation;
-use filetime::{set_file_mtime, FileTime};
+use std::fs::File;
+use std::time::{Duration, UNIX_EPOCH};
 
-fn marker(root: &Path, name: &str, seconds: i64) -> PathBuf {
+fn set_marker_mtime(path: &Path, seconds: u64) {
+    File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(UNIX_EPOCH + Duration::from_secs(seconds))
+        .unwrap();
+}
+
+fn marker(root: &Path, name: &str, seconds: u64) -> PathBuf {
     let directory = root.join(name);
     std::fs::create_dir_all(&directory).unwrap();
     let marker = directory.join("GameUserSettings.ini");
     std::fs::write(&marker, "[Settings]\n").unwrap();
-    set_file_mtime(&marker, FileTime::from_unix_time(seconds, 0)).unwrap();
+    set_marker_mtime(&marker, seconds);
     directory.canonicalize().unwrap()
 }
 
@@ -20,11 +30,7 @@ fn newest_marker_wins_and_is_resolved_again_without_platform_names() {
     assert!(!current.join("Engine.ini").exists());
     let future = marker(temp.path(), "FuturePlatform42", 300);
     assert_eq!(discover(temp.path()).unwrap(), Some(future));
-    set_file_mtime(
-        old.join("GameUserSettings.ini"),
-        FileTime::from_unix_time(400, 0),
-    )
-    .unwrap();
+    set_marker_mtime(&old.join("GameUserSettings.ini"), 400);
     assert_eq!(discover(temp.path()).unwrap(), Some(old));
 }
 
