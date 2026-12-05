@@ -247,7 +247,7 @@ pub(crate) fn sanitize_thumb_filename(raw_path: &str) -> Option<String> {
         .decode_utf8()
         .ok()?;
     let name = decoded.as_ref();
-    if name.is_empty() || name.contains('/') || name.contains('\\') || name.contains("..") {
+    if !is_safe_thumb_filename(name) {
         return None;
     }
     Some(name.to_string())
@@ -271,6 +271,13 @@ pub(crate) fn handle_thumb_protocol(
     app: &AppHandle,
     request: tauri::http::Request<Vec<u8>>,
 ) -> tauri::http::Response<Vec<u8>> {
+    thumb_protocol_response(request, |filename| cache_path(app, filename))
+}
+
+fn thumb_protocol_response(
+    request: tauri::http::Request<Vec<u8>>,
+    resolve_cache_path: impl FnOnce(&str) -> Result<PathBuf, String>,
+) -> tauri::http::Response<Vec<u8>> {
     fn not_found() -> tauri::http::Response<Vec<u8>> {
         tauri::http::Response::builder()
             .status(404)
@@ -281,7 +288,7 @@ pub(crate) fn handle_thumb_protocol(
     let Some(filename) = sanitize_thumb_filename(request.uri().path()) else {
         return not_found();
     };
-    let Ok(path) = cache_path(app, &filename) else {
+    let Ok(path) = resolve_cache_path(&filename) else {
         return not_found();
     };
     match std::fs::read(&path) {

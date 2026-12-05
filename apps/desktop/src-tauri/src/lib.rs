@@ -233,8 +233,11 @@ pub fn run() {
         .manage(commands::startup::StartupState::new(holding))
         .manage(commands::on_open_update::OnOpenUpdate::new(holding))
         .manage(discord_state)
-        .register_uri_scheme_protocol("thumb", |ctx, request| {
-            commands::thumbnails::handle_thumb_protocol(ctx.app_handle(), request)
+        .register_asynchronous_uri_scheme_protocol("thumb", |ctx, request, responder| {
+            let app = ctx.app_handle().clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                responder.respond(commands::thumbnails::handle_thumb_protocol(&app, request));
+            });
         })
         .on_window_event(|window, event| match event {
             WindowEvent::Focused(focused) => commands::analytics::window_focus_changed(
