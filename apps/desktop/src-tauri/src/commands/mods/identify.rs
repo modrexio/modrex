@@ -871,10 +871,8 @@ fn relocate_moved_mods(
     relocated
 }
 
-/// Reconciles untracked entries that are a tracked mod's own files moved on disk (Phase 1,
-/// mutating state.mods in place), then identifies the rest via the index with name, number and
-/// hash fallbacks (Phase 2). Returns the full mod list: tracked entries plus newly identified
-/// ones.
+/// Relocates tracked mods in place and identifies the remaining untracked entries.
+/// Returns surviving tracked records in state order, then discoveries in scan order.
 pub(crate) fn identify_untracked(
     state: &mut ModsState,
     untracked: &[(String, bool, Option<String>)],
@@ -893,6 +891,7 @@ pub(crate) fn identify_untracked(
         .iter()
         .map(|m| (m.uid.clone(), m.clone()))
         .collect();
+    let mut discovered_uids = Vec::new();
 
     for (entry, ((rel_path, enabled, location_tag), sha256)) in
         untracked.iter().zip(sha256s.iter()).enumerate()
@@ -1144,23 +1143,41 @@ pub(crate) fn identify_untracked(
             },
         };
 
-        by_uid.entry(uid.clone()).or_insert(InstalledMod {
-            uid,
-            name,
-            version,
-            filename: filename.clone(),
-            enabled: *enabled,
-            installed_at: now.clone(),
-            file_id,
-            sha256: sha256.clone(),
-            folder_id,
-            location: location_tag.clone(),
-            update_status,
-            ..base
+        by_uid.entry(uid.clone()).or_insert_with(|| {
+            discovered_uids.push(uid.clone());
+            InstalledMod {
+                uid,
+                name,
+                version,
+                filename,
+                enabled: *enabled,
+                installed_at: now.clone(),
+                file_id,
+                sha256: sha256.clone(),
+                folder_id,
+                location: location_tag.clone(),
+                update_status,
+                ..base
+            }
         });
     }
 
-    by_uid.into_values().collect()
+    let mut mods = Vec::with_capacity(by_uid.len());
+    // Visit tracked records in reverse so a duplicate uid keeps its last position.
+    mods.extend(
+        state
+            .mods
+            .iter()
+            .rev()
+            .filter_map(|m| by_uid.remove(&m.uid)),
+    );
+    mods.reverse();
+    mods.extend(
+        discovered_uids
+            .iter()
+            .map(|uid| by_uid.remove(uid).expect("discovery has its own uid")),
+    );
+    mods
 }
 
 // ── Tauri commands ────────────────────────────────────────────────────────────

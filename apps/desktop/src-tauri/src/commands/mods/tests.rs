@@ -2909,6 +2909,76 @@ fn run_identify(
 }
 
 #[test]
+fn identifying_untracked_mods_keeps_the_last_record_with_a_duplicate_uid() {
+    let game = TempDir::new().unwrap();
+    let cfg = engine_for_game("pdth").unwrap();
+    let kept = InstalledMod {
+        uid: "duplicate".into(),
+        filename: "Kept".into(),
+        enabled: true,
+        priority: Some(4),
+        ..InstalledMod::default()
+    };
+    let mut state = ModsState {
+        folders: vec![],
+        mods: vec![
+            InstalledMod {
+                filename: "Dropped".into(),
+                enabled: false,
+                ..kept.clone()
+            },
+            kept.clone(),
+        ],
+    };
+    let mods = identify_untracked(
+        &mut state,
+        &[],
+        &[],
+        &Default::default(),
+        cfg,
+        game.path().to_str().unwrap(),
+        None,
+    );
+    assert_eq!(
+        serde_json::to_value(mods).unwrap(),
+        serde_json::json!([kept])
+    );
+}
+
+#[test]
+fn identifying_untracked_mods_appends_discoveries_after_tied_tracked_records() {
+    let game = TempDir::new().unwrap();
+    let cfg = engine_for_game("pdth").unwrap();
+    let mut state = ModsState {
+        folders: vec![],
+        mods: ["Zulu", "Echo", "Kilo", "Delta", "Bravo", "Lima"]
+            .into_iter()
+            .map(|name| InstalledMod {
+                uid: name.into(),
+                filename: name.into(),
+                priority: Some(4),
+                ..InstalledMod::default()
+            })
+            .collect(),
+    };
+    let mods = identify_untracked(
+        &mut state,
+        &[("Trout".into(), true, None), ("Perch".into(), true, None)],
+        &[None, None],
+        &Default::default(),
+        cfg,
+        game.path().to_str().unwrap(),
+        None,
+    );
+
+    let filenames: Vec<_> = mods.iter().map(|m| m.filename.as_str()).collect();
+    assert_eq!(
+        filenames,
+        ["Zulu", "Echo", "Kilo", "Delta", "Bravo", "Lima", "Trout", "Perch"]
+    );
+}
+
+#[test]
 fn identify_untracked_uses_embedded_id_when_hash_misses() {
     let game = TempDir::new().unwrap();
     make_mod_dir(
@@ -6322,6 +6392,105 @@ fn a_scan_over_a_readable_state_file_writes_back_normally() {
     let saved = read_state(&sp).unwrap();
     assert_eq!(saved.mods.len(), 1);
     assert_eq!(saved.mods[0].uid, "scanned");
+}
+
+#[tokio::test]
+async fn repeated_pdth_scans_with_refused_framework_folders_keep_order_and_skip_writes() {
+    let game = TempDir::new().unwrap();
+    let game_path = game.path().to_str().unwrap();
+    let cfg = engine_for_game("pdth").unwrap();
+    let state_path = get_state_path(game_path, cfg);
+    let mut state = ModsState::default();
+    for (number, name) in ["Zulu", "Echo", "Kilo", "Delta", "Bravo", "Lima"]
+        .into_iter()
+        .enumerate()
+    {
+        make_mod_dir(game.path(), None, name, "mod.txt", "{}");
+        state.mods.push(InstalledMod {
+            uid: name.into(),
+            name: name.into(),
+            filename: name.into(),
+            enabled: true,
+            priority: Some(4),
+            archive_broken: Some(false),
+            ..InstalledMod::from_catalog(
+                "modworkshop",
+                (number + 1).to_string(),
+                identity::IdentityEvidence::CatalogReference,
+            )
+        });
+    }
+    for name in ["Framework Core", "Framework Menu"] {
+        make_mod_dir(game.path(), None, name, "base.lua", "return {}\n");
+    }
+    save_state(&state_path, &state).unwrap();
+    let index = make_index();
+    index
+        .execute_batch(
+            "INSERT INTO games VALUES (3, 'PAYDAY: The Heist');
+             INSERT INTO sources VALUES (3, 3);
+             INSERT INTO mods VALUES (3, 3, 31, 'Catalog Mod');
+             INSERT INTO files (id, mod_id, remote_id, sha256, version)
+             VALUES (3, 3, 32, 'other', '1.0');",
+        )
+        .unwrap();
+    let tracked: HashSet<_> = state
+        .mods
+        .iter()
+        .map(|m| format!(":{}", m.filename))
+        .collect();
+    let expected = serde_json::to_value(&state.mods).unwrap();
+    let mut responses = Vec::new();
+    let mut saved = Vec::new();
+    let sentinel = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+    for scan in 0..2 {
+        if scan == 1 {
+            File::options()
+                .write(true)
+                .open(&state_path)
+                .unwrap()
+                .set_modified(sentinel)
+                .unwrap();
+            assert_eq!(
+                fs::metadata(&state_path).unwrap().modified().unwrap(),
+                sentinel
+            );
+        }
+        let (mut state, writeback) = load_for_scan(game_path, &state_path, cfg);
+        assert!(!writeback.blocked());
+        let untracked = find_untracked_paks(game_path, &tracked, cfg).await;
+        let candidates: HashSet<_> = untracked.iter().map(|(name, _, _)| name.as_str()).collect();
+        assert_eq!(
+            candidates,
+            HashSet::from(["Framework Core", "Framework Menu"])
+        );
+        let folders = ensure_untracked_folders(&mut state, &untracked);
+        let hashes = hash_untracked(game_path, &untracked, cfg).await;
+        let mut mods = identify_untracked(
+            &mut state,
+            &untracked,
+            &hashes,
+            &folders,
+            cfg,
+            game_path,
+            Some(&index),
+        );
+        identity::ensure_identities(game_path, cfg, &state.folders, &mut mods, Some(&index));
+        let (mut mods, _) = mark_archive_files(game_path, &state.folders, mods, cfg);
+        mark_containers(game_path, cfg.game_id, cfg, &state.folders, &mut mods);
+        state.mods = mods;
+        writeback.save(&state_path, &state, "the scanned state");
+        responses.push(serde_json::to_value(&state.mods).unwrap());
+        saved.push(fs::read(&state_path).unwrap());
+    }
+
+    let order_preserved = responses.iter().all(|response| response == &expected);
+    let same_bytes = saved[0] == saved[1];
+    let rewritten = fs::metadata(&state_path).unwrap().modified().unwrap() != sentinel;
+    assert!(
+        order_preserved && same_bytes && !rewritten,
+        "tracked order preserved: {order_preserved}, bytes unchanged: {same_bytes}, state rewritten: {rewritten}"
+    );
 }
 
 // Degraded mode is a state of the file, not of the session: repairing the file must restore
