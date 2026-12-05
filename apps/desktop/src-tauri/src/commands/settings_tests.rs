@@ -3,6 +3,61 @@ use std::collections::HashMap;
 use std::io::Write;
 use tempfile::NamedTempFile;
 
+#[test]
+fn writing_identical_settings_preserves_file_bytes_and_modified_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let settings: Settings = serde_json::from_value(serde_json::json!({
+        "games": {
+            "pd3": {
+                "loaders": {
+                    "pdml": { "remoteId": "59255" },
+                    "ue4ss": { "remoteId": "61708" }
+                }
+            },
+            "pd2": {}
+        }
+    }))
+    .unwrap();
+    let before = serde_json::to_vec_pretty(&settings).unwrap();
+    std::fs::write(&path, &before).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000))
+        .unwrap();
+    let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+
+    let settings = serde_json::from_slice(&before).unwrap();
+    write_settings(&path, &settings);
+
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(
+        std::fs::metadata(&path).unwrap().modified().unwrap(),
+        modified
+    );
+}
+
+#[test]
+fn writing_changed_settings_replaces_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    write_settings(&path, &Settings::default());
+    let changed = Settings {
+        analytics_consent_asked: true,
+        ..Settings::default()
+    };
+
+    write_settings(&path, &changed);
+
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        serde_json::to_vec_pretty(&changed).unwrap()
+    );
+    assert!(!path.with_extension("json.tmp").exists());
+}
+
 fn write_to(path: &std::path::Path, settings: &Settings) {
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);

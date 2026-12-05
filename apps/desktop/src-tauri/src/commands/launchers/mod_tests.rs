@@ -950,6 +950,50 @@ fn settled_on(path: &str, launcher: &str) -> GameSettings {
 }
 
 #[test]
+fn configure_game_path_resolution_keeps_the_same_path_and_saved_launcher() {
+    let dir = TempDir::new().unwrap();
+    let path = make_bare_pd3_copy(dir.path());
+
+    assert_eq!(
+        resolve_install(pd3(), pd3_engine(), &settled_on(&path, "steam")),
+        (Some(path), Some("steam".to_string()), true)
+    );
+}
+
+#[test]
+fn configure_game_path_resolution_clears_a_missing_manual_path() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("missing");
+
+    assert_eq!(
+        resolve_install(
+            pd3(),
+            pd3_engine(),
+            &settled_on(path.to_str().unwrap(), "manual")
+        ),
+        (None, Some("manual".to_string()), true)
+    );
+}
+
+#[test]
+fn configure_game_path_resolution_chooses_the_first_detected_copy() {
+    let dir = TempDir::new().unwrap();
+    let path = make_bare_pd3_copy(dir.path());
+    let existing = GameSettings::default();
+    assert_eq!(plan_resolution(pd3(), &existing), Resolution::Settle);
+
+    let chosen = pick_install(
+        &[install("steam", &path)],
+        pd3_engine(),
+        existing.launcher.as_deref(),
+    )
+    .chosen()
+    .unwrap();
+    assert_eq!(chosen.game_path, path);
+    assert_eq!(chosen.launcher, "steam");
+}
+
+#[test]
 fn plan_keeps_a_settled_copy_that_is_still_there() {
     let dir = TempDir::new().unwrap();
     let path = make_pd3_copy(dir.path(), 3);

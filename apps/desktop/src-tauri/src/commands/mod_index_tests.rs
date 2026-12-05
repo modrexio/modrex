@@ -411,3 +411,38 @@ fn companion_hashes_come_from_the_named_files_in_this_game_only() {
             .is_empty()
     );
 }
+#[test]
+fn the_first_index_check_runs() {
+    let check = IndexCheck::default();
+
+    assert!(check.is_due(Instant::now(), false));
+}
+
+#[test]
+fn an_unchanged_path_waits_thirty_minutes_from_index_check_completion() {
+    let completed_at = Instant::now();
+    let mut check = IndexCheck::default();
+    check.complete(completed_at, true);
+
+    assert!(!check.is_due(completed_at + Duration::from_secs(1799), false));
+    assert!(check.is_due(completed_at + Duration::from_secs(1800), false));
+}
+
+#[test]
+fn a_changed_game_path_checks_the_index_immediately() {
+    let completed_at = Instant::now();
+    let mut check = IndexCheck::default();
+    check.complete(completed_at, true);
+
+    assert!(check.is_due(completed_at, true));
+}
+
+#[test]
+fn a_failed_index_check_leaves_the_next_check_due() {
+    let completed_at = Instant::now();
+    let mut check = IndexCheck::default();
+    check.complete(completed_at, true);
+    check.complete(completed_at + Duration::from_secs(1), false);
+
+    assert!(check.is_due(completed_at + Duration::from_secs(2), false));
+}

@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 use tauri::{AppHandle, Manager};
 
 #[derive(Debug, Clone, serde::Serialize, specta::Type)]
@@ -218,6 +218,29 @@ mod resource_tests;
 const INDEX_MANIFEST_URL: &str = "https://index.modrex.net/catalog/latest.json";
 const INDEX_BASE_URL: &str = "https://index.modrex.net";
 
+const INDEX_CHECK_INTERVAL: Duration = Duration::from_secs(30 * 60);
+static INDEX_CHECK: tokio::sync::Mutex<IndexCheck> = tokio::sync::Mutex::const_new(IndexCheck {
+    last_completed: None,
+});
+
+#[derive(Default)]
+struct IndexCheck {
+    last_completed: Option<Instant>,
+}
+
+impl IndexCheck {
+    fn is_due(&self, at: Instant, force: bool) -> bool {
+        force
+            || self
+                .last_completed
+                .is_none_or(|completed| at.duration_since(completed) >= INDEX_CHECK_INTERVAL)
+    }
+
+    fn complete(&mut self, at: Instant, succeeded: bool) {
+        self.last_completed = succeeded.then_some(at);
+    }
+}
+
 #[derive(serde::Deserialize)]
 struct IndexManifest {
     games: HashMap<String, IndexGeneration>,
@@ -274,6 +297,24 @@ fn index_cache_path(app: &AppHandle, game_id: &str) -> PathBuf {
 }
 
 pub async fn ensure_index(app: AppHandle) {
+    check_index(app, true).await;
+}
+
+pub(super) async fn check_index(app: AppHandle, force: bool) {
+    // A path change must check after any in-flight pass reads the old settings.
+    // Focus calls can leave that work to the pass already holding the lock.
+    let mut check = if force {
+        INDEX_CHECK.lock().await
+    } else {
+        let Ok(check) = INDEX_CHECK.try_lock() else {
+            return;
+        };
+        check
+    };
+    if !check.is_due(Instant::now(), force) {
+        return;
+    }
+
     let games = crate::commands::settings::read_settings(&app)
         .games
         .unwrap_or_default()
@@ -287,7 +328,8 @@ pub async fn ensure_index(app: AppHandle) {
                 .map(|spec| spec.id)
         })
         .collect::<Vec<_>>();
-    let outcome = refresh_indexes(&app, &games).await;
+    let (outcome, succeeded) = refresh_indexes(&app, &games).await;
+    check.complete(Instant::now(), succeeded);
     crate::commands::analytics::track(
         &app,
         "index_refresh",
@@ -295,9 +337,9 @@ pub async fn ensure_index(app: AppHandle) {
     );
 }
 
-async fn refresh_indexes(app: &AppHandle, games: &[&str]) -> &'static str {
+async fn refresh_indexes(app: &AppHandle, games: &[&str]) -> (&'static str, bool) {
     if games.is_empty() {
-        return "not_configured";
+        return ("not_configured", true);
     }
 
     let manifest = match crate::commands::api::http_client()
@@ -312,39 +354,40 @@ async fn refresh_indexes(app: &AppHandle, games: &[&str]) -> &'static str {
                 Ok(manifest) => manifest,
                 Err(error) => {
                     log::warn!("mod_index: manifest decode failed: {error}");
-                    return "manifest_error";
+                    return ("manifest_error", false);
                 }
             }
         }
         Ok(response) => {
             log::warn!("mod_index: manifest failed: HTTP {}", response.status());
-            return "manifest_error";
+            return ("manifest_error", false);
         }
         Err(error) => {
             log::warn!(
                 "mod_index: manifest request failed: {}",
                 crate::commands::api::describe_request_error(&error)
             );
-            return "network_error";
+            return ("network_error", false);
         }
     };
 
     let mut updated = false;
+    let mut succeeded = true;
     for game_id in games {
         let Some(generation) = manifest.games.get(*game_id) else {
             log::warn!("mod_index: manifest omitted {game_id}");
+            succeeded = false;
             continue;
         };
         match refresh_game_index(app, game_id, generation).await {
             Ok(did_update) => updated |= did_update,
-            Err(error) => log::warn!("mod_index: {game_id} refresh failed: {error}"),
+            Err(error) => {
+                log::warn!("mod_index: {game_id} refresh failed: {error}");
+                succeeded = false;
+            }
         }
     }
-    if updated {
-        "updated"
-    } else {
-        "cached"
-    }
+    (if updated { "updated" } else { "cached" }, succeeded)
 }
 
 async fn refresh_game_index(
