@@ -79,6 +79,7 @@ fn ipc_builder() -> tauri_specta::Builder<tauri::Wry> {
             commands::mods::install_dropped_file,
             commands::mods::identify_mod_via_nexus_content,
             commands::mods::install_confirmed_loader,
+            commands::mods::prepare_archive_entries,
             commands::mods::install_from_zip_entry,
             commands::mods::install_cb_flat_archive,
             commands::mods::install_host_pack,

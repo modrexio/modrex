@@ -1,0 +1,281 @@
+use super::{
+    copy_7z_entry, copy_capped, crimeboss_pak_dir, detect_archive, entry_key, extract_budget,
+    safe_dest, without_root, ArchiveFormat,
+};
+use crate::commands::mods::decisions::{entry_staging, EntryStaging};
+use crate::commands::mods::engine::{ModEngineConfig, ScanTarget};
+use crate::commands::mods::staging_tokens::{
+    ArchiveEntryId, PreparingCache, StagedEntry, StagedEntrySource,
+};
+use std::collections::{HashMap, HashSet};
+use std::fs::File;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+#[cfg(test)]
+std::thread_local! {
+    pub(in crate::commands::mods) static DECODE_PASSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+pub(in crate::commands::mods) fn cache_slot(
+    cache: &Path,
+    id: ArchiveEntryId,
+    cfg: &ModEngineConfig,
+    target: &ScanTarget,
+    cb_dir_entry: bool,
+) -> PathBuf {
+    cache
+        .join(cfg.game_id)
+        .join(target.tag)
+        .join(format!("{}-{cb_dir_entry}", id.0))
+}
+
+pub(in crate::commands::mods) fn staged_source(
+    slot: &Path,
+    cfg: &ModEngineConfig,
+    target: &ScanTarget,
+    cb_dir_entry: bool,
+    entry_filename: &str,
+) -> Result<PathBuf, String> {
+    match entry_staging(cfg, target, cb_dir_entry) {
+        EntryStaging::CrimeBossSkeleton => Ok(slot.to_path_buf()),
+        EntryStaging::DirectoryUnderNewParent => guarded_path(slot, entry_filename),
+        EntryStaging::SingleTempFile => guarded_path(
+            slot,
+            &format!("entry.{}", target.content_extension().unwrap_or("bin")),
+        ),
+    }
+}
+
+fn guarded_path(root: &Path, relative: &str) -> Result<PathBuf, String> {
+    safe_dest(root, relative)
+        .ok_or_else(|| "archive entry escapes extraction directory".to_string())
+}
+
+pub(in crate::commands::mods) fn prepare_entries<'a>(
+    archive: &Path,
+    cfg: &ModEngineConfig,
+    cb_dir_entry: bool,
+    entries: &[(ArchiveEntryId, StagedEntry, &ScanTarget)],
+    claim_cache: impl FnOnce() -> Result<PreparingCache<'a>, String>,
+) -> Result<(), String> {
+    decode_entries(archive, || {
+        PreparedWrites::new(archive, claim_cache()?, cfg, cb_dir_entry, entries)
+    })
+}
+
+fn decode_entries<'a>(
+    archive: &Path,
+    initialize: impl FnOnce() -> Result<PreparedWrites<'a>, String>,
+) -> Result<(), String> {
+    let writes = match detect_archive(archive) {
+        Some(ArchiveFormat::SevenZip) => {
+            let mut reader =
+                sevenz_rust::SevenZReader::open(archive, sevenz_rust::Password::empty())
+                    .map_err(|e| e.to_string())?;
+            if !reader
+                .archive()
+                .folders
+                .iter()
+                .any(|folder| folder.num_unpack_sub_streams > 1)
+            {
+                return Ok(());
+            }
+            let mut writes = initialize()?;
+            writes.extract_7z(&mut reader)?;
+            writes
+        }
+        Some(ArchiveFormat::TarGz) => {
+            let file = File::open(archive).map_err(|e| e.to_string())?;
+            let mut writes = initialize()?;
+            writes.extract_tar(flate2::read::GzDecoder::new(file))?;
+            writes
+        }
+        Some(ArchiveFormat::TarXz) => {
+            let file = File::open(archive).map_err(|e| e.to_string())?;
+            let mut writes = initialize()?;
+            writes.extract_tar(xz2::read::XzDecoder::new(file))?;
+            writes
+        }
+        _ => return Ok(()),
+    };
+    if !writes.files.is_empty() {
+        return Err("a selected archive entry was not found during preparation".to_string());
+    }
+    Ok(())
+}
+
+struct PreparedWrites<'a> {
+    cache: PreparingCache<'a>,
+    files: HashMap<u32, Vec<PathBuf>>,
+    companions: HashMap<(String, String), Vec<PathBuf>>,
+    directories: Vec<(String, PathBuf)>,
+    budget: u64,
+}
+
+impl<'a> PreparedWrites<'a> {
+    fn new(
+        archive: &Path,
+        cache: PreparingCache<'a>,
+        cfg: &ModEngineConfig,
+        cb_dir_entry: bool,
+        entries: &[(ArchiveEntryId, StagedEntry, &ScanTarget)],
+    ) -> Result<Self, String> {
+        let mut writes = Self {
+            cache,
+            files: HashMap::new(),
+            companions: HashMap::new(),
+            directories: Vec::new(),
+            budget: extract_budget(archive),
+        };
+        for (id, entry, target) in entries {
+            let slot = cache_slot(writes.cache.root(), *id, cfg, target, cb_dir_entry);
+            let (_, filename) = crate::commands::mods::entry_names(&entry.display_name);
+            let source = staged_source(&slot, cfg, target, cb_dir_entry, &filename)?;
+            let staging = entry_staging(cfg, target, cb_dir_entry);
+            match (&entry.source, staging) {
+                (
+                    StagedEntrySource::Directory { prefix },
+                    EntryStaging::DirectoryUnderNewParent,
+                ) => {
+                    guarded_path(writes.cache.root(), prefix)?;
+                    writes.cache.create_dir(&source)?;
+                    let prefix = if prefix.is_empty() {
+                        String::new()
+                    } else {
+                        format!("{prefix}/")
+                    };
+                    writes.directories.push((prefix, source));
+                }
+                (StagedEntrySource::File { index }, EntryStaging::SingleTempFile) => {
+                    writes.add_file(*index, entry, source, target.companions);
+                }
+                (StagedEntrySource::File { index }, EntryStaging::CrimeBossSkeleton) => {
+                    let pak = guarded_path(&crimeboss_pak_dir(&source), &filename)?;
+                    writes.add_file(*index, entry, pak, cfg.primary().companions);
+                }
+                _ => {
+                    return Err(
+                        "the selected archive entry does not match its install target".to_string(),
+                    )
+                }
+            }
+        }
+        Ok(writes)
+    }
+
+    fn add_file(&mut self, index: u32, entry: &StagedEntry, path: PathBuf, companions: &[&str]) {
+        for ext in companions {
+            self.companions
+                .entry((entry_key(&entry.display_name), (*ext).to_string()))
+                .or_default()
+                .push(path.with_extension(ext));
+        }
+        self.files.entry(index).or_default().push(path);
+    }
+
+    fn extract_7z(&mut self, archive: &mut sevenz_rust::SevenZReader<File>) -> Result<(), String> {
+        #[cfg(test)]
+        DECODE_PASSES.with(|count| count.set(count.get() + 1));
+        // Stopping a block skips its remaining callbacks, so it changes the positions
+        // reported for later blocks. Early exit is safe when every required file is found.
+        let can_stop_early = archive.archive().folders.len() == 1 && self.directories.is_empty();
+        if can_stop_early && !self.companions.is_empty() {
+            let present: HashSet<_> = archive
+                .archive()
+                .files
+                .iter()
+                .filter(|entry| !entry.is_directory())
+                .filter_map(|entry| companion_key(&entry.name().replace('\\', "/")))
+                .collect();
+            self.companions.retain(|key, _| present.contains(key));
+        }
+        let mut position = 0;
+        archive
+            .for_each_entries(|entry, reader| {
+                if can_stop_early && self.files.is_empty() && self.companions.is_empty() {
+                    return Ok(false);
+                }
+                let name = entry.name().replace('\\', "/");
+                let index = position;
+                position += 1;
+                let written = self
+                    .write_member(index, &name, entry.is_directory(), |out, budget| {
+                        copy_7z_entry(entry, reader, out, budget)
+                    })
+                    .map_err(sevenz_rust::Error::other)?;
+                if !written {
+                    std::io::copy(reader, &mut std::io::sink()).map_err(sevenz_rust::Error::io)?;
+                }
+                Ok(true)
+            })
+            .map_err(|e| e.to_string())
+    }
+
+    fn extract_tar(&mut self, reader: impl Read) -> Result<(), String> {
+        #[cfg(test)]
+        DECODE_PASSES.with(|count| count.set(count.get() + 1));
+        let mut archive = tar::Archive::new(reader);
+        for (index, entry) in archive.entries().map_err(|e| e.to_string())?.enumerate() {
+            let mut entry = entry.map_err(|e| e.to_string())?;
+            let name = entry
+                .path()
+                .map_err(|e| e.to_string())?
+                .to_string_lossy()
+                .replace('\\', "/");
+            self.write_member(
+                index as u32,
+                &name,
+                entry.header().entry_type().is_dir(),
+                |out, budget| copy_capped(&mut entry, out, budget),
+            )?;
+        }
+        Ok(())
+    }
+
+    fn write_member(
+        &mut self,
+        index: u32,
+        name: &str,
+        directory: bool,
+        copy: impl FnOnce(&mut File, &mut u64) -> Result<(), String>,
+    ) -> Result<bool, String> {
+        let mut destinations = Vec::new();
+        for (prefix, root) in &self.directories {
+            if let Some(relative) = without_root(name, prefix) {
+                destinations.push(guarded_path(root, relative)?);
+            }
+        }
+        if directory {
+            for path in destinations {
+                self.cache.create_dir(&path)?;
+            }
+            return Ok(false);
+        }
+        if let Some(paths) = self.files.remove(&index) {
+            destinations.extend(paths);
+        }
+        if let Some(paths) = companion_key(name).and_then(|key| self.companions.remove(&key)) {
+            destinations.extend(paths);
+        }
+        let Some((first, copies)) = destinations.split_first() else {
+            return Ok(false);
+        };
+        guarded_path(Path::new("."), name)?;
+        copy(&mut self.cache.create_file(first)?, &mut self.budget)?;
+        for path in copies {
+            let mut source = File::open(first).map_err(|e| e.to_string())?;
+            copy_capped(
+                &mut source,
+                &mut self.cache.create_file(path)?,
+                &mut self.budget,
+            )?;
+        }
+        Ok(true)
+    }
+}
+
+fn companion_key(name: &str) -> Option<(String, String)> {
+    let (_, ext) = name.rsplit_once('.')?;
+    Some((entry_key(name), ext.to_ascii_lowercase()))
+}

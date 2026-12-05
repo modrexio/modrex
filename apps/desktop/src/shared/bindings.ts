@@ -114,6 +114,8 @@ export const commands = {
 	identifyModViaNexusContent: (gamePath: string, uid: string, gameId: string) => __TAURI_INVOKE<NexusContentIdentifyOutcome>("identify_mod_via_nexus_content", { gamePath, uid, gameId }),
 	/**  Carries out a replacement the user confirmed after being shown what it removes and keeps. */
 	installConfirmedLoader: (args: ConfirmLoaderArgs) => __TAURI_INVOKE<null>("install_confirmed_loader", { args }),
+	/**  Prepares the selected entries of a staged compressed archive in one pass. */
+	prepareArchiveEntries: (archiveHandle: string, entries: PrepareArchiveEntry[], gameId: string, entryKind: string | null) => __TAURI_INVOKE<null>("prepare_archive_entries", { archiveHandle, entries, gameId, entryKind }),
 	installFromZipEntry: (args: InstallFromZipEntryArgs) => __TAURI_INVOKE<null>("install_from_zip_entry", { args }),
 	/**
 	 *  Installs a Crime Boss archive whose content has no enclosing folder (every entry sits at the
@@ -1212,6 +1214,11 @@ export type PluginInstallReport = {
 	misplaced: MisplacedPlugin[],
 	/**  A descriptor's file name in the plugin folder itself, which hides every plugin below it. */
 	rootDescriptor: string | null,
+};
+
+export type PrepareArchiveEntry = {
+	entryId: ArchiveEntryId,
+	locationTag: string | null,
 };
 
 export type PreviewFile = {

@@ -1,5 +1,6 @@
 import { ScrollArea } from './ScrollArea'
 import { useState, useMemo, useEffect } from 'react'
+import { warn as logWarn } from '@tauri-apps/plugin-log'
 import { Button } from './ui/Button'
 import { Folder } from 'lucide-react'
 import type { GameId, InstalledMod } from '../../../shared/types'
@@ -213,33 +214,38 @@ export async function installZipPickerEntries(
     folderId: string | null | undefined,
     onRefreshInstalled: () => Promise<void>,
     onProgress?: (entry: string | null) => void,
-    installEntry: ZipEntryInstaller = (pos, entryFolderId, locationTag) =>
-        api.installFromZipEntry(
-            payload.archiveHandle,
-            payload.entryIds[pos]!,
-            payload.modId,
-            payload.modName,
-            payload.fileId,
-            payload.fileType,
-            payload.modVersion,
-            gamePath,
-            gameId,
-            entryFolderId,
-            locationTag,
-            payload.entryKind
-        )
+    installEntry?: ZipEntryInstaller
 ): Promise<void> {
+    const install: ZipEntryInstaller =
+        installEntry ??
+        ((pos, entryFolderId, locationTag) =>
+            api.installFromZipEntry(
+                payload.archiveHandle,
+                payload.entryIds[pos]!,
+                payload.modId,
+                payload.modName,
+                payload.fileId,
+                payload.fileType,
+                payload.modVersion,
+                gamePath,
+                gameId,
+                entryFolderId,
+                locationTag,
+                payload.entryKind
+            ))
     const tagByPos = new Map<number, string | null>()
     if (payload.entryTags && payload.entryTags.length === payload.entries.length) {
         payload.entries.forEach((_, i) => tagByPos.set(i, payload.entryTags![i] ?? null))
     }
     const multiTarget = tagByPos.size > 0 && new Set(tagByPos.values()).size > 1
+    const locationTagFor = (pos: number) =>
+        multiTarget ? (tagByPos.get(pos) ?? undefined) : payload.targetTag
+    if (!installEntry) await prepareZipEntries(payload, toInstall, gameId, locationTagFor)
 
     if (multiTarget || payload.sharedPaks) {
         for (const pos of toInstall) {
             onProgress?.(payload.entries[pos]!)
-            const targetTag = multiTarget ? (tagByPos.get(pos) ?? undefined) : payload.targetTag
-            await installEntry(pos, payload.sharedPaks ? (folderId ?? null) : null, targetTag)
+            await install(pos, payload.sharedPaks ? (folderId ?? null) : null, locationTagFor(pos))
             await onRefreshInstalled()
         }
         onProgress?.(null)
@@ -281,11 +287,35 @@ export async function installZipPickerEntries(
         const lastSlash = rel.lastIndexOf('/')
         const dir = lastSlash === -1 ? '' : rel.slice(0, lastSlash)
         onProgress?.(payload.entries[pos]!)
-        await installEntry(pos, folderIdMap.get(dir) ?? null, payload.targetTag)
+        await install(pos, folderIdMap.get(dir) ?? null, locationTagFor(pos))
         await onRefreshInstalled()
     }
     onProgress?.(null)
     await api.discardStagedArchive(payload.archiveHandle)
+}
+
+async function prepareZipEntries(
+    payload: ZipMultiPakPayload,
+    positions: number[],
+    gameId: string,
+    locationTagFor: (pos: number) => string | undefined
+): Promise<void> {
+    if (positions.length < 2) return
+    try {
+        await api.prepareArchiveEntries(
+            payload.archiveHandle,
+            positions.map((pos) => ({
+                entryId: payload.entryIds[pos]!,
+                locationTag: locationTagFor(pos) ?? null,
+            })),
+            gameId,
+            payload.entryKind
+        )
+    } catch (error) {
+        void logWarn(
+            'Archive preparation failed, extracting entries individually: ' + String(error)
+        )
+    }
 }
 
 // Reinstalls entries over the files they replace, each into the folder its file is in. The
@@ -298,6 +328,9 @@ export async function reinstallZipEntries(
     gameId: string,
     onRefreshInstalled: () => Promise<void>
 ): Promise<void> {
+    const locationTagFor = (pos: number) =>
+        payload.entryTags ? (payload.entryTags[pos] ?? undefined) : payload.targetTag
+    await prepareZipEntries(payload, [...folders.keys()], gameId, locationTagFor)
     for (const [pos, folderId] of folders) {
         await api.installFromZipEntry(
             payload.archiveHandle,
@@ -310,7 +343,7 @@ export async function reinstallZipEntries(
             gamePath,
             gameId,
             folderId,
-            payload.entryTags ? (payload.entryTags[pos] ?? undefined) : payload.targetTag,
+            locationTagFor(pos),
             payload.entryKind
         )
         await onRefreshInstalled()
@@ -459,6 +492,9 @@ export function ZipPickerModal({
         if (selected.size === 0) return
         setError(null)
         const toInstall = payload.entries.map((_, pos) => pos).filter((pos) => selected.has(pos))
+        if (toInstall.length > 1 && !installEntry) {
+            setInstallingEntry(payload.entries[toInstall[0]!]!)
+        }
         try {
             await installZipPickerEntries(
                 payload,

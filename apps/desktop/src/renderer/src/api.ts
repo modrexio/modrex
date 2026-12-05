@@ -6,6 +6,7 @@ import {
     type InstallOutcome as BackendInstallOutcome,
     type LoaderPage,
     type LoaderPresence,
+    type PrepareArchiveEntry,
     type ReplacementPlan,
     type ThumbnailSize,
 } from '../../shared/bindings'
@@ -700,6 +701,14 @@ export const api = {
                 gameId
             )
         )
+    },
+    async prepareArchiveEntries(
+        archiveHandle: string,
+        entries: PrepareArchiveEntry[],
+        gameId: string,
+        entryKind?: string
+    ): Promise<void> {
+        await commands.prepareArchiveEntries(archiveHandle, entries, gameId, entryKind ?? null)
     },
     async discardStagedArchive(archiveHandle: string): Promise<void> {
         await commands.discardStagedArchive(archiveHandle)

@@ -13,6 +13,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+use std::{fs, io};
 
 use uuid::Uuid;
 
@@ -55,11 +56,72 @@ struct Grant {
     entries: Vec<StagedEntry>,
     path: PathBuf,
     cleanup: CleanupPlan,
+    prepared: Option<PreparedCache>,
     kind: StagedArchiveKind,
     /// How many authorized operations are reading the archive right now. Cleanup is refused
     /// while this is above zero, so a discard cannot pull the file out from under an install.
     borrows: usize,
     issued: Instant,
+}
+
+enum PreparedCache {
+    Extracting(PathBuf),
+    Ready(PathBuf),
+}
+
+pub(super) struct PreparingCache<'a> {
+    registry: &'a StagingRegistry,
+    token: &'a str,
+    root: &'a Path,
+}
+
+impl PreparingCache<'_> {
+    pub(super) fn root(&self) -> &Path {
+        self.root
+    }
+
+    pub(super) fn create_dir(&self, path: &Path) -> Result<(), String> {
+        self.create(|| fs::create_dir_all(path))
+    }
+
+    pub(super) fn create_file(&self, path: &Path) -> Result<fs::File, String> {
+        self.create(|| {
+            fs::create_dir_all(path.parent().expect("a staged file has a parent"))?;
+            fs::File::create(path)
+        })
+    }
+
+    fn create<T>(&self, operation: impl FnOnce() -> io::Result<T>) -> Result<T, String> {
+        // The registry serializes new paths with shutdown. Decoding into an open file
+        // does not need the lock and cannot recreate a removed cache.
+        let grants = self
+            .registry
+            .grants
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let owns_cache = grants.iter().any(|grant| {
+            grant.token == self.token
+                && matches!(&grant.prepared, Some(PreparedCache::Extracting(path)) if path == self.root)
+        });
+        if !owns_cache {
+            return Err("this archive was discarded during preparation".to_string());
+        }
+        operation().map_err(|e| e.to_string())
+    }
+}
+
+impl Grant {
+    fn into_cleanup(self) -> CleanupPlan {
+        match self.prepared {
+            Some(PreparedCache::Extracting(cache) | PreparedCache::Ready(cache)) => {
+                CleanupPlan::RemoveOwnedArchiveWithCache {
+                    archive: self.path,
+                    cache,
+                }
+            }
+            None => self.cleanup,
+        }
+    }
 }
 
 /// A prompt the user never answered still holds its archive. Sweeping on registration keeps
@@ -89,6 +151,65 @@ fn short(token: &str) -> &str {
 }
 
 impl StagingRegistry {
+    pub(super) fn prepared_cache(&self, token: &str) -> Option<PathBuf> {
+        let grants = self.grants.lock().unwrap_or_else(|e| e.into_inner());
+        let grant = grants.iter().find(|g| g.token == token)?;
+        match &grant.prepared {
+            Some(PreparedCache::Ready(cache)) => Some(cache.clone()),
+            _ => None,
+        }
+    }
+
+    /// Takes ownership before the decoder starts, so shutdown can remove a partial cache.
+    pub(super) fn begin_preparing<'a>(
+        &'a self,
+        token: &'a str,
+        cache: &'a Path,
+    ) -> Result<PreparingCache<'a>, String> {
+        let previous = {
+            let mut grants = self.grants.lock().unwrap_or_else(|e| e.into_inner());
+            let grant = grants
+                .iter_mut()
+                .find(|g| g.token == token && g.kind == StagedArchiveKind::MultiEntry)
+                .ok_or("this archive is no longer available to prepare")?;
+            if !matches!(grant.cleanup, CleanupPlan::RemoveOwnedFile(_)) {
+                return Err("this archive does not own a staged file".to_string());
+            }
+            if matches!(grant.prepared, Some(PreparedCache::Extracting(_))) {
+                return Err("this archive is already being prepared".to_string());
+            }
+            fs::create_dir(cache).map_err(|e| e.to_string())?;
+            grant
+                .prepared
+                .replace(PreparedCache::Extracting(cache.to_path_buf()))
+        };
+        if let Some(PreparedCache::Ready(previous)) = previous {
+            cleanup::run_sync(&CleanupPlan::RemoveOwnedDirectory(previous));
+        }
+        Ok(PreparingCache {
+            registry: self,
+            token,
+            root: cache,
+        })
+    }
+
+    pub(super) fn finish_preparing(&self, token: &str, cache: &Path, success: bool) {
+        let mut grants = self.grants.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(grant) = grants.iter_mut().find(|g| g.token == token) else {
+            return;
+        };
+        if !matches!(&grant.prepared, Some(PreparedCache::Extracting(path)) if path == cache) {
+            return;
+        }
+        if success {
+            grant.prepared = Some(PreparedCache::Ready(cache.to_path_buf()));
+            return;
+        }
+        grant.prepared = None;
+        drop(grants);
+        cleanup::run_sync(&CleanupPlan::RemoveOwnedDirectory(cache.to_path_buf()));
+    }
+
     pub(crate) fn restrict_to_nexus(&self, token: &str) -> Result<(), String> {
         let mut grants = self.grants.lock().unwrap_or_else(|e| e.into_inner());
         let grant = grants
@@ -133,7 +254,7 @@ impl StagingRegistry {
             while i < grants.len() {
                 // A borrowed grant is never swept: something is reading its archive.
                 if grants[i].borrows == 0 && grants[i].issued.elapsed() > self.ttl {
-                    expired.push(grants.remove(i).cleanup);
+                    expired.push(grants.remove(i).into_cleanup());
                 } else {
                     i += 1;
                 }
@@ -147,6 +268,7 @@ impl StagingRegistry {
                     entries,
                     path: path.to_path_buf(),
                     cleanup: cleanup_plan.clone(),
+                    prepared: None,
                     kind,
                     borrows: 0,
                     issued: Instant::now(),
@@ -235,7 +357,7 @@ impl StagingRegistry {
             );
             return None;
         }
-        Some(grants.remove(index).cleanup)
+        Some(grants.remove(index).into_cleanup())
     }
 
     /// Takes every remaining grant, for shutdown.
@@ -243,7 +365,7 @@ impl StagingRegistry {
         let mut grants = self.grants.lock().unwrap_or_else(|e| e.into_inner());
         std::mem::take(&mut *grants)
             .into_iter()
-            .map(|g| g.cleanup)
+            .map(Grant::into_cleanup)
             .collect()
     }
 
@@ -282,6 +404,33 @@ mod tests {
     /// no ordering, serialization or global reset is involved.
     fn registry() -> StagingRegistry {
         StagingRegistry::new()
+    }
+
+    #[test]
+    fn shutdown_removes_an_archive_and_its_incomplete_preparation() {
+        let root = tempfile::tempdir().unwrap();
+        let (archive, plan) = staged(&root, "archive.7z");
+        let registry = registry();
+        let token = registry
+            .register(StagedArchiveKind::MultiEntry, &archive, plan, Vec::new())
+            .unwrap();
+        let cache = root.path().join("cache");
+        let writer = registry.begin_preparing(&token, &cache).unwrap();
+        let mut partial = writer.create_file(&cache.join("partial")).unwrap();
+        std::io::Write::write_all(&mut partial, b"partial bytes").unwrap();
+        assert!(registry.prepared_cache(&token).is_none());
+        assert!(registry
+            .begin_preparing(&token, &root.path().join("retry"))
+            .is_err());
+        for plan in registry.drain() {
+            cleanup::run_sync(&plan);
+        }
+        drop(partial);
+        assert!(!archive.exists());
+        assert!(!cache.exists());
+        assert!(writer.create_file(&cache.join("late")).is_err());
+        registry.finish_preparing(&token, &cache, true);
+        assert!(registry.prepared_cache(&token).is_none());
     }
 
     fn staged(dir: &tempfile::TempDir, name: &str) -> (PathBuf, CleanupPlan) {

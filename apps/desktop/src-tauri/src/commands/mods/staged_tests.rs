@@ -40,6 +40,9 @@ fn named(plan: &CleanupPlan) -> &Path {
         CleanupPlan::RemoveOwnedDirectory(p)
         | CleanupPlan::RemoveOwnedFileWithSidecars { path: p, .. }
         | CleanupPlan::RemoveOwnedFile(p) => p,
+        CleanupPlan::RemoveOwnedArchiveWithCache { .. } => {
+            panic!("an install owns its own staging")
+        }
     }
 }
 
@@ -58,6 +61,9 @@ fn assert_owns_a_real_artifact(staged: &Staged) {
         CleanupPlan::RemoveOwnedFileWithSidecars { path: p, .. }
         | CleanupPlan::RemoveOwnedFile(p) => {
             assert!(p.is_file(), "{p:?} is not a file")
+        }
+        CleanupPlan::RemoveOwnedArchiveWithCache { .. } => {
+            panic!("an install owns its own staging")
         }
     }
 }

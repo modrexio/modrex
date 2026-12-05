@@ -22,6 +22,482 @@ pub(super) fn make_zip(entries: &[(&str, &[u8])]) -> NamedTempFile {
     f
 }
 
+fn stream_archive(format: zip::ArchiveFormat, members: &[(&str, &[u8])]) -> NamedTempFile {
+    use std::io::Cursor;
+    let file = NamedTempFile::new().unwrap();
+    match format {
+        zip::ArchiveFormat::SevenZip => {
+            use sevenz_rust::{SeqReader, SevenZArchiveEntry, SevenZWriter, SourceReader};
+            let mut writer = SevenZWriter::create(file.path()).unwrap();
+            let entries = members
+                .iter()
+                .map(|(name, _)| {
+                    let mut entry = SevenZArchiveEntry::new();
+                    entry.name = (*name).to_string();
+                    entry.has_stream = true;
+                    entry
+                })
+                .collect();
+            let readers = members
+                .iter()
+                .map(|(_, bytes)| SourceReader::new(Cursor::new(*bytes)))
+                .collect();
+            writer
+                .push_archive_entries(entries, SeqReader::new(readers))
+                .unwrap();
+            writer.finish().unwrap();
+        }
+        zip::ArchiveFormat::TarGz | zip::ArchiveFormat::TarXz => {
+            let mut builder = tar::Builder::new(Vec::new());
+            for (name, bytes) in members {
+                let mut header = tar::Header::new_gnu();
+                header.set_size(bytes.len() as u64);
+                header.set_mode(0o644);
+                builder.append_data(&mut header, name, *bytes).unwrap();
+            }
+            let tar = builder.into_inner().unwrap();
+            let output = File::create(file.path()).unwrap();
+            if format == zip::ArchiveFormat::TarGz {
+                let mut output = flate2::write::GzEncoder::new(output, flate2::Compression::fast());
+                output.write_all(&tar).unwrap();
+                output.finish().unwrap();
+            } else {
+                let mut output = xz2::write::XzEncoder::new(output, 1);
+                output.write_all(&tar).unwrap();
+                output.finish().unwrap();
+            }
+        }
+        _ => unreachable!("the fixture uses a compressed stream"),
+    }
+    file
+}
+
+async fn archive_picker_install(
+    game: &TempDir,
+    cfg: &ModEngineConfig,
+    entry: staging_tokens::StagedEntry,
+    staged: PathBuf,
+    plan: cleanup::CleanupPlan,
+) -> serde_json::Value {
+    let target = cfg.primary();
+    let game_path = game.path().to_str().unwrap();
+    let state_path = get_state_path(game_path, cfg);
+    let (stem, filename) = entry_names(&entry.display_name);
+    let hash = staged_content_sha256(target, &staged).await.unwrap();
+    let install_name = decisions::install_filename_for_zip_entry(cfg, &stem, &filename);
+    let record = InstalledMod {
+        name: stem.clone(),
+        filename: install_name.clone(),
+        sha256: Some(hash),
+        archive_member: Some(entry.display_name.clone()),
+        ..decisions::archive_entry_identity(
+            target,
+            42,
+            7,
+            &entry.display_name,
+            &stem,
+            &install_name,
+        )
+    };
+    let result = install_mod_from_path(
+        game_path,
+        &state_path,
+        record,
+        &staged,
+        Some("picked".into()),
+        cfg,
+        target,
+    );
+    cleanup::run_sync(&plan);
+    result.unwrap();
+    let state = read_state(&state_path).unwrap();
+    let installed = state.mods.last().unwrap();
+    assert!(Uuid::parse_str(&installed.install_id).is_ok());
+    assert!(chrono::DateTime::parse_from_rfc3339(&installed.installed_at).is_ok());
+    assert_eq!(installed.uid, format!("7_{stem}"));
+    assert_eq!(installed.remote_id.as_deref(), Some("42"));
+    assert_eq!(installed.file_id, Some(7));
+    assert_eq!(installed.folder_id.as_deref(), Some("picked"));
+    assert_eq!(
+        installed.archive_member.as_deref(),
+        Some(entry.display_name.as_str())
+    );
+    let mut record = serde_json::to_value(installed).unwrap();
+    let fields = record.as_object_mut().unwrap();
+    fields.remove("installedAt");
+    fields.remove("installId");
+    record
+}
+
+fn archive_picker_game(cfg: &ModEngineConfig) -> TempDir {
+    let game = TempDir::new().unwrap();
+    let state_path = get_state_path(game.path().to_str().unwrap(), cfg);
+    fs::create_dir_all(state_path.parent().unwrap()).unwrap();
+    save_state(
+        &state_path,
+        &ModsState {
+            mods: Vec::new(),
+            folders: vec![ModFolder {
+                id: "picked".into(),
+                disk_name: "Chosen".into(),
+                display_name: "Chosen".into(),
+                priority: 1,
+                parent_id: None,
+            }],
+        },
+    )
+    .unwrap();
+    game
+}
+
+fn archive_picker_register(
+    archive: &Path,
+    entries: Vec<staging_tokens::StagedEntry>,
+) -> (StagingRegistry, String, NamedTempFile) {
+    let staged = NamedTempFile::new().unwrap();
+    fs::copy(archive, staged.path()).unwrap();
+    let registry = StagingRegistry::new();
+    let handle = registry
+        .register(
+            staging_tokens::StagedArchiveKind::MultiEntry,
+            staged.path(),
+            cleanup::CleanupPlan::RemoveOwnedFile(staged.path().to_path_buf()),
+            entries,
+        )
+        .unwrap();
+    (registry, handle, staged)
+}
+
+fn archive_picker_selection(indices: &[u32]) -> Vec<PrepareArchiveEntry> {
+    indices
+        .iter()
+        .map(|&index| PrepareArchiveEntry {
+            entry_id: staging_tokens::ArchiveEntryId(index),
+            location_tag: None,
+        })
+        .collect()
+}
+
+async fn archive_picker_run(
+    archive: &Path,
+    cfg: &ModEngineConfig,
+    entries: Vec<staging_tokens::StagedEntry>,
+    prepared: bool,
+) -> (TempDir, Vec<serde_json::Value>) {
+    let indices: Vec<_> = (0..entries.len() as u32).collect();
+    let (registry, handle, _staged) = archive_picker_register(archive, entries);
+    if prepared {
+        prepare_staged_archive(
+            &registry,
+            &handle,
+            &archive_picker_selection(&indices),
+            cfg,
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            registry.prepared_cache(&handle).is_some(),
+            zip::detect_archive(archive) != Some(zip::ArchiveFormat::Rar)
+        );
+    }
+    let game = archive_picker_game(cfg);
+    let mut records = Vec::new();
+    for index in indices {
+        let (entry, staged, plan) = stage_registered_entry(
+            &registry,
+            &handle,
+            staging_tokens::StagedArchiveKind::MultiEntry,
+            staging_tokens::ArchiveEntryId(index),
+            cfg,
+            cfg.primary(),
+            false,
+        )
+        .unwrap();
+        records.push(archive_picker_install(&game, cfg, entry, staged, plan).await);
+    }
+    cleanup::run(&registry.finalize(&handle).unwrap()).await;
+    (game, records)
+}
+
+fn archive_picker_archives(members: &[(&str, &[u8])], rar: &[u8]) -> Vec<NamedTempFile> {
+    let mut archives: Vec<_> = [
+        zip::ArchiveFormat::SevenZip,
+        zip::ArchiveFormat::TarGz,
+        zip::ArchiveFormat::TarXz,
+    ]
+    .into_iter()
+    .map(|format| stream_archive(format, members))
+    .collect();
+    let file = NamedTempFile::new().unwrap();
+    fs::write(file.path(), rar).unwrap();
+    archives.push(file);
+    archives
+}
+
+#[tokio::test]
+async fn archive_picker_installs_streamed_paks_and_sidecars_into_the_selected_folder() {
+    for archive in archive_picker_archives(
+        &[
+            ("variants/Alpha.pak", b"alpha"),
+            ("variants/Alpha.UCAS", b"alpha bulk"),
+            ("unselected/Beta.utoc", b"wrong toc"),
+            ("variants/Beta.pak", b"beta"),
+            ("variants/Beta.utoc", b"beta toc"),
+            ("variants/notes.txt", b"unselected"),
+        ],
+        include_bytes!("../fixtures/solid-packages.rar"),
+    ) {
+        for game_id in ["pd3", "cb"] {
+            let cfg = engine_for_game(game_id).unwrap();
+            let entries: Vec<_> = ["variants/Alpha.pak", "variants/Beta.pak"]
+                .iter()
+                .map(|name| zip::staged_entry_for_test(archive.path(), name))
+                .collect();
+            let (legacy, legacy_records) =
+                archive_picker_run(archive.path(), cfg, entries.clone(), false).await;
+            let (prepared, prepared_records) =
+                archive_picker_run(archive.path(), cfg, entries, true).await;
+            assert_eq!(legacy_records, prepared_records);
+            for game in [legacy, prepared] {
+                let base =
+                    engine::mods_dir(game.path().to_str().unwrap(), cfg.primary()).join("Chosen");
+                for (stem, pak, extension, sidecar, priority) in [
+                    (
+                        "Alpha",
+                        b"alpha".as_slice(),
+                        "ucas",
+                        b"alpha bulk".as_slice(),
+                        1,
+                    ),
+                    (
+                        "Beta",
+                        b"beta".as_slice(),
+                        "utoc",
+                        b"beta toc".as_slice(),
+                        2,
+                    ),
+                ] {
+                    let installed = if game_id == "cb" {
+                        base.join(stem)
+                            .join(format!("Content/Paks/WindowsNoEditor/{stem}.pak"))
+                    } else {
+                        base.join(format!("{priority:03}_{stem}.pak"))
+                    };
+                    assert_eq!(fs::read(&installed).unwrap(), pak);
+                    assert_eq!(
+                        fs::read(installed.with_extension(extension)).unwrap(),
+                        sidecar
+                    );
+                    assert_eq!(
+                        fs::read_dir(installed.parent().unwrap()).unwrap().count(),
+                        if game_id == "cb" { 2 } else { 4 }
+                    );
+                    let record = &prepared_records[priority - 1];
+                    assert_eq!(record["sha256"], compute_sha256(&installed).await.unwrap());
+                    assert_eq!(record["priority"], priority);
+                }
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn archive_picker_installs_each_streamed_directory_with_its_own_subtree() {
+    for archive in archive_picker_archives(
+        &[
+            ("Pack/Alpha/mod.txt", b"alpha marker"),
+            ("Pack/Alpha/hooks/start.lua", b"alpha hook"),
+            ("Pack/Beta/mod.txt", b"beta marker"),
+            ("Pack/Beta/hooks/start.lua", b"beta hook"),
+            ("Pack/BetaExtra/README.txt", b"unselected"),
+        ],
+        include_bytes!("../fixtures/solid-directories.rar"),
+    ) {
+        let cfg = engine_for_game("pd2").unwrap();
+        let entries = ["Alpha", "Beta"]
+            .into_iter()
+            .map(|stem| {
+                let prefix = format!("Pack/{stem}");
+                staging_tokens::StagedEntry {
+                    display_name: prefix.clone(),
+                    source: staging_tokens::StagedEntrySource::Directory { prefix },
+                }
+            })
+            .collect::<Vec<_>>();
+        let (legacy, legacy_records) =
+            archive_picker_run(archive.path(), cfg, entries.clone(), false).await;
+        let (prepared, prepared_records) =
+            archive_picker_run(archive.path(), cfg, entries, true).await;
+        assert_eq!(legacy_records, prepared_records);
+        for game in [legacy, prepared] {
+            let base =
+                engine::mods_dir(game.path().to_str().unwrap(), cfg.primary()).join("Chosen");
+            for (index, (stem, marker, hook)) in [
+                (
+                    "Alpha",
+                    b"alpha marker".as_slice(),
+                    b"alpha hook".as_slice(),
+                ),
+                ("Beta", b"beta marker".as_slice(), b"beta hook".as_slice()),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let installed = base.join(stem);
+                assert_eq!(fs::read(installed.join("mod.txt")).unwrap(), marker);
+                assert_eq!(fs::read(installed.join("hooks/start.lua")).unwrap(), hook);
+                assert_eq!(fs::read_dir(&installed).unwrap().count(), 2);
+                assert_eq!(
+                    prepared_records[index]["sha256"],
+                    compute_sha256(&installed.join("mod.txt")).await.unwrap()
+                );
+            }
+            assert_eq!(fs::read_dir(base).unwrap().count(), 2);
+        }
+    }
+}
+
+#[tokio::test]
+async fn archive_picker_prepares_only_the_selected_entries_in_one_decode_and_discards_them() {
+    use staging_tokens::{ArchiveEntryId, StagedArchiveKind};
+    for format in [
+        zip::ArchiveFormat::SevenZip,
+        zip::ArchiveFormat::TarGz,
+        zip::ArchiveFormat::TarXz,
+    ] {
+        let archive = stream_archive(
+            format,
+            &[
+                ("First.pak", b"first"),
+                ("First.utoc", b"first toc"),
+                ("Other.pak", b"other"),
+                ("Last.pak", b"last"),
+            ],
+        );
+        let entries = ["First.pak", "Other.pak", "Last.pak"]
+            .into_iter()
+            .map(|name| zip::staged_entry_for_test(archive.path(), name))
+            .collect();
+        let cfg = engine_for_game("pd3").unwrap();
+        let target = cfg.primary();
+        let (registry, handle, archive_copy) = archive_picker_register(archive.path(), entries);
+        zip::prepare::DECODE_PASSES.with(|count| count.set(0));
+        prepare_staged_archive(
+            &registry,
+            &handle,
+            &archive_picker_selection(&[0, 2]),
+            cfg,
+            false,
+        )
+        .unwrap();
+        assert_eq!(zip::prepare::DECODE_PASSES.with(|count| count.get()), 1);
+        let cache = registry.prepared_cache(&handle).unwrap();
+        let slot = |id| zip::prepare::cache_slot(&cache, ArchiveEntryId(id), cfg, target, false);
+        assert_eq!(fs::read(slot(0).join("entry.utoc")).unwrap(), b"first toc");
+        assert_eq!(fs::read(slot(2).join("entry.pak")).unwrap(), b"last");
+        assert!(!slot(1).exists());
+        let game = archive_picker_game(cfg);
+        let (entry, staged, plan) = stage_registered_entry(
+            &registry,
+            &handle,
+            StagedArchiveKind::MultiEntry,
+            ArchiveEntryId(1),
+            cfg,
+            target,
+            false,
+        )
+        .unwrap();
+        assert!(matches!(
+            plan,
+            cleanup::CleanupPlan::RemoveOwnedFileWithSidecars { .. }
+        ));
+        assert_eq!(fs::read(&staged).unwrap(), b"other");
+        archive_picker_install(&game, cfg, entry, staged, plan).await;
+        let (_, staged, plan) = stage_registered_entry(
+            &registry,
+            &handle,
+            StagedArchiveKind::MultiEntry,
+            ArchiveEntryId(0),
+            cfg,
+            target,
+            false,
+        )
+        .unwrap();
+        assert!(!slot(0).exists());
+        cleanup::run(&registry.finalize(&handle).unwrap()).await;
+        assert!(!archive_copy.path().exists());
+        assert!(!cache.exists());
+        assert_eq!(fs::read(staged).unwrap(), b"first");
+        cleanup::run_sync(&plan);
+    }
+}
+
+#[test]
+fn archive_picker_preparation_refuses_traversal_and_preserves_directory_extraction() {
+    use staging_tokens::{StagedEntry, StagedEntrySource};
+    let archive = stream_archive(
+        zip::ArchiveFormat::SevenZip,
+        &[
+            ("Alpha/mod.txt", b"valid"),
+            ("Alpha/../outside.lua", b"traversal"),
+            ("Beta/mod.txt", b"another"),
+        ],
+    );
+    let entries = ["Alpha", "Beta"]
+        .into_iter()
+        .map(|name| StagedEntry {
+            display_name: name.into(),
+            source: StagedEntrySource::Directory {
+                prefix: name.into(),
+            },
+        })
+        .collect();
+    let (registry, handle, staged) = archive_picker_register(archive.path(), entries);
+    let cfg = engine_for_game("pd2").unwrap();
+    let error = prepare_staged_archive(
+        &registry,
+        &handle,
+        &archive_picker_selection(&[0, 1]),
+        cfg,
+        false,
+    )
+    .unwrap_err();
+    assert!(
+        error.contains("archive entry escapes extraction directory"),
+        "{error}"
+    );
+    assert!(registry.prepared_cache(&handle).is_none());
+    let output = TempDir::new().unwrap();
+    let dest = output.path().join("Alpha");
+    zip::extract_dir_entry(staged.path(), "Alpha", &dest).unwrap();
+    assert_eq!(fs::read(dest.join("mod.txt")).unwrap(), b"valid");
+    assert!(!output.path().join("outside.lua").exists());
+    cleanup::run_sync(&registry.finalize(&handle).unwrap());
+}
+
+#[test]
+fn archive_picker_leaves_zip_entries_on_the_original_extractor() {
+    let archive = make_zip(&[("First.pak", b"first"), ("Second.pak", b"second")]);
+    let entries = ["First.pak", "Second.pak"]
+        .into_iter()
+        .map(|name| zip::staged_entry_for_test(archive.path(), name))
+        .collect();
+    let (registry, handle, _staged) = archive_picker_register(archive.path(), entries);
+    let cfg = engine_for_game("pd3").unwrap();
+    zip::prepare::DECODE_PASSES.with(|count| count.set(0));
+    prepare_staged_archive(
+        &registry,
+        &handle,
+        &archive_picker_selection(&[0, 1]),
+        cfg,
+        false,
+    )
+    .unwrap();
+    assert_eq!(zip::prepare::DECODE_PASSES.with(|count| count.get()), 0);
+    assert!(registry.prepared_cache(&handle).is_none());
+    cleanup::run_sync(&registry.finalize(&handle).unwrap());
+}
+
 #[test]
 fn unsupported_user_configs_keep_the_ordinary_pak_install_path() {
     for name in ["Input.ini", "GameUserSettings.ini"] {
