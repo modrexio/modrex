@@ -185,3 +185,24 @@ test('the recovery button still opens Modrex after an error', async () => {
     expect(mocks.finishStartup).toHaveBeenCalledTimes(1)
     expect(mocks.skipStartupUpdate).not.toHaveBeenCalled()
 })
+
+test('the recovery button uses English while the saved locale loads', async () => {
+    localStorage.setItem('modrex:locale', 'de')
+    vi.resetModules()
+    let finishLocale!: () => void
+    const pending = new Promise<void>((resolve) => (finishLocale = resolve))
+    vi.doMock('./i18n/de.json', async (importOriginal) => {
+        await pending
+        return importOriginal()
+    })
+    await loadSplash()
+
+    mocks.phase!('error')
+    const phase = splash().dataset.status
+    const label = button().textContent
+    finishLocale()
+    await vi.dynamicImportSettled()
+
+    expect(phase).toBe('error')
+    expect(label).toBe('Open Modrex')
+})

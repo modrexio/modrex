@@ -42,6 +42,7 @@ let installing = false
 let currentPhase: StartupPhase | undefined
 
 version.textContent = 'VERSION ' + import.meta.env.VITE_APP_VERSION
+recovery.textContent = t('splash.open')
 
 // Labels wait for the locale bundle. Phase events and timers run while it loads.
 let pendingLocale = initializeLocale()
