@@ -25,12 +25,12 @@ import { UpdatesModal } from './UpdatesModal'
 import { HealthCheckModal, type Leftovers } from './HealthCheckModal'
 import { DeleteFolderModal } from './DeleteFolderModal'
 import { FolderSection, NewFolderInput } from './FolderSection'
-import { InstalledModItem } from './InstalledModItem'
+import { InstalledRow } from './InstalledRow'
 import { SkeletonCard } from './SkeletonCard'
 import { SkeletonListRow } from './SkeletonListRow'
 import { ResourceRecoveryDialog } from './ResourceRecoveryDialog'
 import { MisplacedPluginsBanner } from './MisplacedPluginsBanner'
-import { InstalledContext } from './InstalledContext'
+import { InstalledProvider } from './InstalledContext'
 import {
     InstalledTabBar,
     installedTabId,
@@ -450,14 +450,14 @@ export function InstalledPage({
                     data-parent-id={isFolderDropZone ? '' : undefined}
                 >
                     {isDropBefore && <div className="h-0.5 rounded-full bg-accent mx-2 mb-1" />}
-                    <InstalledModItem mods={mods} />
+                    <InstalledRow mods={mods} />
                     {isDropAfter && <div className="h-0.5 rounded-full bg-accent mx-2 mt-1" />}
                 </div>
             )
         }
         return (
             <div key={repUid} className="relative">
-                <InstalledModItem mods={mods} />
+                <InstalledRow mods={mods} />
             </div>
         )
     }
@@ -499,7 +499,7 @@ export function InstalledPage({
     }
 
     return (
-        <InstalledContext.Provider value={ctx}>
+        <InstalledProvider value={ctx}>
             <div className="h-full flex flex-col">
                 {reinstallChoice && (
                     <UpdateFileModal
@@ -987,6 +987,6 @@ export function InstalledPage({
                     />
                 )}
             </div>
-        </InstalledContext.Provider>
+        </InstalledProvider>
     )
 }

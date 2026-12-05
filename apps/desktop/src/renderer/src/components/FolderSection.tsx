@@ -1,6 +1,6 @@
 import { FolderPlus, ChevronDown, ChevronRight, Pencil, Trash2, Check } from 'lucide-react'
 import { Button } from './ui/Button'
-import { InstalledModItem } from './InstalledModItem'
+import { InstalledRow } from './InstalledRow'
 import { t } from '../i18n'
 import { Tooltip } from './Tooltip'
 import type { ModFolder } from '../../../shared/types'
@@ -271,7 +271,7 @@ export function FolderSection({ folder }: Props) {
                                     {isChildDropBefore && (
                                         <div className="h-0.5 rounded-full bg-accent mx-2 mb-1" />
                                     )}
-                                    <InstalledModItem mods={child.mods} />
+                                    <InstalledRow mods={child.mods} />
                                     {isChildDropAfter && (
                                         <div className="h-0.5 rounded-full bg-accent mx-2 mt-1" />
                                     )}
@@ -289,7 +289,7 @@ export function FolderSection({ folder }: Props) {
                                     className="grid grid-cols-2 gap-4 xl:grid-cols-3 2xl:grid-cols-4"
                                 >
                                     {group.groups.map((mods) => (
-                                        <InstalledModItem key={mods[0].uid} mods={mods} />
+                                        <InstalledRow key={mods[0].uid} mods={mods} />
                                     ))}
                                 </div>
                             )
