@@ -1,6 +1,9 @@
 use sha2::Digest;
 use std::collections::{HashMap, HashSet};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::SystemTime;
 use tauri::{AppHandle, Manager};
 
 #[derive(Debug, Clone, serde::Serialize, specta::Type)]
@@ -417,6 +420,120 @@ pub(crate) fn open_index(app: &AppHandle, game_id: &str) -> Option<rusqlite::Con
     open_conn(&path).or_else(|| open_conn(&legacy_index_path(app)))
 }
 
+#[derive(PartialEq, Eq, Hash)]
+struct IndexFileStamp {
+    len: u64,
+    modified: SystemTime,
+    created: Option<SystemTime>,
+    #[cfg(unix)]
+    inode: u64,
+}
+
+impl IndexFileStamp {
+    fn read(path: &Path) -> std::io::Result<Self> {
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+
+        let metadata = std::fs::metadata(path)?;
+        Ok(Self {
+            len: metadata.len(),
+            modified: metadata.modified()?,
+            created: metadata.created().ok(),
+            #[cfg(unix)]
+            inode: metadata.ino(),
+        })
+    }
+}
+
+#[derive(PartialEq, Eq, Hash)]
+struct IndexSnapshot {
+    path: PathBuf,
+    stamp: IndexFileStamp,
+    sha256: Option<String>,
+}
+
+#[derive(PartialEq, Eq, Hash)]
+struct NameMiss {
+    snapshot: Arc<IndexSnapshot>,
+    name: String,
+    game_name: String,
+}
+
+const MAX_NAME_MISSES: usize = 4096;
+static NAME_MISSES: LazyLock<Mutex<HashSet<NameMiss>>> =
+    LazyLock::new(|| Mutex::new(HashSet::new()));
+
+pub(crate) struct IdentificationIndex {
+    pub(crate) conn: rusqlite::Connection,
+    snapshot: Option<Arc<IndexSnapshot>>,
+}
+
+impl IdentificationIndex {
+    fn open(path: &Path, cache_path: Option<&Path>) -> Option<Self> {
+        let before = IndexFileStamp::read(path);
+        let conn = open_conn(path)?;
+        let snapshot = match index_snapshot(path, before, cache_path) {
+            Ok(snapshot) => snapshot.map(Arc::new),
+            Err(error) => {
+                log::debug!(
+                    "mod_index: name cache unavailable for {}: {error}",
+                    path.display()
+                );
+                None
+            }
+        };
+        Some(Self { conn, snapshot })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn from_connection(conn: rusqlite::Connection) -> Self {
+        Self {
+            conn,
+            snapshot: None,
+        }
+    }
+}
+
+fn index_snapshot(
+    path: &Path,
+    before: std::io::Result<IndexFileStamp>,
+    cache_path: Option<&Path>,
+) -> std::io::Result<Option<IndexSnapshot>> {
+    let stamp = before?;
+    let sha256 = match cache_path.map(std::fs::read).transpose() {
+        Ok(Some(bytes)) => Some(serde_json::from_slice::<IndexCacheEntry>(&bytes)?.sha256),
+        Ok(None) => None,
+        Err(error) if error.kind() == ErrorKind::NotFound => None,
+        Err(error) => return Err(error),
+    };
+    // The database and its digest are renamed separately. The file stamp keeps those
+    // generations apart, and a replacement while opening makes this connection uncached.
+    if stamp != IndexFileStamp::read(path)? {
+        return Ok(None);
+    }
+    Ok(Some(IndexSnapshot {
+        path: path.to_owned(),
+        stamp,
+        sha256,
+    }))
+}
+
+/// Opens the identification index with a snapshot key for name lookup misses.
+pub(crate) fn open_identification_index(
+    app: &AppHandle,
+    game_id: &str,
+) -> Option<IdentificationIndex> {
+    open_identification_index_at(&index_path(app, game_id), &legacy_index_path(app))
+}
+
+pub(super) fn open_identification_index_at(
+    shard: &Path,
+    legacy: &Path,
+) -> Option<IdentificationIndex> {
+    IdentificationIndex::open(shard, Some(&shard.with_extension("json")))
+        .or_else(|| IdentificationIndex::open(legacy, None))
+}
+
 /// Returns true when the index contains at least one mod entry for the given game name.
 /// Used to gate index-gated scanning: if the game isn't indexed yet, we can't reliably
 /// distinguish framework modules from user mods, so we show everything instead of nothing.
@@ -635,11 +752,69 @@ fn matches_at_word_boundary(needle: &str, haystack: &str) -> bool {
     false
 }
 
-pub(crate) fn query_by_name(
+#[cfg(test)]
+thread_local! {
+    pub(super) static NAME_QUERY_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+impl IdentificationIndex {
+    pub(crate) fn query_by_name(&self, name: &str, game_name: &str) -> Option<i64> {
+        let miss = self.snapshot.as_ref().map(|snapshot| NameMiss {
+            snapshot: Arc::clone(snapshot),
+            name: name.to_owned(),
+            game_name: game_name.to_owned(),
+        });
+        if miss.as_ref().is_some_and(|miss| {
+            NAME_MISSES
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .contains(miss)
+        }) {
+            return None;
+        }
+
+        let rows = match query_name_rows(&self.conn, name, game_name) {
+            Ok(rows) => rows,
+            Err(error) => {
+                log::debug!("mod_index: name query failed: {error}");
+                return None;
+            }
+        };
+        let mut candidates = rows.iter().filter_map(|row| row.as_ref().ok());
+        // A boundary match can rule out the only candidate, never resolve an ambiguity.
+        let hit = match (candidates.next(), candidates.next()) {
+            (Some((remote_id, matched_name)), None)
+                if matches_at_word_boundary(name, matched_name) =>
+            {
+                Some(*remote_id)
+            }
+            _ => None,
+        };
+        if hit.is_some() {
+            return hit;
+        }
+
+        if let Some(error) = rows.iter().find_map(|row| row.as_ref().err()) {
+            log::debug!("mod_index: name query returned an unreadable row: {error}");
+            return None;
+        }
+        let miss = miss?;
+        let mut misses = NAME_MISSES
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if misses.len() >= MAX_NAME_MISSES {
+            misses.clear();
+        }
+        misses.insert(miss);
+        None
+    }
+}
+
+fn query_name_rows(
     conn: &rusqlite::Connection,
     name: &str,
     game_name: &str,
-) -> Option<i64> {
+) -> rusqlite::Result<Vec<rusqlite::Result<(i64, String)>>> {
     // Escape LIKE metacharacters so a mod name that literally contains % or _ matches as
     // itself instead of as a wildcard. Escape the backslash first, or it would double-escape
     // the escapes added for % and _ on the following lines.
@@ -652,30 +827,20 @@ pub(crate) fn query_by_name(
     // with no files cannot be the source of an installed pak. DISTINCT collapses the one row
     // per file the join would otherwise produce, so a many-file mod still reads as a single
     // match instead of tripping the ambiguity guard below.
-    let mut stmt = conn
-        .prepare(
-            "SELECT DISTINCT m.remote_id, m.name FROM mods m
+    let mut stmt = conn.prepare(
+        "SELECT DISTINCT m.remote_id, m.name FROM mods m
              JOIN files f ON f.mod_id = m.id
              JOIN sources s ON s.id = m.source_id
              JOIN games g ON g.id = s.game_id
              WHERE m.name LIKE ?1 ESCAPE '\\' AND g.name = ?2
              LIMIT 2",
-        )
-        .ok()?;
-    let rows: Vec<(i64, String)> = stmt
-        .query_map(rusqlite::params![pattern, game_name], |row| {
-            Ok((row.get(0)?, row.get(1)?))
-        })
-        .ok()?
-        .filter_map(|r| r.ok())
-        .collect();
-    // The boundary check only ever removes the single surviving candidate, never picks between
-    // several: an ambiguous set stays ambiguous, so this cannot resolve a name onto a mod that
-    // the ambiguity guard was already refusing.
-    let [(remote_id, matched_name)] = rows.as_slice() else {
-        return None;
-    };
-    matches_at_word_boundary(name, matched_name).then_some(*remote_id)
+    )?;
+    #[cfg(test)]
+    NAME_QUERY_COUNT.with(|count| count.set(count.get() + 1));
+    let rows = stmt.query_map(rusqlite::params![pattern, game_name], |row| {
+        Ok((row.get(0)?, row.get(1)?))
+    })?;
+    Ok(rows.collect())
 }
 
 fn query_mod_files(

@@ -1,5 +1,8 @@
 use super::engine::{ModMetadata, ModUnit, ScanTarget};
 use super::*;
+use crate::commands::mod_index::{
+    open_identification_index_at, IdentificationIndex, NAME_QUERY_COUNT,
+};
 use crate::commands::mods::identity::IdentityConfidence;
 use std::collections::HashSet;
 use std::fs::{self, File};
@@ -1809,7 +1812,7 @@ fn reconcile_state_backfills_remote_id_for_a_legacy_modworkshop_entry_without_to
     // The scenario that motivated this: an empty index (or a genuine SHA256/name miss)
     // must not retroactively "re-identify" an already-identified entry.
     let conn = setup_identify_index();
-    let changed = super::identify::upgrade_negative_ids_with_conn(
+    let changed = super::identify::upgrade_negative_ids_with_index(
         &conn,
         "",
         engine_for_game("pd3").unwrap(),
@@ -1896,9 +1899,9 @@ fn reconcile_state_leaves_a_correct_source_native_id_alone() {
     assert_eq!(state.mods[0].id, expected_id);
 }
 
-// ── upgrade_negative_ids_with_conn ─────────────────────────────────────────────
+// Upgrading unidentified mods.
 
-fn setup_identify_index() -> rusqlite::Connection {
+fn setup_identify_index() -> IdentificationIndex {
     let conn = rusqlite::Connection::open_in_memory().unwrap();
     conn.execute_batch(
         "
@@ -1914,7 +1917,7 @@ fn setup_identify_index() -> rusqlite::Connection {
         ",
     )
     .unwrap();
-    conn
+    IdentificationIndex::from_connection(conn)
 }
 
 #[test]
@@ -1936,7 +1939,7 @@ fn upgrade_negative_ids_never_promotes_a_source_native_entry_even_on_an_exact_sh
         sha256: Some("crosspostedsha".to_string()),
         ..InstalledMod::default()
     }];
-    let changed = super::identify::upgrade_negative_ids_with_conn(
+    let changed = super::identify::upgrade_negative_ids_with_index(
         &conn,
         "",
         engine_for_game("pd3").unwrap(),
@@ -1960,7 +1963,7 @@ fn upgrade_negative_ids_still_upgrades_a_genuinely_unidentified_entry_by_sha256(
         sha256: Some("crosspostedsha".to_string()),
         ..InstalledMod::default()
     }];
-    let changed = super::identify::upgrade_negative_ids_with_conn(
+    let changed = super::identify::upgrade_negative_ids_with_index(
         &conn,
         "",
         engine_for_game("pd3").unwrap(),
@@ -2001,7 +2004,7 @@ fn upgrade_negative_ids_records_a_name_match_as_a_name_match() {
         ..InstalledMod::default()
     }];
 
-    let changed = super::identify::upgrade_negative_ids_with_conn(
+    let changed = super::identify::upgrade_negative_ids_with_index(
         &conn,
         "",
         engine_for_game("pd3").unwrap(),
@@ -2015,6 +2018,51 @@ fn upgrade_negative_ids_records_a_name_match_as_a_name_match() {
     assert_eq!(identity.key, "55809");
     assert_eq!(identity.evidence, IdentityEvidence::CatalogName);
     assert_eq!(identity.confidence, IdentityConfidence::Strong);
+}
+
+#[test]
+fn a_tracked_mod_can_be_identified_by_its_declared_name() {
+    let game = TempDir::new().unwrap();
+    let folder = "PD2-DiscordRichPresence-main";
+    make_mod_dir(
+        game.path(),
+        None,
+        folder,
+        "mod.txt",
+        r#"{"name":"Discord Rich Presence"}"#,
+    );
+    let conn = make_index();
+    conn.conn
+        .execute_batch(
+            "INSERT INTO mods VALUES (1, 2, 55704, 'Discord Rich Presence');
+         INSERT INTO files VALUES (1, 1, 2629, 'currentsha', '1.16', 'x/mod.txt');",
+        )
+        .unwrap();
+    let mut mods = [InstalledMod {
+        uid: folder.to_string(),
+        id: -1,
+        name: folder.to_string(),
+        filename: folder.to_string(),
+        enabled: true,
+        sha256: Some("installedsha".to_string()),
+        ..InstalledMod::default()
+    }];
+
+    let changed = upgrade_negative_ids_with_index(
+        &conn,
+        game.path().to_str().unwrap(),
+        engine_for_game("pd2").unwrap(),
+        &[],
+        &mut mods,
+    );
+
+    assert!(changed);
+    assert_eq!(mods[0].remote_id.as_deref(), Some("55704"));
+    assert_eq!(mods[0].update_status, UpdateStatus::Outdated);
+    assert_eq!(
+        mods[0].identity.as_ref().unwrap().evidence,
+        IdentityEvidence::CatalogName
+    );
 }
 
 #[test]
@@ -2860,7 +2908,7 @@ fn embedded_id_reads_legacy_raidblt_auto_updates() {
 
 // ── identify_untracked (hash, then embedded-id, then name) ───────────────────────
 
-fn make_index() -> rusqlite::Connection {
+fn make_index() -> IdentificationIndex {
     let conn = rusqlite::Connection::open_in_memory().unwrap();
     conn.execute_batch(
         "CREATE TABLE games (id INTEGER PRIMARY KEY, name TEXT);
@@ -2871,7 +2919,7 @@ fn make_index() -> rusqlite::Connection {
          INSERT INTO sources VALUES (2, 2);",
     )
     .unwrap();
-    conn
+    IdentificationIndex::from_connection(conn)
 }
 
 fn make_mod_dir(
@@ -2894,7 +2942,7 @@ fn run_identify(
     game: &std::path::Path,
     untracked: Vec<(String, bool, Option<String>)>,
     sha256s: Vec<Option<String>>,
-    conn: &rusqlite::Connection,
+    conn: &IdentificationIndex,
 ) -> Vec<InstalledMod> {
     let mut state = ModsState::default();
     identify_untracked(
@@ -2989,11 +3037,12 @@ fn identify_untracked_uses_embedded_id_when_hash_misses() {
         r#"<AssetUpdates id="300" version="2.0" provider="modworkshop"/>"#,
     );
     let conn = make_index();
-    conn.execute_batch(
-        "INSERT INTO mods VALUES (1, 2, 300, 'Cool Mod (Official Name)');
+    conn.conn
+        .execute_batch(
+            "INSERT INTO mods VALUES (1, 2, 300, 'Cool Mod (Official Name)');
          INSERT INTO files VALUES (1, 1, 700, 'indexsha', '2.5', 'x/main.xml');",
-    )
-    .unwrap();
+        )
+        .unwrap();
 
     let mods = run_identify(
         game.path(),
@@ -3032,11 +3081,12 @@ fn identify_untracked_refuses_an_embedded_id_belonging_to_another_project() {
         r#"<mod name="KineticTrackers"><AssetUpdates id="52000" provider="modworkshop"/></mod>"#,
     );
     let conn = make_index();
-    conn.execute_batch(
-        "INSERT INTO mods VALUES (1, 2, 52000, 'PAYDAY 2 Savefile Import/Export Tool');
+    conn.conn
+        .execute_batch(
+            "INSERT INTO mods VALUES (1, 2, 52000, 'PAYDAY 2 Savefile Import/Export Tool');
          INSERT INTO files VALUES (1, 1, 700, 'indexsha', '2.5', 'x/main.xml');",
-    )
-    .unwrap();
+        )
+        .unwrap();
 
     let mods = run_identify(
         game.path(),
@@ -3062,12 +3112,13 @@ fn identify_untracked_hash_beats_embedded_id() {
         r#"<AssetUpdates id="300" version="2.0" provider="modworkshop"/>"#,
     );
     let conn = make_index();
-    conn.execute_batch(
-        "INSERT INTO mods VALUES (1, 2, 300, 'Embedded Mod');
+    conn.conn
+        .execute_batch(
+            "INSERT INTO mods VALUES (1, 2, 300, 'Embedded Mod');
          INSERT INTO mods VALUES (2, 2, 999, 'Hash Match Mod');
          INSERT INTO files VALUES (1, 2, 555, 'deadbeef', '9.0', 'x/main.xml');",
-    )
-    .unwrap();
+        )
+        .unwrap();
 
     let mods = run_identify(
         game.path(),
@@ -3103,11 +3154,12 @@ fn identify_untracked_embedded_without_version_uses_index_version() {
         r#"<AssetUpdates id="301" provider="modworkshop"/>"#,
     );
     let conn = make_index();
-    conn.execute_batch(
-        "INSERT INTO mods VALUES (1, 2, 301, 'Beardlib Mod Official');
+    conn.conn
+        .execute_batch(
+            "INSERT INTO mods VALUES (1, 2, 301, 'Beardlib Mod Official');
          INSERT INTO files VALUES (1, 1, 800, 'sha', '3.3', 'x/main.xml');",
-    )
-    .unwrap();
+        )
+        .unwrap();
 
     let mods = run_identify(
         game.path(),
@@ -3136,11 +3188,12 @@ fn identify_untracked_falls_back_to_name_without_embedded() {
     // mod.txt mod with no main.xml, so no embedded id and resolution drops to a name match.
     make_mod_dir(game.path(), None, "SomeMod", "mod.txt", "{}");
     let conn = make_index();
-    conn.execute_batch(
-        "INSERT INTO mods VALUES (1, 2, 555, 'SomeMod');
+    conn.conn
+        .execute_batch(
+            "INSERT INTO mods VALUES (1, 2, 555, 'SomeMod');
          INSERT INTO files VALUES (1, 1, 900, 'othersha', '1.0', 'x/mod.txt');",
-    )
-    .unwrap();
+        )
+        .unwrap();
 
     let mods = run_identify(
         game.path(),
@@ -3166,6 +3219,35 @@ fn identify_untracked_falls_back_to_name_without_embedded() {
         m.identity.as_ref().unwrap().evidence,
         IdentityEvidence::CatalogName
     );
+}
+
+#[test]
+fn identify_untracked_leaves_missing_ambiguous_and_midword_names_unidentified() {
+    let game = TempDir::new().unwrap();
+    let conn = make_index();
+    conn.conn
+        .execute_batch(
+            "INSERT INTO mods VALUES (1, 2, 555, 'Crosshair Red');
+         INSERT INTO mods VALUES (2, 2, 556, 'Crosshair Blue');
+         INSERT INTO mods VALUES (3, 2, 557, 'Blue Bodybag Contour');
+         INSERT INTO files VALUES (1, 1, 900, 'redsha', '1.0', 'x/mod.txt');
+         INSERT INTO files VALUES (2, 2, 901, 'bluesha', '1.0', 'x/mod.txt');
+         INSERT INTO files VALUES (3, 3, 902, 'contoursha', '1.0', 'x/mod.txt');",
+        )
+        .unwrap();
+
+    for name in ["Unlisted Mod", "Crosshair", "Bag Contour"] {
+        make_mod_dir(game.path(), None, name, "mod.txt", "{}");
+        let mods = run_identify(
+            game.path(),
+            vec![(name.to_string(), true, None)],
+            vec![Some("installedsha".to_string())],
+            &conn,
+        );
+
+        assert_eq!(mods[0].remote_id, None, "{name}");
+        assert_eq!(mods[0].update_status, UpdateStatus::Unknown, "{name}");
+    }
 }
 
 // ── Link-hosted PAYDAY 2 mods identify by their marker hash ──────────────────
@@ -3220,11 +3302,12 @@ async fn identify_untracked_matches_link_hosted_mod_by_marker_hash_only() {
     // rather than being guessed onto a similarly named mod.
     assert_eq!(unindexed[0].remote_id, None);
 
-    conn.execute_batch("INSERT INTO mods VALUES (1, 2, 47414, 'Check For Wallbangs');")
+    conn.conn
+        .execute_batch("INSERT INTO mods VALUES (1, 2, 47414, 'Check For Wallbangs');")
         .unwrap();
     // A link-sourced row carries the negated ModWorkshop link id, since links are numbered
     // separately from files and installedUtils groups installs by file id game-wide.
-    conn.execute(
+    conn.conn.execute(
         "INSERT INTO files VALUES (1, 1, -1347, ?1, '1.2.2', 'pd2_check_for_wallbangs-main/mod.txt');",
         [&sha],
     )
@@ -3261,11 +3344,12 @@ async fn identify_untracked_falls_back_to_the_declared_name_when_the_folder_matc
         "{\n\t\"name\" : \"Discord Rich Presence\",\n\t\"version\" : \"1.15\"\n}\n",
     );
     let conn = make_index();
-    conn.execute_batch(
-        "INSERT INTO mods VALUES (1, 2, 55704, 'Discord Rich Presence');
+    conn.conn
+        .execute_batch(
+            "INSERT INTO mods VALUES (1, 2, 55704, 'Discord Rich Presence');
          INSERT INTO files VALUES (1, 1, -2629, 'currentsha', '1.16', 'x/mod.txt');",
-    )
-    .unwrap();
+        )
+        .unwrap();
 
     let mods = run_identify(
         game.path(),
@@ -3333,6 +3417,104 @@ fn snapshot_with_link_row(path: &std::path::Path, sha256: &str) -> rusqlite::Con
     .unwrap()
 }
 
+#[test]
+fn a_name_miss_is_shared_by_discovery_and_later_scans_of_the_same_snapshot() {
+    let game = TempDir::new().unwrap();
+    let name = "Local Mod";
+    make_mod_dir(
+        game.path(),
+        None,
+        name,
+        "mod.txt",
+        r#"{"name":"Unlisted Title"}"#,
+    );
+    let shard = game.path().join("pd2.db");
+    let legacy = game.path().join("mod-index.db");
+    let writer = rusqlite::Connection::open(&shard).unwrap();
+    writer.execute_batch(SNAPSHOT_SCHEMA).unwrap();
+    drop(writer);
+    fs::write(shard.with_extension("json"), r#"{"sha256":"first"}"#).unwrap();
+
+    let index = open_identification_index_at(&shard, &legacy).unwrap();
+    NAME_QUERY_COUNT.set(0);
+    let mut mods = run_identify(
+        game.path(),
+        vec![(name.to_string(), true, None)],
+        vec![Some("installedsha".to_string())],
+        &index,
+    );
+    assert_eq!(mods[0].remote_id, None);
+    assert_eq!(NAME_QUERY_COUNT.get(), 2);
+    drop(index);
+
+    let index = open_identification_index_at(&shard, &legacy).unwrap();
+    assert!(!upgrade_negative_ids_with_index(
+        &index,
+        game.path().to_str().unwrap(),
+        engine_for_game("pd2").unwrap(),
+        &[],
+        &mut mods,
+    ));
+    assert_eq!(mods[0].remote_id, None);
+    assert_eq!(NAME_QUERY_COUNT.get(), 2);
+}
+
+#[test]
+fn a_replaced_index_retries_a_name_miss_and_identifies_the_mod() {
+    for use_shard in [true, false] {
+        let game = TempDir::new().unwrap();
+        let name = "Check For Wallbangs";
+        make_mod_dir(game.path(), None, name, "mod.txt", "{}");
+        let shard = game.path().join("pd2.db");
+        let legacy = game.path().join("mod-index.db");
+        let path = if use_shard { &shard } else { &legacy };
+        let writer = rusqlite::Connection::open(path).unwrap();
+        writer.execute_batch(SNAPSHOT_SCHEMA).unwrap();
+        drop(writer);
+        File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH)
+            .unwrap();
+        if use_shard {
+            fs::write(shard.with_extension("json"), r#"{"sha256":"first"}"#).unwrap();
+        }
+
+        let index = open_identification_index_at(&shard, &legacy).unwrap();
+        NAME_QUERY_COUNT.set(0);
+        let mut mods = run_identify(
+            game.path(),
+            vec![(name.to_string(), true, None)],
+            vec![Some("installedsha".to_string())],
+            &index,
+        );
+        assert_eq!(mods[0].remote_id, None);
+        assert_eq!(NAME_QUERY_COUNT.get(), 1);
+        drop(index);
+
+        let replacement = game.path().join("replacement.db");
+        drop(snapshot_with_link_row(&replacement, "catalogsha"));
+        fs::rename(replacement, path).unwrap();
+
+        let index = open_identification_index_at(&shard, &legacy).unwrap();
+        assert!(upgrade_negative_ids_with_index(
+            &index,
+            game.path().to_str().unwrap(),
+            engine_for_game("pd2").unwrap(),
+            &[],
+            &mut mods,
+        ));
+        assert_eq!(NAME_QUERY_COUNT.get(), 2);
+        assert_eq!(mods[0].remote_id.as_deref(), Some("47414"));
+        assert_eq!(mods[0].update_status, UpdateStatus::Outdated);
+        assert_eq!(
+            mods[0].identity.as_ref().unwrap().evidence,
+            IdentityEvidence::CatalogName
+        );
+    }
+}
+
 /// Everything get_installed does for an ambient PAYDAY 2 install, in its own order, against a
 /// real snapshot file: scan, hash, identify. The link-sourced row is the only record of this
 /// mod that can exist, since ModWorkshop hosts no file for it.
@@ -3359,7 +3541,10 @@ async fn link_sourced_snapshot_row_identifies_a_manual_install_end_to_end() {
     let sha = sha256s[0].clone().expect("marker hashed");
 
     let index = TempDir::new().unwrap();
-    let conn = snapshot_with_link_row(&index.path().join("pd2.db"), &sha);
+    let conn = IdentificationIndex::from_connection(snapshot_with_link_row(
+        &index.path().join("pd2.db"),
+        &sha,
+    ));
 
     let mut state = ModsState::default();
     let folder_path_to_id = ensure_untracked_folders(&mut state, &untracked);
@@ -3427,7 +3612,7 @@ async fn unidentified_entry_self_heals_when_a_later_snapshot_gains_the_mod() {
         &folder_path_to_id,
         cfg,
         game_path,
-        Some(&empty),
+        Some(&IdentificationIndex::from_connection(empty)),
     );
     assert_eq!(mods[0].remote_id, None);
     assert_eq!(mods[0].update_status, UpdateStatus::Unknown);
@@ -3447,9 +3632,12 @@ async fn unidentified_entry_self_heals_when_a_later_snapshot_gains_the_mod() {
     let filename_before = stored.mods[0].filename.clone();
 
     // The snapshot refresh lands, carrying the row the link fallback produced.
-    let conn = snapshot_with_link_row(&index.path().join("pd2.db"), &sha);
+    let conn = IdentificationIndex::from_connection(snapshot_with_link_row(
+        &index.path().join("pd2.db"),
+        &sha,
+    ));
     let upgraded =
-        upgrade_negative_ids_with_conn(&conn, game_path, cfg, &stored.folders, &mut stored.mods);
+        upgrade_negative_ids_with_index(&conn, game_path, cfg, &stored.folders, &mut stored.mods);
 
     assert!(upgraded, "the caller must be told to persist the repair");
     let healed = &stored.mods[0];
@@ -6426,6 +6614,7 @@ async fn repeated_pdth_scans_with_refused_framework_folders_keep_order_and_skip_
     save_state(&state_path, &state).unwrap();
     let index = make_index();
     index
+        .conn
         .execute_batch(
             "INSERT INTO games VALUES (3, 'PAYDAY: The Heist');
              INSERT INTO sources VALUES (3, 3);
@@ -6475,7 +6664,7 @@ async fn repeated_pdth_scans_with_refused_framework_folders_keep_order_and_skip_
             game_path,
             Some(&index),
         );
-        identity::ensure_identities(game_path, cfg, &state.folders, &mut mods, Some(&index));
+        identity::ensure_identities(game_path, cfg, &state.folders, &mut mods, Some(&index.conn));
         let (mut mods, _) = mark_archive_files(game_path, &state.folders, mods, cfg);
         mark_containers(game_path, cfg.game_id, cfg, &state.folders, &mut mods);
         state.mods = mods;
@@ -9754,7 +9943,7 @@ fn identification_never_changes_the_install_id() {
     ];
     let before: Vec<String> = mods.iter().map(|m| m.install_id.clone()).collect();
 
-    let changed = super::identify::upgrade_negative_ids_with_conn(
+    let changed = super::identify::upgrade_negative_ids_with_index(
         &conn,
         "",
         engine_for_game("pd3").unwrap(),

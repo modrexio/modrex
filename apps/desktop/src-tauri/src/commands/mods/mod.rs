@@ -73,7 +73,7 @@ pub use self::zip::{compute_md5, compute_sha256};
 pub(crate) use self::identify::hash_file;
 use self::identify::staged_content_sha256;
 #[cfg(test)]
-pub(crate) use self::identify::{embedded_modworkshop_id, upgrade_negative_ids_with_conn};
+pub(crate) use self::identify::{embedded_modworkshop_id, upgrade_negative_ids_with_index};
 pub(crate) use self::identify::{
     ensure_untracked_folders, hash_untracked, hashable_file_for_mod_dir, identify_untracked,
     regroup_negative_ids_by_name_suffix, restore_install_identities,
@@ -535,7 +535,7 @@ pub async fn get_installed(app: AppHandle, game_id: String) -> Result<InstalledR
         },
     );
     let sha256s = hash_untracked(&game_path, &untracked, cfg).await;
-    let index = mod_index::open_index(&app, cfg.game_id);
+    let index = mod_index::open_identification_index(&app, cfg.game_id);
     let mods = identify_untracked(
         &mut state,
         &untracked,
@@ -548,7 +548,13 @@ pub async fn get_installed(app: AppHandle, game_id: String) -> Result<InstalledR
 
     let folders = state.folders;
     let mut mods = mods;
-    identity::ensure_identities(&game_path, cfg, &folders, &mut mods, index.as_ref());
+    identity::ensure_identities(
+        &game_path,
+        cfg,
+        &folders,
+        &mut mods,
+        index.as_ref().map(|index| &index.conn),
+    );
     let (mut mods, _) = mark_archive_files(&game_path, &folders, mods, cfg);
     mark_containers(&game_path, game_id, cfg, &folders, &mut mods);
     native_guard.verify_unchanged()?;
