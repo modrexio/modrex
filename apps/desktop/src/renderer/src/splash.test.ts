@@ -41,11 +41,7 @@ const splash = () => document.querySelector<HTMLElement>('.splash')!
 const button = () => document.getElementById('recovery') as HTMLButtonElement
 const percentage = () => document.getElementById('percentage')!.textContent
 
-beforeEach(async () => {
-    vi.useFakeTimers()
-    vi.resetModules()
-    mocks.finishStartup.mockReset().mockResolvedValue(undefined)
-    mocks.skipStartupUpdate.mockReset().mockResolvedValue(undefined)
+async function loadSplash() {
     document.body.innerHTML = `
         <main class="splash">
             <p id="version"></p>
@@ -56,10 +52,20 @@ beforeEach(async () => {
         </main>`
     await import('./splash')
     await vi.advanceTimersByTimeAsync(0)
+}
+
+beforeEach(async () => {
+    vi.useFakeTimers()
+    vi.resetModules()
+    mocks.finishStartup.mockReset().mockResolvedValue(undefined)
+    mocks.skipStartupUpdate.mockReset().mockResolvedValue(undefined)
+    await loadSplash()
 })
 
 afterEach(() => {
     vi.useRealTimers()
+    localStorage.clear()
+    vi.doUnmock('./i18n/de.json')
 })
 
 async function snapshot(phase: StartupPhase) {
@@ -136,6 +142,34 @@ test('leaving updating hides the button and resumes the phase bar', async () => 
     expect('skippable' in splash().dataset).toBe(false)
     expect(percentage()).toBe('20%')
     expect(button().disabled).toBe(false)
+})
+
+test('splash phases and the skip timer run while saved language labels load', async () => {
+    localStorage.setItem('modrex:locale', 'de')
+    vi.resetModules()
+    let finishLocale!: () => void
+    const pending = new Promise<void>((resolve) => (finishLocale = resolve))
+    vi.doMock('./i18n/de.json', async (importOriginal) => {
+        await pending
+        return importOriginal()
+    })
+    await loadSplash()
+
+    mocks.phase!('updating')
+    await snapshot('prepare')
+    mocks.progress!(40)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect('skippable' in splash().dataset).toBe(true)
+    expect(percentage()).toBe('40%')
+    expect(document.getElementById('status')!.textContent).toBe('')
+
+    finishLocale()
+    await vi.dynamicImportSettled()
+    expect(document.documentElement.lang).toBe('de')
+    expect(document.getElementById('status')!.textContent).toBe('Modrex wird aktualisiert')
+    expect(button().textContent).toBe('Öffne Modrex...')
+    expect('skippable' in splash().dataset).toBe(true)
+    expect(percentage()).toBe('40%')
 })
 
 test('ready opens Modrex', async () => {

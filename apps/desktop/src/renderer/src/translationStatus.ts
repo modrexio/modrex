@@ -1,8 +1,6 @@
 import { parseSourceValue, parseTargetValue, usableTargetText } from '@shulha/lexmit/runtime'
-import en from './i18n/en.json'
-import { LOCALE_IDS, RAW_BUNDLES } from './locales'
 
-type TranslationBundle = { [key: string]: string | TranslationBundle }
+export type TranslationBundle = { [key: string]: string | TranslationBundle }
 
 export function translationCoverage(source: TranslationBundle, target?: TranslationBundle) {
     let translated = 0
@@ -28,13 +26,7 @@ export function translationCoverage(source: TranslationBundle, target?: Translat
     return { translated, total }
 }
 
-const sourceTotal = translationCoverage(en).total
-
-export const TRANSLATION_COVERAGE = Object.fromEntries(
-    LOCALE_IDS.map((id) => [
-        id,
-        id === 'en'
-            ? { translated: sourceTotal, total: sourceTotal }
-            : translationCoverage(en, RAW_BUNDLES[id] as TranslationBundle),
-    ])
-)
+export function sourceTranslationCoverage(source: TranslationBundle) {
+    const { total } = translationCoverage(source)
+    return { translated: total, total }
+}

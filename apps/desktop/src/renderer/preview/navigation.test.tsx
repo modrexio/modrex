@@ -1,6 +1,15 @@
 import { GAMES } from '@modrex/games'
+import { localeNativeName } from '@shulha/lexmit/runtime'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import {
+    sourceTranslationCoverage,
+    translationCoverage,
+    type TranslationBundle,
+} from '../src/translationStatus'
+
+const localeFiles = import.meta.glob<TranslationBundle>('../src/i18n/*.json', { import: 'default' })
+const localeIds = Object.keys(localeFiles).map((path) => path.split('/').at(-1)!.slice(0, -5))
 
 const store = new Map<string, string>()
 
@@ -102,6 +111,18 @@ test('translations shows bundled languages and restores focus after Escape', asy
     const dialog = await screen.findByRole('dialog', { name: 'Translations' })
     const table = within(dialog).getByRole('table')
     expect(within(table).getByRole('row', { name: /English EN 100%/ })).toBeTruthy()
+    const source = await localeFiles['../src/i18n/en.json']!()
+    const percentage = new Intl.NumberFormat('en', { style: 'percent', maximumFractionDigits: 1 })
+    for (const id of localeIds) {
+        const { translated, total } =
+            id === 'en'
+                ? sourceTranslationCoverage(source)
+                : translationCoverage(source, await localeFiles[`../src/i18n/${id}.json`]!())
+        const row = within(table).getByRole('row', {
+            name: (name) => name.startsWith(`${localeNativeName(id)} ${id.toUpperCase()} `),
+        })
+        expect(within(row).getByText(percentage.format(translated / total))).toBeTruthy()
+    }
     expect(within(table).getByRole('button', { name: 'TarekLP' })).toBeTruthy()
     const ukrainian = within(within(table).getByRole('row', { name: /Українська/ }))
     expect(ukrainian.getByRole('button', { name: 'ShevRuslan1' })).toBeTruthy()
@@ -112,6 +133,19 @@ test('translations shows bundled languages and restores focus after Escape', asy
         expect(screen.queryByRole('dialog', { name: 'Translations' })).toBeNull()
         expect(document.activeElement).toBe(trigger)
     })
+})
+
+test('the language picker lists every locale by its native name', async () => {
+    store.set('modrex:scope', 'global-settings')
+    await mount()
+    const language = screen.getByRole('heading', { name: 'Language' }).closest('section')!
+    const picker = within(language).getByRole('combobox')
+    fireEvent.keyDown(picker, { key: 'ArrowDown' })
+    const options = await screen.findAllByRole('option')
+    expect(options[0]?.textContent).toBe('EN  English')
+    expect(options.map((option) => option.textContent).sort()).toEqual(
+        localeIds.map((id) => `${id.toUpperCase()}  ${localeNativeName(id)}`).sort()
+    )
 })
 
 test('global advanced settings have no game folder actions', async () => {
@@ -270,9 +304,12 @@ test('changing language preserves the workspace and its game data', async () => 
     await vi.waitFor(() => expect(calls.startup).toHaveBeenCalledWith('ready'))
     calls.path.mockClear()
     calls.installed.mockClear()
-    const { setLocale, t } = await import('../src/i18n')
-    act(() => setLocale('de'))
-    expect(await screen.findByRole('heading', { name: t('installed.title') })).toBeTruthy()
+    const { setLocale } = await import('../src/i18n')
+    await act(async () => {
+        await setLocale('de')
+    })
+    expect(await screen.findByRole('heading', { name: 'Installierte Mods' })).toBeTruthy()
+    expect(store.get('modrex:locale')).toBe('de')
     expect(calls.path).not.toHaveBeenCalled()
     expect(calls.installed).not.toHaveBeenCalled()
 })

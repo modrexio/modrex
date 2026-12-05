@@ -1,13 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { TRANSLATION_COVERAGE, translationCoverage } from './translationStatus'
-import { LOCALE_IDS } from './locales'
+import { describe, expect, it } from 'vitest'
+import { sourceTranslationCoverage, translationCoverage } from './translationStatus'
 
 describe('translationCoverage', () => {
-    afterEach(() => {
-        vi.doUnmock('./i18n/en.json')
-        vi.doUnmock('./locales')
-    })
-
     it('counts only source keys with usable target text', () => {
         const source = {
             common: {
@@ -40,19 +34,8 @@ describe('translationCoverage', () => {
         })
     })
 
-    it('includes a complete source bundle and discovers every bundled locale', () => {
-        expect(Object.keys(TRANSLATION_COVERAGE)).toEqual(LOCALE_IDS)
-        expect(TRANSLATION_COVERAGE.en!.translated).toBe(TRANSLATION_COVERAGE.en!.total)
-        expect(TRANSLATION_COVERAGE.en!.total).toBeGreaterThan(0)
-    })
-
-    it('keeps English complete when source strings resemble target markers', async () => {
-        vi.resetModules()
+    it('keeps English complete when source strings resemble target markers', () => {
         const source = { missing: '! ', pending: '? text' }
-        vi.doMock('./i18n/en.json', () => ({ default: source }))
-        vi.doMock('./locales', () => ({ LOCALE_IDS: ['en'], RAW_BUNDLES: { en: source } }))
-
-        const { TRANSLATION_COVERAGE: coverage } = await import('./translationStatus')
-        expect(coverage.en).toEqual({ translated: 2, total: 2 })
+        expect(sourceTranslationCoverage(source)).toEqual({ translated: 2, total: 2 })
     })
 })

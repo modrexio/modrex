@@ -2,10 +2,16 @@ import { defineConfig, normalizePath } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import svgr from 'vite-plugin-svgr'
+import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Plugin } from 'vite'
 import pkg from './package.json' with { type: 'json' }
+import {
+    sourceTranslationCoverage,
+    translationCoverage,
+    type TranslationBundle,
+} from './src/renderer/src/translationStatus.ts'
 
 const startupIconPath = fileURLToPath(new URL('./assets/icon.png', import.meta.url)).replaceAll(
     '\\',
@@ -14,6 +20,31 @@ const startupIconPath = fileURLToPath(new URL('./assets/icon.png', import.meta.u
 
 const previewDir = normalizePath(resolve(import.meta.dirname, 'src/renderer/preview'))
 const bindingsPath = normalizePath(resolve(import.meta.dirname, 'src/shared/bindings.ts'))
+const englishLocalePath = normalizePath(
+    resolve(import.meta.dirname, 'src/renderer/src/i18n/en.json')
+)
+
+function translationCoveragePlugin(): Plugin {
+    const query = '?translation-coverage'
+    return {
+        name: 'translation-coverage',
+        enforce: 'pre',
+        async transform(code, id) {
+            if (!id.endsWith(`.json${query}`)) return
+            const file = id.slice(0, -query.length)
+            const bundle = JSON.parse(code) as TranslationBundle
+            if (file === englishLocalePath) {
+                return `export default ${JSON.stringify(sourceTranslationCoverage(bundle))}`
+            }
+
+            this.addWatchFile(englishLocalePath)
+            const source = JSON.parse(
+                await readFile(englishLocalePath, 'utf8')
+            ) as TranslationBundle
+            return `export default ${JSON.stringify(translationCoverage(source, bundle))}`
+        },
+    }
+}
 
 const previewShims: Record<string, string> = {
     '@tauri-apps/api/core': 'tauri/core.ts',
@@ -67,6 +98,7 @@ export default defineConfig(({ mode }) => ({
     },
     plugins: [
         ...(mode === 'preview' ? [previewBackend()] : []),
+        translationCoveragePlugin(),
         {
             name: 'startup-icon-dev-path',
             transformIndexHtml: {
