@@ -1,5 +1,5 @@
 ---
-category: changed
+category: fixed
 ---
 
-Reduced interface stalls when opening galleries and viewing full-size mod images.
+Fixed stutter while gallery images load.

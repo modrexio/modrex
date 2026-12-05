@@ -2,4 +2,4 @@
 category: changed
 ---
 
-Reduced repeated mod index checks and settings writes when returning to Modrex.
+Mod index updates are now checked at most every 30 minutes.

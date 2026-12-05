@@ -2,4 +2,4 @@
 category: fixed
 ---
 
-Fixed the Installed list reshuffling mods when Modrex scanned the same library again.
+Fixed mods swapping places in the Installed list.
