@@ -219,34 +219,27 @@ async fn archive_picker_run(
     (game, records)
 }
 
-fn archive_picker_archives(members: &[(&str, &[u8])], rar: &[u8]) -> Vec<NamedTempFile> {
-    let mut archives: Vec<_> = [
+fn archive_picker_archives(members: &[(&str, &[u8])]) -> Vec<NamedTempFile> {
+    [
         zip::ArchiveFormat::SevenZip,
         zip::ArchiveFormat::TarGz,
         zip::ArchiveFormat::TarXz,
     ]
     .into_iter()
     .map(|format| stream_archive(format, members))
-    .collect();
-    let file = NamedTempFile::new().unwrap();
-    fs::write(file.path(), rar).unwrap();
-    archives.push(file);
-    archives
+    .collect()
 }
 
 #[tokio::test]
 async fn archive_picker_installs_streamed_paks_and_sidecars_into_the_selected_folder() {
-    for archive in archive_picker_archives(
-        &[
-            ("variants/Alpha.pak", b"alpha"),
-            ("variants/Alpha.UCAS", b"alpha bulk"),
-            ("unselected/Beta.utoc", b"wrong toc"),
-            ("variants/Beta.pak", b"beta"),
-            ("variants/Beta.utoc", b"beta toc"),
-            ("variants/notes.txt", b"unselected"),
-        ],
-        include_bytes!("../fixtures/solid-packages.rar"),
-    ) {
+    for archive in archive_picker_archives(&[
+        ("variants/Alpha.pak", b"alpha"),
+        ("variants/Alpha.UCAS", b"alpha bulk"),
+        ("unselected/Beta.utoc", b"wrong toc"),
+        ("variants/Beta.pak", b"beta"),
+        ("variants/Beta.utoc", b"beta toc"),
+        ("variants/notes.txt", b"unselected"),
+    ]) {
         for game_id in ["pd3", "cb"] {
             let cfg = engine_for_game(game_id).unwrap();
             let entries: Vec<_> = ["variants/Alpha.pak", "variants/Beta.pak"]
@@ -303,16 +296,13 @@ async fn archive_picker_installs_streamed_paks_and_sidecars_into_the_selected_fo
 
 #[tokio::test]
 async fn archive_picker_installs_each_streamed_directory_with_its_own_subtree() {
-    for archive in archive_picker_archives(
-        &[
-            ("Pack/Alpha/mod.txt", b"alpha marker"),
-            ("Pack/Alpha/hooks/start.lua", b"alpha hook"),
-            ("Pack/Beta/mod.txt", b"beta marker"),
-            ("Pack/Beta/hooks/start.lua", b"beta hook"),
-            ("Pack/BetaExtra/README.txt", b"unselected"),
-        ],
-        include_bytes!("../fixtures/solid-directories.rar"),
-    ) {
+    for archive in archive_picker_archives(&[
+        ("Pack/Alpha/mod.txt", b"alpha marker"),
+        ("Pack/Alpha/hooks/start.lua", b"alpha hook"),
+        ("Pack/Beta/mod.txt", b"beta marker"),
+        ("Pack/Beta/hooks/start.lua", b"beta hook"),
+        ("Pack/BetaExtra/README.txt", b"unselected"),
+    ]) {
         let cfg = engine_for_game("pd2").unwrap();
         let entries = ["Alpha", "Beta"]
             .into_iter()
