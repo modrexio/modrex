@@ -1,9 +1,10 @@
+use super::file_stamp::FileStamp;
 use sha2::Digest;
 use std::collections::{HashMap, HashSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 
 #[derive(Debug, Clone, serde::Serialize, specta::Type)]
@@ -464,34 +465,9 @@ pub(crate) fn open_index(app: &AppHandle, game_id: &str) -> Option<rusqlite::Con
 }
 
 #[derive(PartialEq, Eq, Hash)]
-struct IndexFileStamp {
-    len: u64,
-    modified: SystemTime,
-    created: Option<SystemTime>,
-    #[cfg(unix)]
-    inode: u64,
-}
-
-impl IndexFileStamp {
-    fn read(path: &Path) -> std::io::Result<Self> {
-        #[cfg(unix)]
-        use std::os::unix::fs::MetadataExt;
-
-        let metadata = std::fs::metadata(path)?;
-        Ok(Self {
-            len: metadata.len(),
-            modified: metadata.modified()?,
-            created: metadata.created().ok(),
-            #[cfg(unix)]
-            inode: metadata.ino(),
-        })
-    }
-}
-
-#[derive(PartialEq, Eq, Hash)]
 struct IndexSnapshot {
     path: PathBuf,
-    stamp: IndexFileStamp,
+    stamp: FileStamp,
     sha256: Option<String>,
 }
 
@@ -513,7 +489,7 @@ pub(crate) struct IdentificationIndex {
 
 impl IdentificationIndex {
     fn open(path: &Path, cache_path: Option<&Path>) -> Option<Self> {
-        let before = IndexFileStamp::read(path);
+        let before = FileStamp::read(path);
         let conn = open_conn(path)?;
         let snapshot = match index_snapshot(path, before, cache_path) {
             Ok(snapshot) => snapshot.map(Arc::new),
@@ -539,7 +515,7 @@ impl IdentificationIndex {
 
 fn index_snapshot(
     path: &Path,
-    before: std::io::Result<IndexFileStamp>,
+    before: std::io::Result<FileStamp>,
     cache_path: Option<&Path>,
 ) -> std::io::Result<Option<IndexSnapshot>> {
     let stamp = before?;
@@ -551,7 +527,7 @@ fn index_snapshot(
     };
     // The database and its digest are renamed separately. The file stamp keeps those
     // generations apart, and a replacement while opening makes this connection uncached.
-    if stamp != IndexFileStamp::read(path)? {
+    if stamp != FileStamp::read(path)? {
         return Ok(None);
     }
     Ok(Some(IndexSnapshot {

@@ -1,3 +1,4 @@
+use super::super::resource_state::{AFTER_LIVE_RESOURCE_HASH, LIVE_RESOURCE_HASHES};
 use super::*;
 use crate::game_package::Storefront;
 use std::fs;
@@ -281,6 +282,168 @@ fn pack(id: &str, destination: &Path, payload: &Content) -> Deployment {
 }
 
 #[test]
+fn pack_diverged_reports_an_unchanged_movie_as_applied() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("Intro.bk2");
+    fs::write(&path, b"movie a").unwrap();
+    let deployment = pack("a", &path, &live_content(&path).unwrap());
+
+    assert!(!pack_diverged(&deployment).unwrap());
+}
+
+#[test]
+fn pack_diverged_reports_a_missing_movie_as_diverged() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("Intro.bk2");
+    fs::write(&path, b"movie a").unwrap();
+    let deployment = pack("a", &path, &live_content(&path).unwrap());
+    assert!(!pack_diverged(&deployment).unwrap());
+
+    fs::remove_file(&path).unwrap();
+
+    assert!(pack_diverged(&deployment).unwrap());
+}
+
+#[test]
+fn pack_diverged_reports_a_different_size_as_diverged() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("Intro.bk2");
+    fs::write(&path, b"movie a").unwrap();
+    let deployment = pack("a", &path, &live_content(&path).unwrap());
+    assert!(!pack_diverged(&deployment).unwrap());
+
+    fs::write(&path, b"stock movie").unwrap();
+
+    assert!(pack_diverged(&deployment).unwrap());
+}
+
+#[test]
+fn pack_diverged_detects_a_same_size_rewrite_with_a_new_modified_time() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("Intro.bk2");
+    fs::write(&path, b"movie a").unwrap();
+    let deployment = pack("a", &path, &live_content(&path).unwrap());
+    assert!(!pack_diverged(&deployment).unwrap());
+    let modified = fs::metadata(&path).unwrap().modified().unwrap();
+
+    fs::write(&path, b"movie b").unwrap();
+    File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(modified - std::time::Duration::from_secs(60))
+        .unwrap();
+
+    assert!(pack_diverged(&deployment).unwrap());
+}
+
+#[test]
+fn pack_diverged_detects_a_same_size_movie_replaced_by_rename() {
+    #[cfg(windows)]
+    use std::os::windows::fs::FileTimesExt;
+
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("Intro.bk2");
+    fs::write(&path, b"movie a").unwrap();
+    let deployment = pack("a", &path, &live_content(&path).unwrap());
+    assert!(!pack_diverged(&deployment).unwrap());
+    let modified = fs::metadata(&path).unwrap().modified().unwrap();
+    let replacement = temp.path().join("replacement.bk2");
+    fs::write(&replacement, b"movie b").unwrap();
+    let replacement_file = File::options().write(true).open(&replacement).unwrap();
+    #[cfg(windows)]
+    replacement_file
+        .set_times(fs::FileTimes::new().set_created(modified - std::time::Duration::from_secs(60)))
+        .unwrap();
+    replacement_file.set_modified(modified).unwrap();
+    drop(replacement_file);
+
+    fs::rename(replacement, &path).unwrap();
+
+    assert!(pack_diverged(&deployment).unwrap());
+}
+
+#[test]
+fn pack_diverged_errors_when_a_matching_size_destination_is_not_a_file() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("Intro.bk2");
+    fs::create_dir(&path).unwrap();
+    let payload = Content::Present {
+        sha256: "0".repeat(64),
+        size: fs::metadata(&path).unwrap().len(),
+    };
+    let deployment = pack("a", &path, &payload);
+
+    assert!(pack_diverged(&deployment)
+        .unwrap_err()
+        .contains("is not a regular resource file"));
+}
+
+#[cfg(windows)]
+#[test]
+fn pack_diverged_errors_when_an_applied_movie_is_blocked_and_recovers_afterward() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("Intro.bk2");
+    fs::write(&path, b"movie a").unwrap();
+    let deployment = pack("a", &path, &live_content(&path).unwrap());
+    assert!(!pack_diverged(&deployment).unwrap());
+
+    let blocked = File::options()
+        .read(true)
+        .share_mode(0)
+        .open(&path)
+        .unwrap();
+    assert!(pack_diverged(&deployment).is_err());
+    drop(blocked);
+
+    assert!(!pack_diverged(&deployment).unwrap());
+}
+
+#[test]
+fn pack_diverged_hashes_an_unchanged_movie_only_once() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("Intro.bk2");
+    fs::write(&path, b"movie a").unwrap();
+    let deployment = pack("a", &path, &live_content(&path).unwrap());
+    LIVE_RESOURCE_HASHES.set(0);
+
+    assert!(!pack_diverged(&deployment).unwrap());
+    assert!(!pack_diverged(&deployment).unwrap());
+    assert_eq!(LIVE_RESOURCE_HASHES.get(), 1);
+}
+
+#[test]
+fn pack_diverged_does_not_cache_a_movie_changed_between_stamp_reads() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("Intro.bk2");
+    fs::write(&path, b"movie a").unwrap();
+    let deployment = pack("a", &path, &live_content(&path).unwrap());
+    LIVE_RESOURCE_HASHES.set(0);
+    AFTER_LIVE_RESOURCE_HASH.set(Some(|path| {
+        let modified = fs::metadata(path).unwrap().modified().unwrap();
+        fs::write(path, b"movie b").unwrap();
+        File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(modified - std::time::Duration::from_secs(60))
+            .unwrap();
+    }));
+
+    assert!(!pack_diverged(&deployment).unwrap());
+    assert!(MOVIE_STATUS_CONTENT
+        .lock()
+        .unwrap()
+        .keys()
+        .all(|key| key.destination != path));
+    assert!(pack_diverged(&deployment).unwrap());
+    assert!(pack_diverged(&deployment).unwrap());
+    assert_eq!(LIVE_RESOURCE_HASHES.get(), 2);
+}
+
+#[test]
 fn switching_packs_keeps_first_personal_baseline_and_refuses_divergence() {
     let temp = tempfile::tempdir().unwrap();
     let store = ResourceStore::at(temp.path().join("recovery"));
@@ -309,10 +472,32 @@ fn switching_packs_keeps_first_personal_baseline_and_refuses_divergence() {
         .unwrap();
     manifest = store.load_manifest().unwrap();
     assert_eq!(plan_restore(&manifest, &b).unwrap()[0].after, original);
-    fs::write(&path, b"store update").unwrap();
-    assert!(plan_restore(&manifest, &b).is_err());
-    assert!(plan_apply(&store, &manifest, &a, None).is_err());
-    assert_eq!(fs::read(&path).unwrap(), b"store update");
+    assert!(!pack_diverged(&b).unwrap());
+    let modified = fs::metadata(&path).unwrap().modified().unwrap();
+    let stamp = FileStamp::read(&path).unwrap();
+    fs::write(&path, b"movie c").unwrap();
+    File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    assert!(FileStamp::read(&path).unwrap() == stamp);
+    assert!(!pack_diverged(&b).unwrap());
+
+    LIVE_RESOURCE_HASHES.set(0);
+    assert_eq!(
+        plan_restore(&manifest, &b).unwrap_err(),
+        diverged("Intro.bk2")
+    );
+    assert_eq!(
+        plan_apply(&store, &manifest, &a, Some(&b.id))
+            .err()
+            .unwrap(),
+        diverged("Intro.bk2")
+    );
+    assert_eq!(LIVE_RESOURCE_HASHES.get(), 2);
+    assert_eq!(fs::read(&path).unwrap(), b"movie c");
 }
 
 #[test]

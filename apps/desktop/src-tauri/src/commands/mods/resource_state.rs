@@ -361,19 +361,29 @@ fn replace_live(source: &Path, destination: &Path, before: &Content) -> std::io:
 
 /// Streams a file through SHA-256. Absent is reported as Absent, every other failure is an error.
 pub(crate) fn live_content(path: &Path) -> Result<Content, String> {
+    let Some(mut file) = open_live_resource(path)? else {
+        return Ok(Content::Absent);
+    };
+    hash_live_resource(path, &mut file)
+}
+
+pub(super) fn open_live_resource(path: &Path) -> Result<Option<File>, String> {
     match fs::symlink_metadata(path) {
         Ok(metadata) if !metadata.file_type().is_file() => {
             return Err(format!("{} is not a regular resource file", path.display()))
         }
         Ok(_) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Content::Absent),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(format!("Could not inspect {}: {error}", path.display())),
     }
-    let mut file = match File::open(path) {
-        Ok(f) => f,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Content::Absent),
-        Err(e) => return Err(format!("could not read {}: {e}", path.display())),
-    };
+    match File::open(path) {
+        Ok(file) => Ok(Some(file)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("could not read {}: {e}", path.display())),
+    }
+}
+
+pub(super) fn hash_live_resource(path: &Path, file: &mut File) -> Result<Content, String> {
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 64 * 1024];
     let mut size = 0u64;
@@ -387,10 +397,23 @@ pub(crate) fn live_content(path: &Path) -> Result<Content, String> {
         size += n as u64;
         hasher.update(&buf[..n]);
     }
+    #[cfg(test)]
+    {
+        LIVE_RESOURCE_HASHES.set(LIVE_RESOURCE_HASHES.get() + 1);
+        if let Some(after_hash) = AFTER_LIVE_RESOURCE_HASH.take() {
+            after_hash(path);
+        }
+    }
     Ok(Content::Present {
         sha256: hex::encode(hasher.finalize()),
         size,
     })
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(super) static LIVE_RESOURCE_HASHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(super) static AFTER_LIVE_RESOURCE_HASH: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
 }
 
 fn sync_dir(dir: &Path) -> Result<(), String> {
