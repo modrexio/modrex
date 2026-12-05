@@ -2566,7 +2566,7 @@ fn prepare_staged_archive(
         registry.begin_preparing(archive_handle, &cache)
     });
     registry.finish_preparing(archive_handle, &cache, result.is_ok());
-    result
+    result.inspect_err(|error| log::info!("Archive preparation skipped: {error}"))
 }
 
 // The arg list outgrew specta's function arity; the renderer passes these under one args key.

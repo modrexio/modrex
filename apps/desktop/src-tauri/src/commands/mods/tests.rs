@@ -372,6 +372,7 @@ async fn archive_picker_prepares_only_the_selected_entries_in_one_decode_and_dis
         let target = cfg.primary();
         let (registry, handle, archive_copy) = archive_picker_register(archive.path(), entries);
         zip::prepare::DECODE_PASSES.with(|count| count.set(0));
+        zip::prepare::TEST_SPACE.with(|space| space.replace(Some((32, PathBuf::new()))));
         prepare_staged_archive(
             &registry,
             &handle,
@@ -380,6 +381,7 @@ async fn archive_picker_prepares_only_the_selected_entries_in_one_decode_and_dis
             false,
         )
         .unwrap();
+        zip::prepare::TEST_SPACE.with(|space| space.take());
         assert_eq!(zip::prepare::DECODE_PASSES.with(|count| count.get()), 1);
         let cache = registry.prepared_cache(&handle).unwrap();
         let slot = |id| zip::prepare::cache_slot(&cache, ArchiveEntryId(id), cfg, target, false);
@@ -420,6 +422,67 @@ async fn archive_picker_prepares_only_the_selected_entries_in_one_decode_and_dis
         assert_eq!(fs::read(staged).unwrap(), b"first");
         cleanup::run_sync(&plan);
     }
+}
+
+#[tokio::test]
+async fn archive_picker_discards_partial_preparation_when_the_install_copy_would_not_fit() {
+    use staging_tokens::{ArchiveEntryId, StagedArchiveKind};
+
+    let archive = stream_archive(
+        zip::ArchiveFormat::SevenZip,
+        &[
+            ("First.pak", b"first"),
+            ("First.utoc", b"first toc"),
+            ("Second.pak", b"last"),
+        ],
+    );
+    let entries = ["First.pak", "Second.pak"]
+        .into_iter()
+        .map(|name| zip::staged_entry_for_test(archive.path(), name))
+        .collect();
+    let (registry, handle, _staged_archive) = archive_picker_register(archive.path(), entries);
+    let cfg = engine_for_game("pd3").unwrap();
+    let target = cfg.primary();
+    zip::prepare::TEST_SPACE.with(|space| space.replace(Some((31, PathBuf::new()))));
+    let preparation = prepare_staged_archive(
+        &registry,
+        &handle,
+        &archive_picker_selection(&[0, 1]),
+        cfg,
+        false,
+    );
+    let (_, cache) = zip::prepare::TEST_SPACE.with(|space| space.take().unwrap());
+    let cache_removed = !cache.as_os_str().is_empty()
+        && !cache.exists()
+        && registry.prepared_cache(&handle).is_none();
+    let game = archive_picker_game(cfg);
+    let base = engine::mods_dir(game.path().to_str().unwrap(), target).join("Chosen");
+    let mut used_per_entry_extraction = true;
+    for (id, bytes) in [(0, b"first".as_slice()), (1, b"last".as_slice())] {
+        let (entry, staged, plan) = stage_registered_entry(
+            &registry,
+            &handle,
+            StagedArchiveKind::MultiEntry,
+            ArchiveEntryId(id),
+            cfg,
+            target,
+            false,
+        )
+        .unwrap();
+        used_per_entry_extraction &= matches!(
+            plan,
+            cleanup::CleanupPlan::RemoveOwnedFileWithSidecars { .. }
+        );
+        let installed = archive_picker_install(&game, cfg, entry, staged, plan).await;
+        let path = base.join(installed["filename"].as_str().unwrap());
+        assert_eq!(fs::read(path).unwrap(), bytes);
+    }
+    cleanup::run_sync(&registry.finalize(&handle).unwrap());
+    assert!(preparation
+        .unwrap_err()
+        .contains("insufficient temporary disk space"));
+    assert!(cache_removed);
+    assert!(used_per_entry_extraction);
 }
 
 #[test]
