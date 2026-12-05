@@ -6,6 +6,7 @@ import { isNightlyBuild } from './appVersion'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { initAccentColor } from './accentColor'
 import { initCornerScale } from './cornerRadius'
+import { initializeLocale } from './i18n'
 import './index.css'
 
 initAccentColor()
@@ -19,7 +20,10 @@ window.onunhandledrejection = (event) => {
     logError(`Unhandled rejection: ${event.reason?.stack ?? event.reason}`)
 }
 
-function renderApp(updated: UpdatedNotice | null) {
+const localeReady = initializeLocale()
+
+async function renderApp(updated: UpdatedNotice | null) {
+    if (localeReady) await localeReady
     ReactDOM.createRoot(document.getElementById('root')!).render(
         <ErrorBoundary>
             <App updated={updated} />
@@ -33,8 +37,8 @@ function renderApp(updated: UpdatedNotice | null) {
 if (isNightlyBuild) {
     api.waitForStartupGate().then(renderApp, (error) => {
         void logError('Startup gate failed: ' + String(error))
-        renderApp(null)
+        return renderApp(null)
     })
 } else {
-    renderApp(null)
+    void renderApp(null)
 }

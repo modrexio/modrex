@@ -1,6 +1,10 @@
+use super::file_stamp::FileStamp;
 use sha2::Digest;
 use std::collections::{HashMap, HashSet};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 
 #[derive(Debug, Clone, serde::Serialize, specta::Type)]
@@ -215,6 +219,29 @@ mod resource_tests;
 const INDEX_MANIFEST_URL: &str = "https://index.modrex.net/catalog/latest.json";
 const INDEX_BASE_URL: &str = "https://index.modrex.net";
 
+const INDEX_CHECK_INTERVAL: Duration = Duration::from_secs(30 * 60);
+static INDEX_CHECK: tokio::sync::Mutex<IndexCheck> = tokio::sync::Mutex::const_new(IndexCheck {
+    last_completed: None,
+});
+
+#[derive(Default)]
+struct IndexCheck {
+    last_completed: Option<Instant>,
+}
+
+impl IndexCheck {
+    fn is_due(&self, at: Instant, force: bool) -> bool {
+        force
+            || self
+                .last_completed
+                .is_none_or(|completed| at.duration_since(completed) >= INDEX_CHECK_INTERVAL)
+    }
+
+    fn complete(&mut self, at: Instant, succeeded: bool) {
+        self.last_completed = succeeded.then_some(at);
+    }
+}
+
 #[derive(serde::Deserialize)]
 struct IndexManifest {
     games: HashMap<String, IndexGeneration>,
@@ -271,6 +298,24 @@ fn index_cache_path(app: &AppHandle, game_id: &str) -> PathBuf {
 }
 
 pub async fn ensure_index(app: AppHandle) {
+    check_index(app, true).await;
+}
+
+pub(super) async fn check_index(app: AppHandle, force: bool) {
+    // A path change must check after any in-flight pass reads the old settings.
+    // Focus calls can leave that work to the pass already holding the lock.
+    let mut check = if force {
+        INDEX_CHECK.lock().await
+    } else {
+        let Ok(check) = INDEX_CHECK.try_lock() else {
+            return;
+        };
+        check
+    };
+    if !check.is_due(Instant::now(), force) {
+        return;
+    }
+
     let games = crate::commands::settings::read_settings(&app)
         .games
         .unwrap_or_default()
@@ -284,7 +329,8 @@ pub async fn ensure_index(app: AppHandle) {
                 .map(|spec| spec.id)
         })
         .collect::<Vec<_>>();
-    let outcome = refresh_indexes(&app, &games).await;
+    let (outcome, succeeded) = refresh_indexes(&app, &games).await;
+    check.complete(Instant::now(), succeeded);
     crate::commands::analytics::track(
         &app,
         "index_refresh",
@@ -292,9 +338,9 @@ pub async fn ensure_index(app: AppHandle) {
     );
 }
 
-async fn refresh_indexes(app: &AppHandle, games: &[&str]) -> &'static str {
+async fn refresh_indexes(app: &AppHandle, games: &[&str]) -> (&'static str, bool) {
     if games.is_empty() {
-        return "not_configured";
+        return ("not_configured", true);
     }
 
     let manifest = match crate::commands::api::http_client()
@@ -309,39 +355,40 @@ async fn refresh_indexes(app: &AppHandle, games: &[&str]) -> &'static str {
                 Ok(manifest) => manifest,
                 Err(error) => {
                     log::warn!("mod_index: manifest decode failed: {error}");
-                    return "manifest_error";
+                    return ("manifest_error", false);
                 }
             }
         }
         Ok(response) => {
             log::warn!("mod_index: manifest failed: HTTP {}", response.status());
-            return "manifest_error";
+            return ("manifest_error", false);
         }
         Err(error) => {
             log::warn!(
                 "mod_index: manifest request failed: {}",
                 crate::commands::api::describe_request_error(&error)
             );
-            return "network_error";
+            return ("network_error", false);
         }
     };
 
     let mut updated = false;
+    let mut succeeded = true;
     for game_id in games {
         let Some(generation) = manifest.games.get(*game_id) else {
             log::warn!("mod_index: manifest omitted {game_id}");
+            succeeded = false;
             continue;
         };
         match refresh_game_index(app, game_id, generation).await {
             Ok(did_update) => updated |= did_update,
-            Err(error) => log::warn!("mod_index: {game_id} refresh failed: {error}"),
+            Err(error) => {
+                log::warn!("mod_index: {game_id} refresh failed: {error}");
+                succeeded = false;
+            }
         }
     }
-    if updated {
-        "updated"
-    } else {
-        "cached"
-    }
+    (if updated { "updated" } else { "cached" }, succeeded)
 }
 
 async fn refresh_game_index(
@@ -415,6 +462,95 @@ fn open_conn(path: &std::path::Path) -> Option<rusqlite::Connection> {
 pub(crate) fn open_index(app: &AppHandle, game_id: &str) -> Option<rusqlite::Connection> {
     let path = index_path(app, game_id);
     open_conn(&path).or_else(|| open_conn(&legacy_index_path(app)))
+}
+
+#[derive(PartialEq, Eq, Hash)]
+struct IndexSnapshot {
+    path: PathBuf,
+    stamp: FileStamp,
+    sha256: Option<String>,
+}
+
+#[derive(PartialEq, Eq, Hash)]
+struct NameMiss {
+    snapshot: Arc<IndexSnapshot>,
+    name: String,
+    game_name: String,
+}
+
+const MAX_NAME_MISSES: usize = 4096;
+static NAME_MISSES: LazyLock<Mutex<HashSet<NameMiss>>> =
+    LazyLock::new(|| Mutex::new(HashSet::new()));
+
+pub(crate) struct IdentificationIndex {
+    pub(crate) conn: rusqlite::Connection,
+    snapshot: Option<Arc<IndexSnapshot>>,
+}
+
+impl IdentificationIndex {
+    fn open(path: &Path, cache_path: Option<&Path>) -> Option<Self> {
+        let before = FileStamp::read(path);
+        let conn = open_conn(path)?;
+        let snapshot = match index_snapshot(path, before, cache_path) {
+            Ok(snapshot) => snapshot.map(Arc::new),
+            Err(error) => {
+                log::debug!(
+                    "mod_index: name cache unavailable for {}: {error}",
+                    path.display()
+                );
+                None
+            }
+        };
+        Some(Self { conn, snapshot })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn from_connection(conn: rusqlite::Connection) -> Self {
+        Self {
+            conn,
+            snapshot: None,
+        }
+    }
+}
+
+fn index_snapshot(
+    path: &Path,
+    before: std::io::Result<FileStamp>,
+    cache_path: Option<&Path>,
+) -> std::io::Result<Option<IndexSnapshot>> {
+    let stamp = before?;
+    let sha256 = match cache_path.map(std::fs::read).transpose() {
+        Ok(Some(bytes)) => Some(serde_json::from_slice::<IndexCacheEntry>(&bytes)?.sha256),
+        Ok(None) => None,
+        Err(error) if error.kind() == ErrorKind::NotFound => None,
+        Err(error) => return Err(error),
+    };
+    // The database and its digest are renamed separately. The file stamp keeps those
+    // generations apart, and a replacement while opening makes this connection uncached.
+    if stamp != FileStamp::read(path)? {
+        return Ok(None);
+    }
+    Ok(Some(IndexSnapshot {
+        path: path.to_owned(),
+        stamp,
+        sha256,
+    }))
+}
+
+/// Opens the identification index with a snapshot key for name lookup misses.
+pub(crate) fn open_identification_index(
+    app: &AppHandle,
+    game_id: &str,
+) -> Option<IdentificationIndex> {
+    open_identification_index_at(&index_path(app, game_id), &legacy_index_path(app))
+}
+
+pub(super) fn open_identification_index_at(
+    shard: &Path,
+    legacy: &Path,
+) -> Option<IdentificationIndex> {
+    IdentificationIndex::open(shard, Some(&shard.with_extension("json")))
+        .or_else(|| IdentificationIndex::open(legacy, None))
 }
 
 /// Returns true when the index contains at least one mod entry for the given game name.
@@ -635,11 +771,69 @@ fn matches_at_word_boundary(needle: &str, haystack: &str) -> bool {
     false
 }
 
-pub(crate) fn query_by_name(
+#[cfg(test)]
+thread_local! {
+    pub(super) static NAME_QUERY_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+impl IdentificationIndex {
+    pub(crate) fn query_by_name(&self, name: &str, game_name: &str) -> Option<i64> {
+        let miss = self.snapshot.as_ref().map(|snapshot| NameMiss {
+            snapshot: Arc::clone(snapshot),
+            name: name.to_owned(),
+            game_name: game_name.to_owned(),
+        });
+        if miss.as_ref().is_some_and(|miss| {
+            NAME_MISSES
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .contains(miss)
+        }) {
+            return None;
+        }
+
+        let rows = match query_name_rows(&self.conn, name, game_name) {
+            Ok(rows) => rows,
+            Err(error) => {
+                log::debug!("mod_index: name query failed: {error}");
+                return None;
+            }
+        };
+        let mut candidates = rows.iter().filter_map(|row| row.as_ref().ok());
+        // A boundary match can rule out the only candidate, never resolve an ambiguity.
+        let hit = match (candidates.next(), candidates.next()) {
+            (Some((remote_id, matched_name)), None)
+                if matches_at_word_boundary(name, matched_name) =>
+            {
+                Some(*remote_id)
+            }
+            _ => None,
+        };
+        if hit.is_some() {
+            return hit;
+        }
+
+        if let Some(error) = rows.iter().find_map(|row| row.as_ref().err()) {
+            log::debug!("mod_index: name query returned an unreadable row: {error}");
+            return None;
+        }
+        let miss = miss?;
+        let mut misses = NAME_MISSES
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if misses.len() >= MAX_NAME_MISSES {
+            misses.clear();
+        }
+        misses.insert(miss);
+        None
+    }
+}
+
+fn query_name_rows(
     conn: &rusqlite::Connection,
     name: &str,
     game_name: &str,
-) -> Option<i64> {
+) -> rusqlite::Result<Vec<rusqlite::Result<(i64, String)>>> {
     // Escape LIKE metacharacters so a mod name that literally contains % or _ matches as
     // itself instead of as a wildcard. Escape the backslash first, or it would double-escape
     // the escapes added for % and _ on the following lines.
@@ -652,30 +846,20 @@ pub(crate) fn query_by_name(
     // with no files cannot be the source of an installed pak. DISTINCT collapses the one row
     // per file the join would otherwise produce, so a many-file mod still reads as a single
     // match instead of tripping the ambiguity guard below.
-    let mut stmt = conn
-        .prepare(
-            "SELECT DISTINCT m.remote_id, m.name FROM mods m
+    let mut stmt = conn.prepare(
+        "SELECT DISTINCT m.remote_id, m.name FROM mods m
              JOIN files f ON f.mod_id = m.id
              JOIN sources s ON s.id = m.source_id
              JOIN games g ON g.id = s.game_id
              WHERE m.name LIKE ?1 ESCAPE '\\' AND g.name = ?2
              LIMIT 2",
-        )
-        .ok()?;
-    let rows: Vec<(i64, String)> = stmt
-        .query_map(rusqlite::params![pattern, game_name], |row| {
-            Ok((row.get(0)?, row.get(1)?))
-        })
-        .ok()?
-        .filter_map(|r| r.ok())
-        .collect();
-    // The boundary check only ever removes the single surviving candidate, never picks between
-    // several: an ambiguous set stays ambiguous, so this cannot resolve a name onto a mod that
-    // the ambiguity guard was already refusing.
-    let [(remote_id, matched_name)] = rows.as_slice() else {
-        return None;
-    };
-    matches_at_word_boundary(name, matched_name).then_some(*remote_id)
+    )?;
+    #[cfg(test)]
+    NAME_QUERY_COUNT.with(|count| count.set(count.get() + 1));
+    let rows = stmt.query_map(rusqlite::params![pattern, game_name], |row| {
+        Ok((row.get(0)?, row.get(1)?))
+    })?;
+    Ok(rows.collect())
 }
 
 fn query_mod_files(

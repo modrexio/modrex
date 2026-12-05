@@ -362,6 +362,9 @@ fn no_resolver_shape_selects_the_staging_root() {
             CleanupPlan::RemoveOwnedDirectory(p)
             | CleanupPlan::RemoveOwnedFileWithSidecars { path: p, .. }
             | CleanupPlan::RemoveOwnedFile(p) => p.clone(),
+            CleanupPlan::RemoveOwnedArchiveWithCache { .. } => {
+                panic!("an install owns its own staging")
+            }
         };
         assert_ne!(
             named.canonicalize().ok(),

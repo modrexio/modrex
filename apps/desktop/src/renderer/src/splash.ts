@@ -1,6 +1,6 @@
 import { error as logError } from '@tauri-apps/plugin-log'
 import { api, type StartupPhase } from './api'
-import { getLocale, t, type StringKey } from './i18n'
+import { getLocale, initializeLocale, t, type StringKey } from './i18n'
 import { initAccentColor } from './accentColor'
 import { initCornerScale } from './cornerRadius'
 
@@ -39,11 +39,21 @@ let skipTimer: ReturnType<typeof setTimeout> | undefined
 // Set when the installer takes over, which can happen before the phase snapshot
 // arrives. From then on a skip cannot stop it, so the button stays hidden.
 let installing = false
+let currentPhase: StartupPhase | undefined
 
 version.textContent = 'VERSION ' + import.meta.env.VITE_APP_VERSION
-document.title = t('splash.title')
-document.documentElement.lang = getLocale()
-recovery.textContent = t('splash.open')
+
+// Labels wait for the locale bundle. Phase events and timers run while it loads.
+let pendingLocale = initializeLocale()
+function localizeSplash() {
+    pendingLocale = undefined
+    document.title = t('splash.title')
+    document.documentElement.lang = getLocale()
+    recovery.textContent = t('splash.open')
+    if (currentPhase) status.textContent = t(labels[currentPhase])
+}
+if (pendingLocale) void pendingLocale.then(localizeSplash)
+else localizeSplash()
 
 async function openModrex() {
     if (opening) return
@@ -82,8 +92,9 @@ function hideSkip() {
 function renderPhase(phase: StartupPhase) {
     // The pushed event and the snapshot can both deliver updating, and the second must not
     // restart the bar or the button timer.
-    const entering = splash.dataset.status !== phase
-    status.textContent = t(labels[phase])
+    const entering = currentPhase !== phase
+    currentPhase = phase
+    if (!pendingLocale) status.textContent = t(labels[phase])
     splash.dataset.status = phase
 
     if (phase === 'updating') {
@@ -120,7 +131,7 @@ async function start() {
 
 // A download that continues after the splash stops waiting must not move the bar.
 const stopProgress = api.onUpdateProgress((percent) => {
-    if (splash.dataset.status === 'updating') renderProgress(percent)
+    if (currentPhase === 'updating') renderProgress(percent)
 })
 const stopReady = api.onUpdateReady(() => {
     installing = true
@@ -131,7 +142,7 @@ window.addEventListener('beforeunload', () => {
     stopReady()
 })
 recovery.addEventListener('click', () => {
-    if (splash.dataset.status === 'updating') void skipUpdate()
+    if (currentPhase === 'updating') void skipUpdate()
     else void openModrex()
 })
 start().catch((error) => {

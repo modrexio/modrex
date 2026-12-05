@@ -79,6 +79,7 @@ fn ipc_builder() -> tauri_specta::Builder<tauri::Wry> {
             commands::mods::install_dropped_file,
             commands::mods::identify_mod_via_nexus_content,
             commands::mods::install_confirmed_loader,
+            commands::mods::prepare_archive_entries,
             commands::mods::install_from_zip_entry,
             commands::mods::install_cb_flat_archive,
             commands::mods::install_host_pack,
@@ -233,8 +234,11 @@ pub fn run() {
         .manage(commands::startup::StartupState::new(holding))
         .manage(commands::on_open_update::OnOpenUpdate::new(holding))
         .manage(discord_state)
-        .register_uri_scheme_protocol("thumb", |ctx, request| {
-            commands::thumbnails::handle_thumb_protocol(ctx.app_handle(), request)
+        .register_asynchronous_uri_scheme_protocol("thumb", |ctx, request, responder| {
+            let app = ctx.app_handle().clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                responder.respond(commands::thumbnails::handle_thumb_protocol(&app, request));
+            });
         })
         .on_window_event(|window, event| match event {
             WindowEvent::Focused(focused) => commands::analytics::window_focus_changed(

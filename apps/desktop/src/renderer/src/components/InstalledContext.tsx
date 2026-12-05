@@ -1,5 +1,5 @@
-import { createContext, useContext } from 'react'
-import type { PointerEvent as ReactPointerEvent } from 'react'
+import { createContext, useContext, useLayoutEffect, useRef } from 'react'
+import type { PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react'
 import type { GameId, InstalledMod, ModFolder, ModSummary } from '../../../shared/types'
 import type { FolderActions } from '../hooks/useFolderActions'
 import type { DragItem, DropTarget } from '../hooks/useDragDrop'
@@ -43,12 +43,44 @@ export interface InstalledContextValue {
     onFolderPointerDown: (e: ReactPointerEvent, folderId: string) => void
 }
 
-const InstalledContext = createContext<InstalledContextValue | null>(null)
+export type InstalledRowActions = Pick<
+    InstalledContextValue,
+    | 'onOpenDetail'
+    | 'setManageFilesKey'
+    | 'handleUninstall'
+    | 'handleEnable'
+    | 'handleDisable'
+    | 'handleReinstall'
+    | 'handleIdentifyViaNexus'
+    | 'requestMoveCrimeBossTarget'
+    | 'reviewResource'
+    | 'onModPointerDown'
+>
 
-export function useInstalledContext(): InstalledContextValue {
+type InstalledState = InstalledContextValue & { rowActions: RefObject<InstalledRowActions> }
+const InstalledContext = createContext<InstalledState | null>(null)
+
+export function InstalledProvider({
+    value,
+    children,
+}: {
+    value: InstalledContextValue
+    children: ReactNode
+}) {
+    const rowActions = useRef<InstalledRowActions>(value)
+    // Row events need the handlers from the committed page even when the row skips a render.
+    useLayoutEffect(() => {
+        rowActions.current = value
+    }, [value])
+    return (
+        <InstalledContext.Provider value={{ ...value, rowActions }}>
+            {children}
+        </InstalledContext.Provider>
+    )
+}
+
+export function useInstalledContext(): InstalledState {
     const ctx = useContext(InstalledContext)
     if (!ctx) throw new Error('useInstalledContext used outside InstalledContext.Provider')
     return ctx
 }
-
-export { InstalledContext }

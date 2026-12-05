@@ -1,6 +1,7 @@
-use serde::{Deserialize, Deserializer, Serialize};
-use std::collections::HashMap;
-use std::path::PathBuf;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::collections::{BTreeMap, HashMap};
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -89,7 +90,11 @@ pub struct GameSettings {
     /// nothing about which page they came from or what version they are. Several pages
     /// distribute the same loader, so without this a user cannot tell which one they have or
     /// whether it is current, and every page reads as installed at once.
-    #[serde(default, deserialize_with = "null_default")]
+    #[serde(
+        default,
+        deserialize_with = "null_default",
+        serialize_with = "serialize_loaders"
+    )]
     #[specta(type = HashMap<String, LoaderInstall>)]
     pub loaders: HashMap<String, LoaderInstall>,
     #[serde(default)]
@@ -124,6 +129,16 @@ pub struct LoaderInstall {
     #[serde(default, deserialize_with = "null_default")]
     #[specta(type = String)]
     pub installed_at: String,
+}
+
+fn serialize_loaders<S: Serializer>(
+    loaders: &HashMap<String, LoaderInstall>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    loaders
+        .iter()
+        .collect::<BTreeMap<_, _>>()
+        .serialize(serializer)
 }
 
 fn default_crimeboss_mode() -> String {
@@ -165,6 +180,7 @@ pub struct NexusOAuthTokens {
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
+    #[serde(serialize_with = "serialize_games")]
     pub games: Option<HashMap<String, GameSettings>>,
     #[serde(default, deserialize_with = "null_default")]
     pub skip_file_open_log_warning: bool,
@@ -212,6 +228,16 @@ pub struct Settings {
     pub launcher: Option<String>,
     #[serde(skip_serializing, default)]
     pub launch_options: Option<String>,
+}
+
+fn serialize_games<S: Serializer>(
+    games: &Option<HashMap<String, GameSettings>>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    games
+        .as_ref()
+        .map(|games| games.iter().collect::<BTreeMap<_, _>>())
+        .serialize(serializer)
 }
 
 fn default_true() -> bool {
@@ -300,8 +326,21 @@ pub(crate) fn recover_legacy_analytics_consent(s: &mut Settings, raw_content: &s
     }
 }
 
-pub(crate) fn write_settings(app: &AppHandle, settings: &Settings) {
-    let path = settings_path(app);
+fn write_settings(path: &Path, settings: &Settings) {
+    let content = match serde_json::to_vec_pretty(settings) {
+        Ok(content) => content,
+        Err(e) => {
+            log::warn!("write_settings: serialization failed: {e}");
+            return;
+        }
+    };
+    match std::fs::read(path) {
+        Ok(saved) if saved == content => return,
+        Ok(_) => {}
+        Err(e) if e.kind() == ErrorKind::NotFound => {}
+        Err(e) => log::warn!("write_settings: reading the current file failed: {e}"),
+    }
+
     if let Some(parent) = path.parent() {
         if let Err(e) = std::fs::create_dir_all(parent) {
             log::warn!("write_settings: create_dir_all {parent:?}: {e}");
@@ -311,14 +350,11 @@ pub(crate) fn write_settings(app: &AppHandle, settings: &Settings) {
     // read parses as default settings, and the next save would persist that
     // empty default, wiping every configured game.
     let tmp = path.with_extension("json.tmp");
-    if let Err(e) = std::fs::write(
-        &tmp,
-        serde_json::to_string_pretty(settings).unwrap_or_default(),
-    ) {
+    if let Err(e) = std::fs::write(&tmp, content) {
         log::warn!("write_settings: write failed: {e}");
         return;
     }
-    if let Err(e) = std::fs::rename(&tmp, &path) {
+    if let Err(e) = std::fs::rename(&tmp, path) {
         log::warn!("write_settings: rename failed: {e}");
     }
 }
@@ -332,7 +368,7 @@ pub fn update_settings<T>(app: &AppHandle, mutate: impl FnOnce(&mut Settings) ->
     let _guard = SETTINGS_LOCK.lock().unwrap();
     let mut s = read_settings(app);
     let result = mutate(&mut s);
-    write_settings(app, &s);
+    write_settings(&settings_path(app), &s);
     result
 }
 

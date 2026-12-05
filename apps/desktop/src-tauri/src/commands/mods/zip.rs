@@ -16,6 +16,13 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
+#[path = "zip_prepare.rs"]
+pub(super) mod prepare;
+
+fn crimeboss_pak_dir(root: &Path) -> PathBuf {
+    root.join("Content").join("Paks").join("WindowsNoEditor")
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArchiveFormat {
     Zip,
@@ -2483,10 +2490,7 @@ pub(crate) fn extract_entry_into_crimeboss_skeleton_at(
     companions: &[&str],
 ) -> Result<PathBuf, String> {
     let tmp_root = std::env::temp_dir().join(format!("modrex-cb-mod-{}", Uuid::new_v4()));
-    let skeleton_dir = tmp_root
-        .join("Content")
-        .join("Paks")
-        .join("WindowsNoEditor");
+    let skeleton_dir = crimeboss_pak_dir(&tmp_root);
     std::fs::create_dir_all(&skeleton_dir).map_err(|e| e.to_string())?;
     let filename = Path::new(&entry.display_name)
         .file_name()

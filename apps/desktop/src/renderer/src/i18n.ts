@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react'
+import { error as logError } from '@tauri-apps/plugin-log'
 import { parseSourceValue, parseTargetValue, resolveTargetValue } from '@shulha/lexmit/runtime'
 import en from './i18n/en.json'
-import { LOCALE_IDS, RAW_BUNDLES, isLocaleId, matchLocale, type LocaleId } from './locales'
+import { LOCALE_IDS, isLocaleId, loadLocaleBundle, matchLocale, type LocaleId } from './locales'
 
 type DotPaths<T> = T extends string
     ? never
@@ -14,14 +15,6 @@ type DotPaths<T> = T extends string
       }[keyof T & string]
 
 export type StringKey = DotPaths<typeof en>
-
-type DeepPartial<T> = T extends string ? T : { [K in keyof T]?: DeepPartial<T[K]> }
-
-type LocaleBundle = DeepPartial<typeof en>
-
-// RAW_BUNDLES is discovered at build time via import.meta.glob, so bun check-i18n
-// validates each translated subset against en.json before it reaches the app.
-const BUNDLES = RAW_BUNDLES as Record<LocaleId, LocaleBundle>
 
 const LOCALE_STORAGE_KEY = 'modrex:locale'
 
@@ -41,15 +34,45 @@ function detectLocale(): LocaleId {
     return 'en'
 }
 
-let activeLocale: LocaleId = detectLocale()
+let activeLocale: LocaleId = 'en'
+let activeBundle: Record<string, unknown> | undefined
+let localeRequest = 0
 const listeners = new Set<() => void>()
+
+function reportLocaleLoadError(id: LocaleId, error: unknown) {
+    void logError(`Failed to load locale ${id}: ${String(error)}`)
+}
+
+export function initializeLocale(): Promise<void> | undefined {
+    const id = detectLocale()
+    return loadLocaleBundle(id)?.then(
+        (bundle) => {
+            activeLocale = id
+            activeBundle = bundle
+        },
+        (error) => reportLocaleLoadError(id, error)
+    )
+}
 
 export function getLocale(): LocaleId {
     return activeLocale
 }
 
-export function setLocale(id: LocaleId): void {
+export async function setLocale(id: LocaleId): Promise<void> {
+    const request = ++localeRequest
     if (id === activeLocale) return
+
+    let bundle: Record<string, unknown> | undefined
+    try {
+        const loading = loadLocaleBundle(id)
+        bundle = loading ? await loading : undefined
+    } catch (error) {
+        reportLocaleLoadError(id, error)
+        return
+    }
+    if (request !== localeRequest) return
+
+    activeBundle = bundle
     activeLocale = id
     if (typeof localStorage !== 'undefined') localStorage.setItem(LOCALE_STORAGE_KEY, id)
     for (const listener of listeners) listener()
@@ -81,7 +104,7 @@ function get(key: StringKey): string {
     if (sourceText === undefined) return key
     if (activeLocale === 'en') return sourceText
 
-    const storedTarget = bundleValue(BUNDLES[activeLocale], parts)
+    const storedTarget = bundleValue(activeBundle, parts)
     return resolveTargetValue(parseSourceValue(sourceText), parseTargetValue(storedTarget))
 }
 

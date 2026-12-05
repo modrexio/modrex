@@ -23,6 +23,8 @@ pub enum CleanupPlan {
     },
     /// A Modrex-created file that has no sidecars, such as a downloaded archive.
     RemoveOwnedFile(PathBuf),
+    /// A staged archive and the directory holding its prepared entries.
+    RemoveOwnedArchiveWithCache { archive: PathBuf, cache: PathBuf },
     /// A Modrex-created directory tree.
     RemoveOwnedDirectory(PathBuf),
 }
@@ -103,6 +105,10 @@ pub async fn run_staged_in(root: &Path, plan: &CleanupPlan, original_archive: Op
 pub async fn run_in(root: &Path, plan: &CleanupPlan) {
     match plan {
         CleanupPlan::RemoveOwnedFile(path) => remove_owned_file(root, path).await,
+        CleanupPlan::RemoveOwnedArchiveWithCache { archive, cache } => {
+            remove_owned_dir(root, cache).await;
+            remove_owned_file(root, archive).await;
+        }
         CleanupPlan::RemoveOwnedFileWithSidecars { path, companions } => {
             remove_owned_file(root, path).await;
             for ext in *companions {
@@ -112,21 +118,25 @@ pub async fn run_in(root: &Path, plan: &CleanupPlan) {
                 }
             }
         }
-        CleanupPlan::RemoveOwnedDirectory(dir) => match owned_staging_dir(root, dir) {
-            Ok(safe) => {
-                if let Err(e) = tokio::fs::remove_dir_all(&safe).await {
-                    log::warn!(
-                        "install cleanup: remove staging dir {}: {e}",
-                        log_name(&safe)
-                    );
-                }
+        CleanupPlan::RemoveOwnedDirectory(dir) => remove_owned_dir(root, dir).await,
+    }
+}
+
+async fn remove_owned_dir(root: &Path, dir: &Path) {
+    match owned_staging_dir(root, dir) {
+        Ok(safe) => {
+            if let Err(e) = tokio::fs::remove_dir_all(&safe).await {
+                log::warn!(
+                    "install cleanup: remove staging dir {}: {e}",
+                    log_name(&safe)
+                );
             }
-            Err(Refusal::Unresolvable) => {}
-            Err(r) => log::warn!(
-                "install cleanup: refused to remove staging dir {}: {r:?}",
-                log_name(dir)
-            ),
-        },
+        }
+        Err(Refusal::Unresolvable) => {}
+        Err(r) => log::warn!(
+            "install cleanup: refused to remove staging dir {}: {r:?}",
+            log_name(dir)
+        ),
     }
 }
 
@@ -165,8 +175,27 @@ pub fn run_sync_in(root: &Path, plan: &CleanupPlan) {
             log_name(path)
         ),
     };
+    let remove_dir = |dir: &Path| match owned_staging_dir(root, dir) {
+        Ok(safe) => {
+            if let Err(e) = std::fs::remove_dir_all(&safe) {
+                log::warn!(
+                    "install cleanup: remove staging dir {}: {e}",
+                    log_name(&safe)
+                );
+            }
+        }
+        Err(Refusal::Unresolvable) => {}
+        Err(r) => log::warn!(
+            "install cleanup: refused to remove staging dir {}: {r:?}",
+            log_name(dir)
+        ),
+    };
     match plan {
         CleanupPlan::RemoveOwnedFile(path) => remove_file(path),
+        CleanupPlan::RemoveOwnedArchiveWithCache { archive, cache } => {
+            remove_dir(cache);
+            remove_file(archive);
+        }
         CleanupPlan::RemoveOwnedFileWithSidecars { path, companions } => {
             remove_file(path);
             for ext in *companions {
@@ -176,20 +205,6 @@ pub fn run_sync_in(root: &Path, plan: &CleanupPlan) {
                 }
             }
         }
-        CleanupPlan::RemoveOwnedDirectory(dir) => match owned_staging_dir(root, dir) {
-            Ok(safe) => {
-                if let Err(e) = std::fs::remove_dir_all(&safe) {
-                    log::warn!(
-                        "install cleanup: remove staging dir {}: {e}",
-                        log_name(&safe)
-                    );
-                }
-            }
-            Err(Refusal::Unresolvable) => {}
-            Err(r) => log::warn!(
-                "install cleanup: refused to remove staging dir {}: {r:?}",
-                log_name(dir)
-            ),
-        },
+        CleanupPlan::RemoveOwnedDirectory(dir) => remove_dir(dir),
     }
 }

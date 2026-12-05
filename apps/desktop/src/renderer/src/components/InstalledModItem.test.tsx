@@ -32,8 +32,8 @@ vi.mock('./ModCard', () => ({
     ),
 }))
 
-import { InstalledModItem } from './InstalledModItem'
-import { InstalledContext, type InstalledContextValue } from './InstalledContext'
+import { InstalledRow } from './InstalledRow'
+import { InstalledProvider, type InstalledContextValue } from './InstalledContext'
 import { identityKey } from '../hooks/installedUtils'
 
 afterEach(cleanup)
@@ -101,9 +101,9 @@ function renderItem(
         ...handlers,
     } satisfies InstalledContextValue
     render(
-        <InstalledContext.Provider value={ctx}>
-            <InstalledModItem mods={[item]} />
-        </InstalledContext.Provider>
+        <InstalledProvider value={ctx}>
+            <InstalledRow mods={[item]} />
+        </InstalledProvider>
     )
     return handlers
 }
