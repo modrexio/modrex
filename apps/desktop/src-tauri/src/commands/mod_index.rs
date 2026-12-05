@@ -226,19 +226,16 @@ static INDEX_CHECK: tokio::sync::Mutex<IndexCheck> = tokio::sync::Mutex::const_n
 
 #[derive(Default)]
 struct IndexCheck {
-    last_completed: Option<Instant>,
+    last_completed: Option<(Instant, Vec<&'static str>)>,
 }
 
 impl IndexCheck {
-    fn is_due(&self, at: Instant, force: bool) -> bool {
-        force
-            || self
-                .last_completed
-                .is_none_or(|completed| at.duration_since(completed) >= INDEX_CHECK_INTERVAL)
-    }
-
-    fn complete(&mut self, at: Instant, succeeded: bool) {
-        self.last_completed = succeeded.then_some(at);
+    fn is_due(&self, at: Instant, force: bool, games: &[&str], present: bool) -> bool {
+        let Some((completed, last)) = &self.last_completed else {
+            return true;
+        };
+        let same_games = games.len() == last.len() && games.iter().all(|id| last.contains(id));
+        force || !present || !same_games || at.duration_since(*completed) >= INDEX_CHECK_INTERVAL
     }
 }
 
@@ -312,10 +309,6 @@ pub(super) async fn check_index(app: AppHandle, force: bool) {
         };
         check
     };
-    if !check.is_due(Instant::now(), force) {
-        return;
-    }
-
     let games = crate::commands::settings::read_settings(&app)
         .games
         .unwrap_or_default()
@@ -329,8 +322,12 @@ pub(super) async fn check_index(app: AppHandle, force: bool) {
                 .map(|spec| spec.id)
         })
         .collect::<Vec<_>>();
+    let present = games.iter().all(|id| index_path(&app, id).exists());
+    if !check.is_due(Instant::now(), force, &games, present) {
+        return;
+    }
     let (outcome, succeeded) = refresh_indexes(&app, &games).await;
-    check.complete(Instant::now(), succeeded);
+    check.last_completed = succeeded.then(|| (Instant::now(), games));
     crate::commands::analytics::track(
         &app,
         "index_refresh",

@@ -415,34 +415,63 @@ fn companion_hashes_come_from_the_named_files_in_this_game_only() {
 fn the_first_index_check_runs() {
     let check = IndexCheck::default();
 
-    assert!(check.is_due(Instant::now(), false));
+    assert!(check.is_due(Instant::now(), false, &[], true));
 }
 
 #[test]
 fn an_unchanged_path_waits_thirty_minutes_from_index_check_completion() {
     let completed_at = Instant::now();
-    let mut check = IndexCheck::default();
-    check.complete(completed_at, true);
+    let games = ["pd2", "pd3"];
+    let check = IndexCheck {
+        last_completed: Some((completed_at, vec!["pd3", "pd2"])),
+    };
 
-    assert!(!check.is_due(completed_at + Duration::from_secs(1799), false));
-    assert!(check.is_due(completed_at + Duration::from_secs(1800), false));
+    assert!(!check.is_due(
+        completed_at + Duration::from_secs(1799),
+        false,
+        &games,
+        true
+    ));
+    assert!(check.is_due(
+        completed_at + Duration::from_secs(1800),
+        false,
+        &games,
+        true
+    ));
 }
 
 #[test]
 fn a_changed_game_path_checks_the_index_immediately() {
     let completed_at = Instant::now();
-    let mut check = IndexCheck::default();
-    check.complete(completed_at, true);
+    let games = ["pd2"];
+    let check = IndexCheck {
+        last_completed: Some((completed_at, games.to_vec())),
+    };
 
-    assert!(check.is_due(completed_at, true));
+    assert!(check.is_due(completed_at, true, &games, true));
 }
 
 #[test]
-fn a_failed_index_check_leaves_the_next_check_due() {
+fn a_deleted_game_index_needs_an_immediate_check() {
     let completed_at = Instant::now();
-    let mut check = IndexCheck::default();
-    check.complete(completed_at, true);
-    check.complete(completed_at + Duration::from_secs(1), false);
+    let games = ["pd2"];
+    let check = IndexCheck {
+        last_completed: Some((completed_at, games.to_vec())),
+    };
 
-    assert!(check.is_due(completed_at + Duration::from_secs(2), false));
+    assert!(check.is_due(completed_at, false, &games, false));
+}
+
+#[test]
+fn a_game_that_becomes_eligible_needs_an_immediate_check() {
+    let completed_at = Instant::now();
+    let mut check = IndexCheck {
+        last_completed: Some((completed_at, vec![])),
+    };
+    let games = ["pd2"];
+
+    assert!(!check.is_due(completed_at, false, &[], true));
+    assert!(check.is_due(completed_at, false, &games, true));
+    check.last_completed = Some((completed_at, games.to_vec()));
+    assert!(check.is_due(completed_at, false, &[], true));
 }
