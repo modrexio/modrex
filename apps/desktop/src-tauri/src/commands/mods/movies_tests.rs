@@ -364,6 +364,34 @@ fn pack_diverged_detects_a_same_size_movie_replaced_by_rename() {
 }
 
 #[test]
+fn pack_diverged_detects_a_same_size_overwrite_with_restored_times() {
+    use std::io::Write;
+    #[cfg(windows)]
+    use std::os::windows::fs::FileTimesExt;
+
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("Intro.bk2");
+    fs::write(&path, b"movie a").unwrap();
+    let deployment = pack("a", &path, &live_content(&path).unwrap());
+    assert!(!pack_diverged(&deployment).unwrap());
+    let meta = fs::metadata(&path).unwrap();
+    let times = fs::FileTimes::new().set_modified(meta.modified().unwrap());
+    #[cfg(windows)]
+    let times = times.set_created(meta.created().unwrap());
+
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let mut file = File::options().write(true).open(&path).unwrap();
+    file.write_all(b"movie b").unwrap();
+    file.set_times(times).unwrap();
+    drop(file);
+
+    let restored = fs::metadata(&path).unwrap();
+    assert_eq!(restored.modified().unwrap(), meta.modified().unwrap());
+    assert_eq!(restored.created().ok(), meta.created().ok());
+    assert!(pack_diverged(&deployment).unwrap());
+}
+
+#[test]
 fn pack_diverged_errors_when_a_matching_size_destination_is_not_a_file() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("Intro.bk2");
@@ -473,17 +501,7 @@ fn switching_packs_keeps_first_personal_baseline_and_refuses_divergence() {
     manifest = store.load_manifest().unwrap();
     assert_eq!(plan_restore(&manifest, &b).unwrap()[0].after, original);
     assert!(!pack_diverged(&b).unwrap());
-    let modified = fs::metadata(&path).unwrap().modified().unwrap();
-    let stamp = FileStamp::read(&path).unwrap();
     fs::write(&path, b"movie c").unwrap();
-    File::options()
-        .write(true)
-        .open(&path)
-        .unwrap()
-        .set_modified(modified)
-        .unwrap();
-    assert!(FileStamp::read(&path).unwrap() == stamp);
-    assert!(!pack_diverged(&b).unwrap());
 
     LIVE_RESOURCE_HASHES.set(0);
     assert_eq!(

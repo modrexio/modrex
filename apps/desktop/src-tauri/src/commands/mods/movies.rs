@@ -587,10 +587,7 @@ fn movie_status_content(dest: &Path, slot: &MovieSlot) -> Result<Content, String
     let Some(mut file) = open_live_resource(dest)? else {
         return Ok(Content::Absent);
     };
-    let stamp = match file
-        .metadata()
-        .and_then(|meta| FileStamp::from_metadata(&meta))
-    {
+    let stamp = match FileStamp::from_file(&file) {
         Ok(stamp) => stamp,
         Err(error) => {
             log::debug!(
