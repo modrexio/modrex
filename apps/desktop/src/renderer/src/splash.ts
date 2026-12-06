@@ -95,7 +95,7 @@ function renderPhase(phase: StartupPhase) {
     // restart the bar or the button timer.
     const entering = currentPhase !== phase
     currentPhase = phase
-    if (!pendingLocale) status.textContent = t(labels[phase])
+    status.textContent = !pendingLocale || phase === 'error' ? t(labels[phase]) : ''
     splash.dataset.status = phase
 
     if (phase === 'updating') {

@@ -186,7 +186,7 @@ test('the recovery button still opens Modrex after an error', async () => {
     expect(mocks.skipStartupUpdate).not.toHaveBeenCalled()
 })
 
-test('the recovery button uses English while the saved locale loads', async () => {
+test('the error message and recovery button use English while the saved locale loads', async () => {
     localStorage.setItem('modrex:locale', 'de')
     vi.resetModules()
     let finishLocale!: () => void
@@ -200,9 +200,14 @@ test('the recovery button uses English while the saved locale loads', async () =
     mocks.phase!('error')
     const phase = splash().dataset.status
     const label = button().textContent
+    const message = document.getElementById('status')!.textContent
+    mocks.phase!('prepare')
+    const nextMessage = document.getElementById('status')!.textContent
     finishLocale()
     await vi.dynamicImportSettled()
 
     expect(phase).toBe('error')
     expect(label).toBe('Open Modrex')
+    expect(message).toBe('Startup could not finish')
+    expect(nextMessage).toBe('')
 })
