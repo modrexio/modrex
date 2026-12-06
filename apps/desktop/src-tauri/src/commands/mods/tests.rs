@@ -195,10 +195,7 @@ async fn archive_picker_run(
             false,
         )
         .unwrap();
-        assert_eq!(
-            registry.prepared_cache(&handle).is_some(),
-            zip::detect_archive(archive) != Some(zip::ArchiveFormat::Rar)
-        );
+        assert!(registry.prepared_cache(&handle).is_some());
     }
     let game = archive_picker_game(cfg);
     let mut records = Vec::new();

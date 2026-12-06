@@ -161,26 +161,13 @@ fn thumb_protocol_returns_not_found_for_missing_cached_file() {
 }
 
 #[test]
-fn thumb_protocol_rejects_traversal_before_resolving_cache_path() {
-    let response = thumb_protocol_response(thumb_request("/%2e%2e/outside.png"), |_| {
-        panic!("traversal reached the cache path resolver")
-    });
-
-    assert_thumb_not_found(response);
-}
-
-#[test]
-fn thumb_protocol_rejects_unsafe_names_before_resolving_cache_path() {
-    let response = thumb_protocol_response(thumb_request("/folder%5Cimage.png"), |_| {
-        panic!("unsafe name reached the cache path resolver")
-    });
-
-    assert_thumb_not_found(response);
-}
-
-#[test]
 fn thumb_protocol_rejects_invalid_names_before_resolving_cache_path() {
-    for path in ["/", "/%FF.png"] {
+    for path in [
+        "/",
+        "/%FF.png",
+        "/%2e%2e/outside.png",
+        "/folder%5Cimage.png",
+    ] {
         let response = thumb_protocol_response(thumb_request(path), |_| {
             panic!("invalid name reached the cache path resolver")
         });
