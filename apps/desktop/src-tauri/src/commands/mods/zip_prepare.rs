@@ -80,6 +80,13 @@ fn temp_free_space(cache: &Path) -> Result<(u64, u64), String> {
     let space = {
         use std::{ffi::CString, os::unix::ffi::OsStrExt};
         let path = CString::new(cache.as_os_str().as_bytes()).map_err(|e| e.to_string())?;
+        #[cfg(target_os = "linux")]
+        let mut fs: libc::statfs = unsafe { std::mem::zeroed() };
+        // Tmpfs pages are memory.
+        #[cfg(target_os = "linux")]
+        if unsafe { libc::statfs(path.as_ptr(), &mut fs) } != 0 || fs.f_type == libc::TMPFS_MAGIC {
+            return Err("temporary filesystem is tmpfs or its type could not be checked".into());
+        }
         let mut stats: libc::statvfs = unsafe { std::mem::zeroed() };
         (unsafe { libc::statvfs(path.as_ptr(), &mut stats) } == 0).then_some((
             u64::saturating_mul(stats.f_bavail as _, stats.f_frsize as _),
@@ -334,4 +341,11 @@ impl<'a> PreparedWrites<'a> {
 fn companion_key(name: &str) -> Option<(String, String)> {
     let (_, ext) = name.rsplit_once('.')?;
     Some((entry_key(name), ext.to_ascii_lowercase()))
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn temporary_space_queries_reject_tmpfs() {
+    let cache = tempfile::tempdir_in("/dev/shm").unwrap();
+    assert!(temp_free_space(cache.path()).is_err());
 }
