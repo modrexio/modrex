@@ -33,6 +33,8 @@ impl FileStamp {
             let query = win::GetFileInformationByHandleEx;
             match unsafe { query(file.as_raw_handle(), win::FileBasicInfo, ptr, len) } {
                 0 => return Err(io::Error::last_os_error()),
+                // The FAT driver leaves ChangeTime unset.
+                _ if info.ChangeTime == 0 => return Err(io::ErrorKind::Unsupported.into()),
                 _ => (info.ChangeTime, 0),
             }
         };
