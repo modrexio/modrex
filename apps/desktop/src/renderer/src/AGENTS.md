@@ -98,7 +98,8 @@ language, e.g. `uk` → "Українська", `zh-CN` → "简体中文"), so 
 language is exactly one new file — see `CONTRIBUTING.md` for the contributor-facing steps.
 Only `en.json` is in the startup bundle. `main.tsx` and `splash.ts` await `initializeLocale()` before
 their first translated render, and `setLocale` awaits the chosen bundle before switching, so a
-language never paints in English first. The Translation Status dialog reads coverage counts that
+language never paints in English first. The sole exception is a splash error, which appears in
+English while the locale loads. The Translation Status dialog reads coverage counts that
 `vite.config.ts`'s `translation-coverage` plugin computes at build time, so opening it loads no locale.
 English defines the canonical key set. Other locales translate a subset, and a key
 missing from a translation falls back to English at runtime, and to the raw key only when
