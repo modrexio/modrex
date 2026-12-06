@@ -327,10 +327,12 @@ jobs:
                     exit 1
                   fi
 
-                  # A patched binary holds its own marker twice and no placeholder. The rpm2cpio
-                  # in rpm 4.18 exits 1 after writing the whole payload, so its status is not
-                  # used. The signature check above covers the file, and cpio fails on a
-                  # truncated payload. grep exits 1 when nothing matches, which pipefail would
+                  # Bundling patches the one placeholder in a copy of ../modrex, so the RPM binary
+                  # holds one RPM marker more than that build and no placeholder. How many markers
+                  # the build itself holds depends on the compiler.
+                  # The rpm2cpio in rpm 4.18 exits 1 after writing the whole payload, so its
+                  # status is not used. The signature check above covers the file, and cpio fails
+                  # on a truncated payload. grep exits 1 when nothing matches, which pipefail would
                   # treat as a failure, so only a status above 1 fails a count.
                   rpm2cpio "$RPM" > payload.cpio || true
                   cpio -i --quiet --to-stdout ./usr/bin/modrex < payload.cpio > rpm-binary
@@ -339,11 +341,14 @@ jobs:
                     echo "No binary could be read from $RPM" >&2
                     exit 1
                   fi
-                  count_marks() { { grep -a -o "$1" rpm-binary || [ $? -eq 1 ]; } | wc -l; }
-                  RPM_MARKS=$(count_marks __TAURI_BUNDLE_TYPE_VAR_RPM)
-                  UNSET_MARKS=$(count_marks __TAURI_BUNDLE_TYPE_VAR_UNK)
+                  count_marks() { { grep -a -o "$1" "$2" || [ $? -eq 1 ]; } | wc -l; }
+                  BUILT_RPM_MARKS=$(count_marks __TAURI_BUNDLE_TYPE_VAR_RPM ../modrex)
+                  BUILT_UNSET_MARKS=$(count_marks __TAURI_BUNDLE_TYPE_VAR_UNK ../modrex)
+                  RPM_MARKS=$(count_marks __TAURI_BUNDLE_TYPE_VAR_RPM rpm-binary)
+                  UNSET_MARKS=$(count_marks __TAURI_BUNDLE_TYPE_VAR_UNK rpm-binary)
                   rm -f rpm-binary
-                  if [ "$RPM_MARKS" != 2 ] || [ "$UNSET_MARKS" != 0 ]; then
+                  if [ "$BUILT_UNSET_MARKS" != 1 ] || [ "$UNSET_MARKS" != 0 ] ||
+                    [ "$RPM_MARKS" != $((BUILT_RPM_MARKS + 1)) ]; then
                     echo "RPM binary is not marked as an RPM install" >&2
                     exit 1
                   fi
