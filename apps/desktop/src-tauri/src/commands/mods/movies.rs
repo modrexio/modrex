@@ -5,15 +5,17 @@
 //! decide a destination. The user maps each payload to a movie of the same format.
 
 use super::resource_state::{
-    live_content, Content, Deployment, DeploymentBody, Manifest, MovieBaseline, MovieSlot,
-    ResourceStore, Step,
+    hash_live_resource, live_content, open_live_resource, Content, Deployment, DeploymentBody,
+    Manifest, MovieBaseline, MovieSlot, ResourceStore, Step,
 };
+use crate::commands::file_stamp::FileStamp;
 use crate::commands::games::game_spec;
 use crate::game_package::{MovieFormat, MovieReplacement};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
 
 fn replacement(game_id: &str) -> Result<&'static MovieReplacement, String> {
     game_spec(game_id)
@@ -568,6 +570,70 @@ pub(crate) fn prune_baselines(manifest: &mut Manifest) {
         .retain(|b| referenced.contains(&b.destination));
 }
 
+#[derive(PartialEq, Eq, Hash)]
+struct MovieStatusKey {
+    destination: PathBuf,
+    payload_sha256: String,
+    payload_size: u64,
+    stamp: FileStamp,
+}
+
+const MAX_MOVIE_STATUS_ENTRIES: usize = 256;
+static MOVIE_STATUS_CONTENT: LazyLock<Mutex<HashMap<MovieStatusKey, Content>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+// Only status can reuse a hash. A rewrite can preserve the stamp, so mutation checks read the bytes.
+fn movie_status_content(dest: &Path, slot: &MovieSlot) -> Result<Content, String> {
+    let Some(mut file) = open_live_resource(dest)? else {
+        return Ok(Content::Absent);
+    };
+    let stamp = match FileStamp::from_file(&file) {
+        Ok(stamp) => stamp,
+        Err(error) => {
+            log::debug!(
+                "movies: status cache unavailable for {}: {error}",
+                dest.display()
+            );
+            return hash_live_resource(dest, &mut file);
+        }
+    };
+    let key = MovieStatusKey {
+        destination: dest.to_owned(),
+        payload_sha256: slot.payload_sha256.clone(),
+        payload_size: slot.payload_size,
+        stamp,
+    };
+    if let Some(content) = MOVIE_STATUS_CONTENT
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .get(&key)
+        .cloned()
+    {
+        return Ok(content);
+    }
+
+    let content = hash_live_resource(dest, &mut file)?;
+    match FileStamp::read(dest) {
+        Ok(stamp) if stamp == key.stamp => {
+            let mut cache = MOVIE_STATUS_CONTENT
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            if cache.len() >= MAX_MOVIE_STATUS_ENTRIES {
+                cache.clear();
+            }
+            cache.insert(key, content.clone());
+        }
+        Ok(_) => {}
+        Err(error) => {
+            log::debug!(
+                "movies: could not refresh status stamp for {}: {error}",
+                dest.display()
+            );
+        }
+    }
+    Ok(content)
+}
+
 /// Whether an enabled pack's slots still hold its payloads. Compares sizes before hashing so
 /// a refresh after a store repair does not hash a whole stock movie.
 pub(crate) fn pack_diverged(pack: &Deployment) -> Result<bool, String> {
@@ -583,7 +649,7 @@ pub(crate) fn pack_diverged(pack: &Deployment) -> Result<bool, String> {
             sha256: slot.payload_sha256.clone(),
             size: slot.payload_size,
         };
-        if live_content(dest)? != expected {
+        if movie_status_content(dest, slot)? != expected {
             return Ok(true);
         }
     }

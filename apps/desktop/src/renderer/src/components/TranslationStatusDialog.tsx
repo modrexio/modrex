@@ -5,12 +5,15 @@ import contributorData from '../../../../translation-contributors.generated.json
 import { api } from '../api'
 import { getLocale, t } from '../i18n'
 import { LOCALE_IDS } from '../locales'
-import { TRANSLATION_COVERAGE } from '../translationStatus'
 import { Dialog, DialogHeader } from './Dialog'
 import { ScrollArea } from './ScrollArea'
 import { Button } from './ui/Button'
 
 const CONTRIBUTORS: Record<string, string[]> = contributorData
+const TRANSLATION_COVERAGE = import.meta.glob<{ translated: number; total: number }>(
+    '../i18n/*.json',
+    { query: '?translation-coverage', eager: true, import: 'default' }
+)
 const TRANSLATION_GUIDE =
     'https://github.com/modrexio/modrex/blob/main/docs/contributing/translating.md'
 
@@ -72,7 +75,8 @@ export function TranslationStatusDialog({ open, onClose, returnFocus }: Props) {
                     </thead>
                     <tbody>
                         {LOCALE_IDS.map((id) => {
-                            const { translated, total } = TRANSLATION_COVERAGE[id]!
+                            const { translated, total } =
+                                TRANSLATION_COVERAGE[`../i18n/${id}.json`]!
                             const ratio = translated / total
                             return (
                                 <tr key={id} className="border-b border-border last:border-0">

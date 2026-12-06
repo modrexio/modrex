@@ -5,6 +5,7 @@ mod conformance_tests;
 pub mod discord;
 pub mod domain;
 pub mod download;
+mod file_stamp;
 pub mod games;
 pub mod launchers;
 pub mod loaders;

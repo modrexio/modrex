@@ -275,16 +275,14 @@ pub(crate) fn upgrade_negative_ids(
     folders: &[ModFolder],
     mods: &mut [InstalledMod],
 ) -> bool {
-    let Some(conn) = mod_index::open_index(app, cfg.game_id) else {
+    let Some(index) = mod_index::open_identification_index(app, cfg.game_id) else {
         return false;
     };
-    upgrade_negative_ids_with_conn(&conn, game_path, cfg, folders, mods)
+    upgrade_negative_ids_with_index(&index, game_path, cfg, folders, mods)
 }
 
-// Split from upgrade_negative_ids so the identification logic is testable against an
-// in-memory index, the same way mod_index.rs's own query helpers are.
-pub(crate) fn upgrade_negative_ids_with_conn(
-    conn: &rusqlite::Connection,
+pub(crate) fn upgrade_negative_ids_with_index(
+    index: &mod_index::IdentificationIndex,
     game_path: &str,
     cfg: &ModEngineConfig,
     folders: &[ModFolder],
@@ -306,7 +304,7 @@ pub(crate) fn upgrade_negative_ids_with_conn(
         if let Some(hit) = m
             .sha256
             .as_deref()
-            .and_then(|sha| mod_index::query_sha256(conn, sha, game_name))
+            .and_then(|sha| mod_index::query_sha256(&index.conn, sha, game_name))
         {
             m.attach_catalog(
                 "modworkshop",
@@ -326,7 +324,7 @@ pub(crate) fn upgrade_negative_ids_with_conn(
         // m.name is the folder the mod sits in, which the author never chose for a mod
         // downloaded as a GitHub source archive. Falling back to the name mod.txt declares
         // costs one small read per still-unidentified mod and is what matches those installs.
-        let by_stored_name = mod_index::query_by_name(conn, &m.name, game_name);
+        let by_stored_name = index.query_by_name(&m.name, game_name);
         let remote_id = by_stored_name.or_else(|| {
             let target = cfg.target_for(m.location.as_deref());
             if !target.is_directory_unit() {
@@ -340,7 +338,7 @@ pub(crate) fn upgrade_negative_ids_with_conn(
                 disabled_mod_path(game_path, &m.filename, rel.as_deref(), target)
             };
             let declared = identity::local_signals(cfg, &dir).declared_name?;
-            mod_index::query_by_name(conn, &declared, game_name)
+            index.query_by_name(&declared, game_name)
         });
         if let Some(remote_id) = remote_id {
             m.attach_catalog(
@@ -871,10 +869,8 @@ fn relocate_moved_mods(
     relocated
 }
 
-/// Reconciles untracked entries that are a tracked mod's own files moved on disk (Phase 1,
-/// mutating state.mods in place), then identifies the rest via the index with name, number and
-/// hash fallbacks (Phase 2). Returns the full mod list: tracked entries plus newly identified
-/// ones.
+/// Relocates tracked mods in place and identifies the remaining untracked entries.
+/// Returns surviving tracked records in state order, then discoveries in scan order.
 pub(crate) fn identify_untracked(
     state: &mut ModsState,
     untracked: &[(String, bool, Option<String>)],
@@ -882,8 +878,9 @@ pub(crate) fn identify_untracked(
     folder_path_to_id: &HashMap<String, String>,
     cfg: &ModEngineConfig,
     game_path: &str,
-    index: Option<&rusqlite::Connection>,
+    index: Option<&mod_index::IdentificationIndex>,
 ) -> Vec<InstalledMod> {
+    let conn = index.map(|index| &index.conn);
     let relocated =
         relocate_moved_mods(state, untracked, sha256s, folder_path_to_id, cfg, game_path);
 
@@ -893,6 +890,7 @@ pub(crate) fn identify_untracked(
         .iter()
         .map(|m| (m.uid.clone(), m.clone()))
         .collect();
+    let mut discovered_uids = Vec::new();
 
     for (entry, ((rel_path, enabled, location_tag), sha256)) in
         untracked.iter().zip(sha256s.iter()).enumerate()
@@ -951,7 +949,7 @@ pub(crate) fn identify_untracked(
         });
         let embedded = mod_dir.as_deref().and_then(embedded_modworkshop_id);
         let resolve_embedded = |(mod_id, declared): (i64, Option<String>)| {
-            let hit = index.and_then(|c| mod_index::query_mod_by_id(c, mod_id, gname));
+            let hit = conn.and_then(|c| mod_index::query_mod_by_id(c, mod_id, gname));
             // Authors copy each other's marker files, and some ship another project's id. When the index can adjudicate and the two names have nothing in
             // common, the id is not this mod's, so fall through to the name match rather than
             // hand the install a stranger's identity.
@@ -989,11 +987,11 @@ pub(crate) fn identify_untracked(
 
         let by_name = || {
             index
-                .and_then(|c| mod_index::query_by_name(c, &stripped_name, gname))
+                .and_then(|index| index.query_by_name(&stripped_name, gname))
                 .or_else(|| {
                     stripped_base
                         .as_deref()
-                        .and_then(|b| index.and_then(|c| mod_index::query_by_name(c, b, gname)))
+                        .and_then(|b| index.and_then(|index| index.query_by_name(b, gname)))
                 })
                 .or_else(|| {
                     // The folder tells us nothing when the archive was a GitHub source zip,
@@ -1002,7 +1000,7 @@ pub(crate) fn identify_untracked(
                     let declared = mod_dir
                         .as_deref()
                         .and_then(|dir| identity::local_signals(cfg, dir).declared_name)?;
-                    index.and_then(|c| mod_index::query_by_name(c, &declared, gname))
+                    index.and_then(|index| index.query_by_name(&declared, gname))
                 })
                 .map(|remote_id| {
                     // A confirmed name hit after the SHA256 check above already missed means
@@ -1053,7 +1051,7 @@ pub(crate) fn identify_untracked(
                 })
         };
 
-        let hash_hit = index.and_then(|c| {
+        let hash_hit = conn.and_then(|c| {
             sha256
                 .as_deref()
                 .and_then(|sha| mod_index::query_sha256(c, sha, gname))
@@ -1092,7 +1090,7 @@ pub(crate) fn identify_untracked(
             } = &entry_target.unit
             {
                 if !index_gated_markers.is_empty()
-                    && index.is_some_and(|c| mod_index::has_game(c, gname))
+                    && conn.is_some_and(|c| mod_index::has_game(c, gname))
                 {
                     let mod_dir = if *enabled {
                         mods_base(game_path, entry_target).join(rel_path)
@@ -1144,23 +1142,41 @@ pub(crate) fn identify_untracked(
             },
         };
 
-        by_uid.entry(uid.clone()).or_insert(InstalledMod {
-            uid,
-            name,
-            version,
-            filename: filename.clone(),
-            enabled: *enabled,
-            installed_at: now.clone(),
-            file_id,
-            sha256: sha256.clone(),
-            folder_id,
-            location: location_tag.clone(),
-            update_status,
-            ..base
+        by_uid.entry(uid.clone()).or_insert_with(|| {
+            discovered_uids.push(uid.clone());
+            InstalledMod {
+                uid,
+                name,
+                version,
+                filename,
+                enabled: *enabled,
+                installed_at: now.clone(),
+                file_id,
+                sha256: sha256.clone(),
+                folder_id,
+                location: location_tag.clone(),
+                update_status,
+                ..base
+            }
         });
     }
 
-    by_uid.into_values().collect()
+    let mut mods = Vec::with_capacity(by_uid.len());
+    // Visit tracked records in reverse so a duplicate uid keeps its last position.
+    mods.extend(
+        state
+            .mods
+            .iter()
+            .rev()
+            .filter_map(|m| by_uid.remove(&m.uid)),
+    );
+    mods.reverse();
+    mods.extend(
+        discovered_uids
+            .iter()
+            .map(|uid| by_uid.remove(uid).expect("discovery has its own uid")),
+    );
+    mods
 }
 
 // ── Tauri commands ────────────────────────────────────────────────────────────

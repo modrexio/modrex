@@ -26,13 +26,12 @@ async function loadTargetBundle(bundle: Record<string, unknown>) {
         const actual = await importOriginal<typeof import('./locales')>()
         return {
             ...actual,
-            RAW_BUNDLES: { ...actual.RAW_BUNDLES, xx: bundle },
-            LOCALE_IDS: [...actual.LOCALE_IDS, 'xx'],
-            isLocaleId: (value: string | null) => value === 'xx' || actual.isLocaleId(value),
+            loadLocaleBundle: (id: string) =>
+                id === 'xx' ? Promise.resolve(bundle) : actual.loadLocaleBundle(id),
         }
     })
     const module = await loadModule()
-    module.setLocale('xx')
+    await module.setLocale('xx')
     return module
 }
 
@@ -74,7 +73,8 @@ describe('t', () => {
     })
 
     it('falls back to current English for an absent target value', async () => {
-        const { t } = await loadTargetBundle({})
+        const { t } = await loadTargetBundle({ common: { cancel: 'Abbrechen' } })
+        expect(t('common.cancel')).toBe('Abbrechen')
         expect(t('common.install')).toBe('Install')
     })
 
@@ -160,47 +160,48 @@ describe('locale store', () => {
         vi.stubGlobal('navigator', { language: 'en-US', languages: ['en-US'] })
     })
 
+    afterEach(() => {
+        vi.doUnmock('./locales')
+    })
+
     it('defaults to en with no saved preference', async () => {
         const { getLocale } = await loadModule()
         expect(getLocale()).toBe('en')
     })
 
     it('restores a saved locale on load', async () => {
-        localStorage.setItem('modrex:locale', 'en')
-        const { getLocale } = await loadModule()
-        expect(getLocale()).toBe('en')
+        localStorage.setItem('modrex:locale', 'de')
+        const { getLocale, initializeLocale } = await loadModule()
+        await initializeLocale()
+        expect(getLocale()).toBe('de')
     })
 
     it('matches navigator.languages by primary subtag when nothing is saved', async () => {
-        vi.stubGlobal('navigator', { language: 'en-GB', languages: ['xx-XX', 'en-GB'] })
-        const { getLocale } = await loadModule()
-        expect(getLocale()).toBe('en')
+        vi.stubGlobal('navigator', { language: 'de-AT', languages: ['xx-XX', 'de-AT'] })
+        const { getLocale, initializeLocale, t } = await loadModule()
+        await initializeLocale()
+        expect(getLocale()).toBe('de')
+        expect(t('common.install')).toBe('Installieren')
+        expect(localStorage.getItem('modrex:locale')).toBeNull()
     })
 
     it('falls back to en when no navigator language matches a registered locale', async () => {
         vi.stubGlobal('navigator', { language: 'xx-XX', languages: ['xx-XX'] })
-        const { getLocale } = await loadModule()
+        const { getLocale, initializeLocale } = await loadModule()
+        await initializeLocale()
         expect(getLocale()).toBe('en')
     })
 
     it('setLocale persists the choice, notifies subscribers, and falls back to en for an unbundled locale', async () => {
-        vi.doMock('./locales', async (importOriginal) => {
-            const actual = await importOriginal<typeof import('./locales')>()
-            return {
-                ...actual,
-                isLocaleId: (v: string | null) => v === 'xx' || actual.isLocaleId(v),
-            }
-        })
         const { setLocale, subscribeLocale, t } = await loadModule()
         const listener = vi.fn()
         subscribeLocale(listener)
 
-        setLocale('xx' as never)
+        await setLocale('xx')
 
         expect(listener).toHaveBeenCalledTimes(1)
         expect(localStorage.getItem('modrex:locale')).toBe('xx')
         expect(t('common.install')).toBe('Install')
-        vi.doUnmock('./locales')
     })
 
     it('does not notify when setting the already-active locale', async () => {
@@ -208,7 +209,57 @@ describe('locale store', () => {
         expect(getLocale()).toBe('en')
         const listener = vi.fn()
         subscribeLocale(listener)
-        setLocale('en')
+        await setLocale('en')
         expect(listener).not.toHaveBeenCalled()
+    })
+
+    it('loads only English before a locale is requested', async () => {
+        const paths = Object.keys(import.meta.glob('./i18n/*.json'))
+        const loaded = vi.fn()
+        for (const path of paths) {
+            vi.doMock(path, (importOriginal) => {
+                loaded(path)
+                return importOriginal()
+            })
+        }
+        try {
+            const { LOCALE_IDS, t } = await loadModule()
+            expect(LOCALE_IDS).toHaveLength(paths.length)
+            expect(t('common.install')).toBe('Install')
+            expect(loaded.mock.calls).toEqual([['./i18n/en.json']])
+        } finally {
+            for (const path of paths) vi.doUnmock(path)
+        }
+    })
+
+    it('keeps the current language until the latest selection loads', async () => {
+        let finishGerman!: () => void
+        const german = new Promise<Record<string, unknown>>((resolve) => {
+            finishGerman = () => resolve({ common: { install: 'Installieren' } })
+        })
+        vi.doMock('./locales', async (importOriginal) => {
+            const actual = await importOriginal<typeof import('./locales')>()
+            return {
+                ...actual,
+                loadLocaleBundle: (id: string) =>
+                    id === 'de' ? german : actual.loadLocaleBundle(id),
+            }
+        })
+        const { setLocale, getLocale, subscribeLocale, t } = await loadModule()
+        const listener = vi.fn()
+        subscribeLocale(listener)
+
+        const switchingToGerman = setLocale('de')
+        expect(t('common.install')).toBe('Install')
+        expect(localStorage.getItem('modrex:locale')).toBeNull()
+        expect(listener).not.toHaveBeenCalled()
+
+        await setLocale('pl')
+        finishGerman()
+        await switchingToGerman
+
+        expect(getLocale()).toBe('pl')
+        expect(localStorage.getItem('modrex:locale')).toBe('pl')
+        expect(listener).toHaveBeenCalledTimes(1)
     })
 })

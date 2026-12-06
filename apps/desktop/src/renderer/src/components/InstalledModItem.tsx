@@ -1,7 +1,7 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, type RefObject } from 'react'
 import { MoreVertical } from 'lucide-react'
 import { t } from '../i18n'
-import { GAMES, type InstalledMod } from '../../../shared/types'
+import { GAMES, type GameId, type InstalledMod, type ModSummary } from '../../../shared/types'
 import { ModCard } from './ModCard'
 import { ModListRow } from './ModListRow'
 import { SkeletonCard } from './SkeletonCard'
@@ -11,11 +11,9 @@ import {
     detailNavArgs,
     hasCatalogLink,
     identityKey,
-    workshopMetadataId,
     type ModGroup,
 } from '../hooks/installedUtils'
-import { useInstalledContext } from './InstalledContext'
-import { joinsFileSet } from '../hooks/installedTabs'
+import type { InstalledRowActions } from './InstalledContext'
 import { ManageFilesModal } from './ManageFilesModal'
 import { PakViewerModal } from './PakViewerModal'
 import { SOURCE_LABELS, hasSource, sourcesForGame } from '../sources'
@@ -23,30 +21,35 @@ import { Button } from './ui/Button'
 import { Tooltip } from './Tooltip'
 import { useModInstall, isInstallBusy, installProgress, installLabel } from '../installState'
 
-export function InstalledModItem({ mods }: { mods: ModGroup }) {
-    const {
-        viewMode,
-        activeGame,
-        gamePath,
-        modData,
-        failedIds,
-        loadingMod,
-        dragItem,
-        dropTarget,
-        onOpenDetail,
-        handleUninstall,
-        handleEnable,
-        handleDisable,
-        handleReinstall,
-        handleIdentifyViaNexus,
-        requestMoveCrimeBossTarget,
-        onModPointerDown,
-        manageFilesKey,
-        setManageFilesKey,
-        reviewResource,
-        elsewhereByIdentity,
-    } = useInstalledContext()
+interface Props {
+    mods: ModGroup
+    viewMode: 'grid' | 'list'
+    activeGame: GameId
+    gamePath: string | null
+    rowActions: RefObject<InstalledRowActions>
+    apiMod: ModSummary | undefined
+    elsewhere: { files: InstalledMod[]; tabs: string } | undefined
+    showSkeleton: boolean
+    showManageFiles: boolean
+    isLoading: boolean
+    isDragging: boolean
+    dropIndicator: 'before-mod' | 'after-mod' | null
+}
 
+export function InstalledModItem({
+    mods,
+    viewMode,
+    activeGame,
+    gamePath,
+    rowActions,
+    apiMod,
+    elsewhere,
+    showSkeleton,
+    showManageFiles,
+    isLoading,
+    isDragging,
+    dropIndicator,
+}: Props) {
     const [menuOpen, setMenuOpen] = useState(false)
     const [pakViewerKey, setPakViewerKey] = useState<string | null>(null)
     const menuRef = useRef<HTMLDivElement>(null)
@@ -63,16 +66,12 @@ export function InstalledModItem({ mods }: { mods: ModGroup }) {
     }, [menuOpen])
 
     const ins = mods[0]
-    const id = ins.id
     const repUid = ins.uid
     // Stable across file deletions, unlike repUid, whose file can be the one deleted.
     const groupKey = identityKey(ins)
-    const showManageFiles = manageFilesKey === groupKey
     const showPakViewer = pakViewerKey === groupKey
-    const apiMod = modData.get(id)
     // The card shows this tab's files, while every action reaches the mod's files on other
     // tabs too, so disabling or removing it never leaves another location's half behind.
-    const elsewhere = joinsFileSet(ins) ? elsewhereByIdentity.get(groupKey) : undefined
     const fileSet: ModGroup = elsewhere ? [...mods, ...elsewhere.files] : mods
     const locationNote = elsewhere && t('installed.tabs.alsoIn', { tabs: elsewhere.tabs })
     const operation = useModInstall(
@@ -80,8 +79,7 @@ export function InstalledModItem({ mods }: { mods: ModGroup }) {
         ins.source === 'nexus' ? 'nexus' : 'modworkshop',
         Number(ins.remoteId)
     )
-    const isBusy = fileSet.some((m) => loadingMod === m.uid) || isInstallBusy(operation)
-    const isDragging = dragItem?.kind === 'mod' && dragItem.uid === repUid
+    const isBusy = isLoading || isInstallBusy(operation)
     const combined: InstalledMod = {
         ...ins,
         enabled: mods.some((m) => m.enabled),
@@ -98,7 +96,7 @@ export function InstalledModItem({ mods }: { mods: ModGroup }) {
     // modworkshop mod, which has nothing to show until modData actually resolves.
     const handleOpen =
         ins.source === 'nexus' || apiMod !== undefined
-            ? () => onOpenDetail(...detailNavArgs(ins))
+            ? () => rowActions.current.onOpenDetail(...detailNavArgs(ins))
             : () => {}
 
     // CB-only: the primary mods/ (ModKit) and legacy ~mods targets are alternate shapes of the
@@ -155,7 +153,7 @@ export function InstalledModItem({ mods }: { mods: ModGroup }) {
                                 onClick={(e) => {
                                     e.stopPropagation()
                                     setMenuOpen(false)
-                                    reviewResource(ins)
+                                    rowActions.current.reviewResource(ins)
                                 }}
                             >
                                 {t('resources.recovery.review')}
@@ -168,7 +166,7 @@ export function InstalledModItem({ mods }: { mods: ModGroup }) {
                                 onClick={(e) => {
                                     e.stopPropagation()
                                     setMenuOpen(false)
-                                    setManageFilesKey(groupKey)
+                                    rowActions.current.setManageFilesKey(groupKey)
                                 }}
                                 className="w-full justify-start rounded-none px-3 py-2 text-text"
                             >
@@ -201,7 +199,7 @@ export function InstalledModItem({ mods }: { mods: ModGroup }) {
                                     onClick={(e) => {
                                         e.stopPropagation()
                                         setMenuOpen(false)
-                                        void handleIdentifyViaNexus(ins)
+                                        void rowActions.current.handleIdentifyViaNexus(ins)
                                     }}
                                     disabled={isBusy}
                                     className="w-full justify-start rounded-none px-3 py-2 text-text"
@@ -219,7 +217,7 @@ export function InstalledModItem({ mods }: { mods: ModGroup }) {
                                     onClick={(e) => {
                                         e.stopPropagation()
                                         setMenuOpen(false)
-                                        requestMoveCrimeBossTarget(ins)
+                                        rowActions.current.requestMoveCrimeBossTarget(ins)
                                     }}
                                     className="w-full justify-start rounded-none px-3 py-2 text-text"
                                 >
@@ -235,39 +233,36 @@ export function InstalledModItem({ mods }: { mods: ModGroup }) {
         )
     }
 
-    // Only a record useModData fetches may wait on a skeleton, since nothing else ever
-    // settles it. Nexus's own fetch trickles in slowly (rate-limited, one at a time), so a
-    // Nexus mod falls straight to syntheticMod, matching handleOpen's source split above.
-    const awaitsMetadata =
-        GAMES[activeGame].workshopId !== undefined && workshopMetadataId(ins) !== undefined
-    if (!apiMod && !failedIds.has(id) && awaitsMetadata) {
+    if (showSkeleton) {
         return viewMode === 'list' ? <SkeletonListRow /> : <SkeletonCard />
     }
 
     const mod = apiMod ?? syntheticMod(ins)
 
     if (viewMode === 'list') {
-        const isBeforeActive = dropTarget?.kind === 'before-mod' && dropTarget.uid === repUid
-        const isAfterActive = dropTarget?.kind === 'after-mod' && dropTarget.uid === repUid
         return (
             <div
                 className={
                     ins.deployment ? 'relative' : 'relative cursor-grab active:cursor-grabbing'
                 }
                 data-drop-mod={ins.deployment ? undefined : repUid}
-                onPointerDown={ins.deployment ? undefined : (e) => onModPointerDown(e, repUid)}
+                onPointerDown={
+                    ins.deployment
+                        ? undefined
+                        : (e) => rowActions.current.onModPointerDown(e, repUid)
+                }
             >
-                {isBeforeActive && (
+                {dropIndicator === 'before-mod' && (
                     <div className="absolute left-0 right-0 top-0 h-0.5 mx-2 rounded-full bg-accent z-10 pointer-events-none" />
                 )}
-                {isAfterActive && (
+                {dropIndicator === 'after-mod' && (
                     <div className="absolute left-0 right-0 bottom-0 h-0.5 mx-2 rounded-full bg-accent z-10 pointer-events-none" />
                 )}
                 {showManageFiles && (
                     <ManageFilesModal
                         mods={fileSet}
                         modName={mod.name}
-                        onClose={() => setManageFilesKey(null)}
+                        onClose={() => rowActions.current.setManageFilesKey(null)}
                     />
                 )}
                 {showPakViewer && (
@@ -289,11 +284,11 @@ export function InstalledModItem({ mods }: { mods: ModGroup }) {
                     loadingLabel={isInstallBusy(operation) ? installLabel(operation) : undefined}
                     isDragging={isDragging}
                     onOpen={handleOpen}
-                    onUninstall={() => handleUninstall(fileSet)}
-                    onEnable={() => handleEnable(fileSet)}
-                    onDisable={() => handleDisable(fileSet)}
-                    onReinstall={() => handleReinstall(fileSet)}
-                    onReviewResource={() => reviewResource(ins)}
+                    onUninstall={() => rowActions.current.handleUninstall(fileSet)}
+                    onEnable={() => rowActions.current.handleEnable(fileSet)}
+                    onDisable={() => rowActions.current.handleDisable(fileSet)}
+                    onReinstall={() => rowActions.current.handleReinstall(fileSet)}
+                    onReviewResource={() => rowActions.current.reviewResource(ins)}
                     optionsButton={renderMenuButton('right')}
                 />
             </div>
@@ -303,13 +298,15 @@ export function InstalledModItem({ mods }: { mods: ModGroup }) {
     return (
         <div
             data-drop-mod={ins.deployment ? undefined : repUid}
-            onPointerDown={ins.deployment ? undefined : (e) => onModPointerDown(e, repUid)}
+            onPointerDown={
+                ins.deployment ? undefined : (e) => rowActions.current.onModPointerDown(e, repUid)
+            }
             className={`relative h-full rounded-lg ${ins.deployment ? '' : 'cursor-grab active:cursor-grabbing'} transition-opacity ${isDragging ? 'opacity-40' : 'opacity-100'}`}
         >
-            {dropTarget?.kind === 'before-mod' && dropTarget.uid === repUid && (
+            {dropIndicator === 'before-mod' && (
                 <div className="absolute top-0 bottom-0 left-0 w-1 bg-accent z-10 pointer-events-none rounded-l-lg" />
             )}
-            {dropTarget?.kind === 'after-mod' && dropTarget.uid === repUid && (
+            {dropIndicator === 'after-mod' && (
                 <div className="absolute top-0 bottom-0 right-0 w-1 bg-accent z-10 pointer-events-none rounded-r-lg" />
             )}
             <div className="absolute top-2 right-2 z-20">{renderMenuButton('right')}</div>
@@ -317,7 +314,7 @@ export function InstalledModItem({ mods }: { mods: ModGroup }) {
                 <ManageFilesModal
                     mods={fileSet}
                     modName={mod.name}
-                    onClose={() => setManageFilesKey(null)}
+                    onClose={() => rowActions.current.setManageFilesKey(null)}
                 />
             )}
             {showPakViewer && (
@@ -339,11 +336,11 @@ export function InstalledModItem({ mods }: { mods: ModGroup }) {
                 loadingLabel={isInstallBusy(operation) ? installLabel(operation) : undefined}
                 onOpen={handleOpen}
                 onInstall={() => {}}
-                onUninstall={() => handleUninstall(fileSet)}
-                onEnable={() => handleEnable(fileSet)}
-                onDisable={() => handleDisable(fileSet)}
-                onReinstall={() => handleReinstall(fileSet)}
-                onReviewResource={() => reviewResource(ins)}
+                onUninstall={() => rowActions.current.handleUninstall(fileSet)}
+                onEnable={() => rowActions.current.handleEnable(fileSet)}
+                onDisable={() => rowActions.current.handleDisable(fileSet)}
+                onReinstall={() => rowActions.current.handleReinstall(fileSet)}
+                onReviewResource={() => rowActions.current.reviewResource(ins)}
             />
         </div>
     )

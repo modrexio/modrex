@@ -382,6 +382,18 @@ thread_local! {
 }
 
 pub fn save_state(state_path: &Path, state: &ModsState) -> std::io::Result<()> {
+    write_state(state_path, &state_body(state)?)
+}
+
+fn state_body(state: &ModsState) -> std::io::Result<Vec<u8>> {
+    serde_json::to_vec_pretty(&VersionedState {
+        schema_version: STATE_SCHEMA_VERSION,
+        state,
+    })
+    .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+}
+
+fn write_state(state_path: &Path, body: &[u8]) -> std::io::Result<()> {
     let parent = state_path.parent().ok_or_else(|| {
         std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
@@ -389,18 +401,13 @@ pub fn save_state(state_path: &Path, state: &ModsState) -> std::io::Result<()> {
         )
     })?;
     fs::create_dir_all(parent)?;
-    let body = serde_json::to_string_pretty(&VersionedState {
-        schema_version: STATE_SCHEMA_VERSION,
-        state,
-    })
-    .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
     let tmp = temporary_state_path(state_path);
     // Exclusive creation keeps a pre-existing link from redirecting the state write.
     let mut file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&tmp)?;
-    let written = file.write_all(body.as_bytes());
+    let written = file.write_all(body);
     drop(file);
     if let Err(error) = written {
         let _ = fs::remove_file(&tmp);
@@ -577,15 +584,22 @@ impl Writeback {
         matches!(self, Self::Newer)
     }
 
-    /// Saves unless the state this was derived from could not be read.
-    ///
-    /// A failed save is logged and swallowed: the scan result is still correct to show, and the
-    /// next call reaches the same point again.
+    /// Saves changed state when the scan could read the state it started from.
+    /// Save failures are logged so the scan result can still be shown.
     pub fn save(self, state_path: &Path, state: &ModsState, what: &str) {
         if self.blocked() {
             return;
         }
-        if let Err(e) = save_state(state_path, state) {
+        let result = state_body(state).and_then(|body| {
+            match fs::read(state_path) {
+                Ok(on_disk) if on_disk == body => return Ok(()),
+                Ok(_) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => log::warn!("get_installed: could not compare {what} with disk: {e}"),
+            }
+            write_state(state_path, &body)
+        });
+        if let Err(e) = result {
             log::warn!("get_installed: could not persist {what}: {e}");
         }
     }

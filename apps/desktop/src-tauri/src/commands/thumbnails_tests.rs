@@ -1,6 +1,10 @@
-use super::{cleanup_dir, is_safe_thumb_filename, sanitize_thumb_filename, thumb_content_type};
+use super::{
+    cleanup_dir, is_safe_thumb_filename, sanitize_thumb_filename, thumb_content_type,
+    thumb_protocol_response,
+};
 use std::fs::File;
 use std::time::{Duration, SystemTime};
+use tauri::http::{header, Request, Response, StatusCode};
 use tempfile::tempdir;
 
 fn set_mtime_days_ago(path: &std::path::Path, days: u64) {
@@ -109,6 +113,67 @@ fn content_type_by_extension() {
     assert_eq!(thumb_content_type("a.jpg"), "image/jpeg");
     assert_eq!(thumb_content_type("a.webp"), "image/webp");
     assert_eq!(thumb_content_type("a.bin"), "application/octet-stream");
+}
+
+fn thumb_request(path: &str) -> Request<Vec<u8>> {
+    Request::builder()
+        .uri(format!("thumb://localhost{path}"))
+        .header(header::ORIGIN, "http://tauri.localhost")
+        .body(Vec::new())
+        .unwrap()
+}
+
+fn assert_thumb_not_found(response: Response<Vec<u8>>) {
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    assert!(response.headers().is_empty());
+    assert!(response.body().is_empty());
+}
+
+#[test]
+fn thumb_protocol_serves_cached_bytes_with_immutable_headers() {
+    let dir = tempdir().unwrap();
+    let bytes = b"\x00\xffcached image\n";
+    std::fs::write(dir.path().join("gallery photo.webp"), bytes).unwrap();
+
+    let response = thumb_protocol_response(thumb_request("/gallery%20photo.webp"), |filename| {
+        Ok(dir.path().join(filename))
+    });
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.body().as_slice(), bytes);
+    assert_eq!(response.headers().len(), 2);
+    assert_eq!(response.headers()[header::CONTENT_TYPE], "image/webp");
+    assert_eq!(
+        response.headers()[header::CACHE_CONTROL],
+        "public, max-age=31536000, immutable"
+    );
+}
+
+#[test]
+fn thumb_protocol_returns_not_found_for_missing_cached_file() {
+    let dir = tempdir().unwrap();
+
+    let response = thumb_protocol_response(thumb_request("/missing.png"), |filename| {
+        Ok(dir.path().join(filename))
+    });
+
+    assert_thumb_not_found(response);
+}
+
+#[test]
+fn thumb_protocol_rejects_invalid_names_before_resolving_cache_path() {
+    for path in [
+        "/",
+        "/%FF.png",
+        "/%2e%2e/outside.png",
+        "/folder%5Cimage.png",
+    ] {
+        let response = thumb_protocol_response(thumb_request(path), |_| {
+            panic!("invalid name reached the cache path resolver")
+        });
+
+        assert_thumb_not_found(response);
+    }
 }
 
 fn png_image(width: u32, height: u32, alpha: bool) -> Vec<u8> {

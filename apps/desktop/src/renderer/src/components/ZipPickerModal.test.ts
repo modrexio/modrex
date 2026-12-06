@@ -37,6 +37,8 @@ function makePayload(overrides: Partial<ZipMultiPakPayload> = {}): ZipMultiPakPa
 }
 
 let mockInstallFromZipEntry: ReturnType<typeof vi.fn>
+let mockPrepareArchiveEntries: ReturnType<typeof vi.fn>
+let mockLogWarn: ReturnType<typeof vi.fn>
 let mockDeleteTempFile: ReturnType<typeof vi.fn>
 let mockCreateFolder: ReturnType<typeof vi.fn>
 let mod: typeof ZipPickerMod
@@ -45,17 +47,21 @@ beforeEach(async () => {
     vi.resetModules()
 
     mockInstallFromZipEntry = vi.fn().mockResolvedValue(undefined)
+    mockPrepareArchiveEntries = vi.fn().mockResolvedValue(undefined)
+    mockLogWarn = vi.fn().mockResolvedValue(undefined)
     mockDeleteTempFile = vi.fn().mockResolvedValue(undefined)
     mockCreateFolder = vi.fn()
 
     vi.doMock('../api', () => ({
         api: {
             installFromZipEntry: mockInstallFromZipEntry,
+            prepareArchiveEntries: mockPrepareArchiveEntries,
             discardStagedArchive: mockDeleteTempFile,
             createFolder: mockCreateFolder,
             onDownloadProgress: vi.fn(),
         },
     }))
+    vi.doMock('@tauri-apps/plugin-log', () => ({ warn: mockLogWarn }))
     vi.doMock('../archiveEntriesCache', () => ({ setArchiveEntries: vi.fn() }))
 
     mod = await import('./ZipPickerModal')
@@ -183,6 +189,52 @@ describe('computeAutoUpdateSelection', () => {
 })
 
 describe('installZipPickerEntries', () => {
+    it('awaits one preparation for the selected entries before installing any of them', async () => {
+        const payload = makePayload({
+            entryIds: [4, 7, 10],
+            entryTags: ['plugins', 'paks', null],
+        })
+        let finishPreparation!: () => void
+        mockPrepareArchiveEntries.mockReturnValue(
+            new Promise<void>((resolve) => {
+                finishPreparation = resolve
+            })
+        )
+        const install = mod.installZipPickerEntries(
+            payload,
+            [2, 0],
+            '/game',
+            'pd3',
+            null,
+            async () => {}
+        )
+        try {
+            expect(mockPrepareArchiveEntries).toHaveBeenCalledExactlyOnceWith(
+                payload.archiveHandle,
+                [
+                    { entryId: 10, locationTag: null },
+                    { entryId: 4, locationTag: 'plugins' },
+                ],
+                'pd3',
+                undefined
+            )
+            expect(mockInstallFromZipEntry).not.toHaveBeenCalled()
+        } finally {
+            finishPreparation()
+            await install
+        }
+        expect(mockInstallFromZipEntry.mock.calls.map((call) => call[1])).toEqual([10, 4])
+    })
+
+    it('logs a preparation failure and installs every selected entry', async () => {
+        mockPrepareArchiveEntries.mockRejectedValueOnce(new Error('disk full'))
+        const payload = makePayload()
+        await mod.installZipPickerEntries(payload, [0, 2], '/game', 'pd3', null, async () => {})
+        expect(mockLogWarn).toHaveBeenCalledWith(expect.stringContaining('disk full'))
+        expect(mockInstallFromZipEntry.mock.calls.map((call) => call[1])).toEqual([0, 2])
+        expect(mockDeleteTempFile).toHaveBeenCalledExactlyOnceWith(payload.archiveHandle)
+    })
+
     it('installs chosen shared packages in the selected root without creating author wrapper folders', async () => {
         const payload = makePayload({
             sharedPaks: true,
@@ -241,5 +293,35 @@ describe('installZipPickerEntries', () => {
             mod.installZipPickerEntries(payload, [0], '/game', 'pd3', null, async () => {})
         ).rejects.toThrow('boom')
         expect(mockDeleteTempFile).not.toHaveBeenCalled()
+    })
+})
+
+describe('reinstallZipEntries', () => {
+    it('prepares only the replacements and reinstalls them in their existing folders', async () => {
+        const payload = makePayload({ entryIds: [4, 7, 10] })
+        await mod.reinstallZipEntries(
+            payload,
+            new Map([
+                [2, 'right'],
+                [0, 'left'],
+            ]),
+            '/game',
+            'pd3',
+            async () => {}
+        )
+        expect(mockPrepareArchiveEntries).toHaveBeenCalledExactlyOnceWith(
+            payload.archiveHandle,
+            [
+                { entryId: 10, locationTag: null },
+                { entryId: 4, locationTag: null },
+            ],
+            'pd3',
+            undefined
+        )
+        expect(mockInstallFromZipEntry.mock.calls.map((call) => [call[1], call[9]])).toEqual([
+            [10, 'right'],
+            [4, 'left'],
+        ])
+        expect(mockCreateFolder).not.toHaveBeenCalled()
     })
 })

@@ -434,7 +434,7 @@ fn resolve_and_save_game_path(
     app: &AppHandle,
     game_id: String,
     game_path: Option<String>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let game_def = game_def_for_id(&game_id)?;
     let cfg = engine_for_game(&game_id)?;
     // Path validation and detection can stall for seconds (SMB timeouts, wedged services),
@@ -462,17 +462,19 @@ fn resolve_and_save_game_path(
             .unwrap_or_default();
         resolve_install(game_def, cfg, &existing)
     };
-    update_settings(app, |s| {
+    let path_changed = update_settings(app, |s| {
         let entry = s
             .games
             .get_or_insert_with(HashMap::new)
             .entry(game_id)
             .or_default();
+        let path_changed = entry.game_path != resolved_path;
         entry.game_path = resolved_path;
         entry.launcher = resolved_launcher;
         entry.install_pinned = pinned;
+        path_changed
     });
-    Ok(())
+    Ok(path_changed)
 }
 
 #[tauri::command]
@@ -483,13 +485,13 @@ pub async fn configure_game_path(
     game_path: Option<String>,
 ) -> Result<(), String> {
     let index_app = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    let path_changed = tauri::async_runtime::spawn_blocking(move || {
         resolve_and_save_game_path(&app, game_id, game_path)
     })
     .await
     .map_err(|e| format!("game path resolution failed to run: {e}"))??;
     tauri::async_runtime::spawn(async move {
-        crate::commands::mod_index::ensure_index(index_app).await;
+        crate::commands::mod_index::check_index(index_app, path_changed).await;
     });
     Ok(())
 }

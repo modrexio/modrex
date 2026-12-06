@@ -1,5 +1,8 @@
 use super::engine::{ModMetadata, ModUnit, ScanTarget};
 use super::*;
+use crate::commands::mod_index::{
+    open_identification_index_at, IdentificationIndex, NAME_QUERY_COUNT,
+};
 use crate::commands::mods::identity::IdentityConfidence;
 use std::collections::HashSet;
 use std::fs::{self, File};
@@ -17,6 +20,623 @@ pub(super) fn make_zip(entries: &[(&str, &[u8])]) -> NamedTempFile {
     }
     zip.finish().unwrap();
     f
+}
+
+fn stream_archive(format: zip::ArchiveFormat, members: &[(&str, &[u8])]) -> NamedTempFile {
+    use std::io::Cursor;
+    let file = NamedTempFile::new().unwrap();
+    match format {
+        zip::ArchiveFormat::SevenZip => {
+            use sevenz_rust::{SeqReader, SevenZArchiveEntry, SevenZWriter, SourceReader};
+            let mut writer = SevenZWriter::create(file.path()).unwrap();
+            let entries = members
+                .iter()
+                .map(|(name, _)| {
+                    let mut entry = SevenZArchiveEntry::new();
+                    entry.name = (*name).to_string();
+                    entry.has_stream = true;
+                    entry
+                })
+                .collect();
+            let readers = members
+                .iter()
+                .map(|(_, bytes)| SourceReader::new(Cursor::new(*bytes)))
+                .collect();
+            writer
+                .push_archive_entries(entries, SeqReader::new(readers))
+                .unwrap();
+            writer.finish().unwrap();
+        }
+        zip::ArchiveFormat::TarGz | zip::ArchiveFormat::TarXz => {
+            let mut builder = tar::Builder::new(Vec::new());
+            for (name, bytes) in members {
+                let mut header = tar::Header::new_gnu();
+                header.set_size(bytes.len() as u64);
+                header.set_mode(0o644);
+                builder.append_data(&mut header, name, *bytes).unwrap();
+            }
+            let tar = builder.into_inner().unwrap();
+            let output = File::create(file.path()).unwrap();
+            if format == zip::ArchiveFormat::TarGz {
+                let mut output = flate2::write::GzEncoder::new(output, flate2::Compression::fast());
+                output.write_all(&tar).unwrap();
+                output.finish().unwrap();
+            } else {
+                let mut output = xz2::write::XzEncoder::new(output, 1);
+                output.write_all(&tar).unwrap();
+                output.finish().unwrap();
+            }
+        }
+        _ => unreachable!("the fixture uses a compressed stream"),
+    }
+    file
+}
+
+async fn archive_picker_install(
+    game: &TempDir,
+    cfg: &ModEngineConfig,
+    entry: staging_tokens::StagedEntry,
+    staged: PathBuf,
+    plan: cleanup::CleanupPlan,
+) -> serde_json::Value {
+    let target = cfg.primary();
+    let game_path = game.path().to_str().unwrap();
+    let state_path = get_state_path(game_path, cfg);
+    let (stem, filename) = entry_names(&entry.display_name);
+    let hash = staged_content_sha256(target, &staged).await.unwrap();
+    let install_name = decisions::install_filename_for_zip_entry(cfg, &stem, &filename);
+    let record = InstalledMod {
+        name: stem.clone(),
+        filename: install_name.clone(),
+        sha256: Some(hash),
+        archive_member: Some(entry.display_name.clone()),
+        ..decisions::archive_entry_identity(
+            target,
+            42,
+            7,
+            &entry.display_name,
+            &stem,
+            &install_name,
+        )
+    };
+    let result = install_mod_from_path(
+        game_path,
+        &state_path,
+        record,
+        &staged,
+        Some("picked".into()),
+        cfg,
+        target,
+    );
+    cleanup::run_sync(&plan);
+    result.unwrap();
+    let state = read_state(&state_path).unwrap();
+    let installed = state.mods.last().unwrap();
+    assert!(Uuid::parse_str(&installed.install_id).is_ok());
+    assert!(chrono::DateTime::parse_from_rfc3339(&installed.installed_at).is_ok());
+    assert_eq!(installed.uid, format!("7_{stem}"));
+    assert_eq!(installed.remote_id.as_deref(), Some("42"));
+    assert_eq!(installed.file_id, Some(7));
+    assert_eq!(installed.folder_id.as_deref(), Some("picked"));
+    assert_eq!(
+        installed.archive_member.as_deref(),
+        Some(entry.display_name.as_str())
+    );
+    let mut record = serde_json::to_value(installed).unwrap();
+    let fields = record.as_object_mut().unwrap();
+    fields.remove("installedAt");
+    fields.remove("installId");
+    record
+}
+
+fn archive_picker_game(cfg: &ModEngineConfig) -> TempDir {
+    let game = TempDir::new().unwrap();
+    let state_path = get_state_path(game.path().to_str().unwrap(), cfg);
+    fs::create_dir_all(state_path.parent().unwrap()).unwrap();
+    save_state(
+        &state_path,
+        &ModsState {
+            mods: Vec::new(),
+            folders: vec![ModFolder {
+                id: "picked".into(),
+                disk_name: "Chosen".into(),
+                display_name: "Chosen".into(),
+                priority: 1,
+                parent_id: None,
+            }],
+        },
+    )
+    .unwrap();
+    game
+}
+
+fn archive_picker_register(
+    archive: &Path,
+    entries: Vec<staging_tokens::StagedEntry>,
+) -> (StagingRegistry, String, NamedTempFile) {
+    let staged = NamedTempFile::new().unwrap();
+    fs::copy(archive, staged.path()).unwrap();
+    let registry = StagingRegistry::new();
+    let handle = registry
+        .register(
+            staging_tokens::StagedArchiveKind::MultiEntry,
+            staged.path(),
+            cleanup::CleanupPlan::RemoveOwnedFile(staged.path().to_path_buf()),
+            entries,
+        )
+        .unwrap();
+    (registry, handle, staged)
+}
+
+fn archive_picker_selection(indices: &[u32]) -> Vec<PrepareArchiveEntry> {
+    indices
+        .iter()
+        .map(|&index| PrepareArchiveEntry {
+            entry_id: staging_tokens::ArchiveEntryId(index),
+            location_tag: None,
+        })
+        .collect()
+}
+
+async fn archive_picker_run(
+    archive: &Path,
+    cfg: &ModEngineConfig,
+    entries: Vec<staging_tokens::StagedEntry>,
+    prepared: bool,
+) -> (TempDir, Vec<serde_json::Value>) {
+    let indices: Vec<_> = (0..entries.len() as u32).collect();
+    let (registry, handle, _staged) = archive_picker_register(archive, entries);
+    if prepared {
+        prepare_staged_archive(
+            &registry,
+            &handle,
+            &archive_picker_selection(&indices),
+            cfg,
+            false,
+        )
+        .unwrap();
+        assert!(registry.prepared_cache(&handle).is_some());
+    }
+    let game = archive_picker_game(cfg);
+    let mut records = Vec::new();
+    for index in indices {
+        let (entry, staged, plan) = stage_registered_entry(
+            &registry,
+            &handle,
+            staging_tokens::StagedArchiveKind::MultiEntry,
+            staging_tokens::ArchiveEntryId(index),
+            cfg,
+            cfg.primary(),
+            false,
+        )
+        .unwrap();
+        records.push(archive_picker_install(&game, cfg, entry, staged, plan).await);
+    }
+    cleanup::run(&registry.finalize(&handle).unwrap()).await;
+    (game, records)
+}
+
+fn archive_picker_archives(members: &[(&str, &[u8])]) -> Vec<NamedTempFile> {
+    [
+        zip::ArchiveFormat::SevenZip,
+        zip::ArchiveFormat::TarGz,
+        zip::ArchiveFormat::TarXz,
+    ]
+    .into_iter()
+    .map(|format| stream_archive(format, members))
+    .collect()
+}
+
+#[tokio::test]
+async fn archive_picker_installs_streamed_paks_and_sidecars_into_the_selected_folder() {
+    for archive in archive_picker_archives(&[
+        ("variants/Alpha.pak", b"alpha"),
+        ("variants/Alpha.UCAS", b"alpha bulk"),
+        ("unselected/Beta.utoc", b"wrong toc"),
+        ("variants/Beta.pak", b"beta"),
+        ("variants/Beta.utoc", b"beta toc"),
+        ("variants/notes.txt", b"unselected"),
+    ]) {
+        for game_id in ["pd3", "cb"] {
+            let cfg = engine_for_game(game_id).unwrap();
+            let entries: Vec<_> = ["variants/Alpha.pak", "variants/Beta.pak"]
+                .iter()
+                .map(|name| zip::staged_entry_for_test(archive.path(), name))
+                .collect();
+            let (legacy, legacy_records) =
+                archive_picker_run(archive.path(), cfg, entries.clone(), false).await;
+            let (prepared, prepared_records) =
+                archive_picker_run(archive.path(), cfg, entries, true).await;
+            assert_eq!(legacy_records, prepared_records);
+            for game in [legacy, prepared] {
+                let base =
+                    engine::mods_dir(game.path().to_str().unwrap(), cfg.primary()).join("Chosen");
+                for (stem, pak, extension, sidecar, priority) in [
+                    (
+                        "Alpha",
+                        b"alpha".as_slice(),
+                        "ucas",
+                        b"alpha bulk".as_slice(),
+                        1,
+                    ),
+                    (
+                        "Beta",
+                        b"beta".as_slice(),
+                        "utoc",
+                        b"beta toc".as_slice(),
+                        2,
+                    ),
+                ] {
+                    let installed = if game_id == "cb" {
+                        base.join(stem)
+                            .join(format!("Content/Paks/WindowsNoEditor/{stem}.pak"))
+                    } else {
+                        base.join(format!("{priority:03}_{stem}.pak"))
+                    };
+                    assert_eq!(fs::read(&installed).unwrap(), pak);
+                    assert_eq!(
+                        fs::read(installed.with_extension(extension)).unwrap(),
+                        sidecar
+                    );
+                    assert_eq!(
+                        fs::read_dir(installed.parent().unwrap()).unwrap().count(),
+                        if game_id == "cb" { 2 } else { 4 }
+                    );
+                    let record = &prepared_records[priority - 1];
+                    assert_eq!(record["sha256"], compute_sha256(&installed).await.unwrap());
+                    assert_eq!(record["priority"], priority);
+                }
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn archive_picker_installs_each_streamed_directory_with_its_own_subtree() {
+    for archive in archive_picker_archives(&[
+        ("Pack/Alpha/mod.txt", b"alpha marker"),
+        ("Pack/Alpha/hooks/start.lua", b"alpha hook"),
+        ("Pack/Beta/mod.txt", b"beta marker"),
+        ("Pack/Beta/hooks/start.lua", b"beta hook"),
+        ("Pack/BetaExtra/README.txt", b"unselected"),
+    ]) {
+        let cfg = engine_for_game("pd2").unwrap();
+        let entries = ["Alpha", "Beta"]
+            .into_iter()
+            .map(|stem| {
+                let prefix = format!("Pack/{stem}");
+                staging_tokens::StagedEntry {
+                    display_name: prefix.clone(),
+                    source: staging_tokens::StagedEntrySource::Directory { prefix },
+                }
+            })
+            .collect::<Vec<_>>();
+        let (legacy, legacy_records) =
+            archive_picker_run(archive.path(), cfg, entries.clone(), false).await;
+        let (prepared, prepared_records) =
+            archive_picker_run(archive.path(), cfg, entries, true).await;
+        assert_eq!(legacy_records, prepared_records);
+        for game in [legacy, prepared] {
+            let base =
+                engine::mods_dir(game.path().to_str().unwrap(), cfg.primary()).join("Chosen");
+            for (index, (stem, marker, hook)) in [
+                (
+                    "Alpha",
+                    b"alpha marker".as_slice(),
+                    b"alpha hook".as_slice(),
+                ),
+                ("Beta", b"beta marker".as_slice(), b"beta hook".as_slice()),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let installed = base.join(stem);
+                assert_eq!(fs::read(installed.join("mod.txt")).unwrap(), marker);
+                assert_eq!(fs::read(installed.join("hooks/start.lua")).unwrap(), hook);
+                assert_eq!(fs::read_dir(&installed).unwrap().count(), 2);
+                assert_eq!(
+                    prepared_records[index]["sha256"],
+                    compute_sha256(&installed.join("mod.txt")).await.unwrap()
+                );
+            }
+            assert_eq!(fs::read_dir(base).unwrap().count(), 2);
+        }
+    }
+}
+
+#[tokio::test]
+async fn archive_picker_prepares_only_the_selected_entries_in_one_decode_and_discards_them() {
+    use staging_tokens::{ArchiveEntryId, StagedArchiveKind};
+    for format in [
+        zip::ArchiveFormat::SevenZip,
+        zip::ArchiveFormat::TarGz,
+        zip::ArchiveFormat::TarXz,
+    ] {
+        let archive = stream_archive(
+            format,
+            &[
+                ("First.pak", b"first"),
+                ("First.utoc", b"first toc"),
+                ("Other.pak", b"other"),
+                ("Last.pak", b"last"),
+            ],
+        );
+        let entries = ["First.pak", "Other.pak", "Last.pak"]
+            .into_iter()
+            .map(|name| zip::staged_entry_for_test(archive.path(), name))
+            .collect();
+        let cfg = engine_for_game("pd3").unwrap();
+        let target = cfg.primary();
+        let (registry, handle, archive_copy) = archive_picker_register(archive.path(), entries);
+        zip::prepare::DECODE_PASSES.with(|count| count.set(0));
+        zip::prepare::TEST_SPACE.with(|space| space.replace(Some((32, 1, PathBuf::new()))));
+        prepare_staged_archive(
+            &registry,
+            &handle,
+            &archive_picker_selection(&[0, 2]),
+            cfg,
+            false,
+        )
+        .unwrap();
+        zip::prepare::TEST_SPACE.with(|space| space.take());
+        assert_eq!(zip::prepare::DECODE_PASSES.with(|count| count.get()), 1);
+        let cache = registry.prepared_cache(&handle).unwrap();
+        let slot = |id| zip::prepare::cache_slot(&cache, ArchiveEntryId(id), cfg, target, false);
+        assert_eq!(fs::read(slot(0).join("entry.utoc")).unwrap(), b"first toc");
+        assert_eq!(fs::read(slot(2).join("entry.pak")).unwrap(), b"last");
+        assert!(!slot(1).exists());
+        let game = archive_picker_game(cfg);
+        let (entry, staged, plan) = stage_registered_entry(
+            &registry,
+            &handle,
+            StagedArchiveKind::MultiEntry,
+            ArchiveEntryId(1),
+            cfg,
+            target,
+            false,
+        )
+        .unwrap();
+        assert!(matches!(
+            plan,
+            cleanup::CleanupPlan::RemoveOwnedFileWithSidecars { .. }
+        ));
+        assert_eq!(fs::read(&staged).unwrap(), b"other");
+        archive_picker_install(&game, cfg, entry, staged, plan).await;
+        let (_, staged, plan) = stage_registered_entry(
+            &registry,
+            &handle,
+            StagedArchiveKind::MultiEntry,
+            ArchiveEntryId(0),
+            cfg,
+            target,
+            false,
+        )
+        .unwrap();
+        assert!(!slot(0).exists());
+        cleanup::run(&registry.finalize(&handle).unwrap()).await;
+        assert!(!archive_copy.path().exists());
+        assert!(!cache.exists());
+        assert_eq!(fs::read(staged).unwrap(), b"first");
+        cleanup::run_sync(&plan);
+    }
+}
+
+#[tokio::test]
+async fn archive_picker_discards_partial_preparation_when_the_install_copy_would_not_fit() {
+    use staging_tokens::{ArchiveEntryId, StagedArchiveKind};
+
+    let archive = stream_archive(
+        zip::ArchiveFormat::SevenZip,
+        &[
+            ("First.pak", b"first"),
+            ("First.utoc", b"first toc"),
+            ("Second.pak", b"last"),
+        ],
+    );
+    let entries = ["First.pak", "Second.pak"]
+        .into_iter()
+        .map(|name| zip::staged_entry_for_test(archive.path(), name))
+        .collect();
+    let (registry, handle, _staged_archive) = archive_picker_register(archive.path(), entries);
+    let cfg = engine_for_game("pd3").unwrap();
+    let target = cfg.primary();
+    zip::prepare::TEST_SPACE.with(|space| space.replace(Some((31, 1, PathBuf::new()))));
+    let preparation = prepare_staged_archive(
+        &registry,
+        &handle,
+        &archive_picker_selection(&[0, 1]),
+        cfg,
+        false,
+    );
+    let (_, _, cache) = zip::prepare::TEST_SPACE.with(|space| space.take().unwrap());
+    let cache_removed = !cache.as_os_str().is_empty()
+        && !cache.exists()
+        && registry.prepared_cache(&handle).is_none();
+    let game = archive_picker_game(cfg);
+    let base = engine::mods_dir(game.path().to_str().unwrap(), target).join("Chosen");
+    let mut used_per_entry_extraction = true;
+    for (id, bytes) in [(0, b"first".as_slice()), (1, b"last".as_slice())] {
+        let (entry, staged, plan) = stage_registered_entry(
+            &registry,
+            &handle,
+            StagedArchiveKind::MultiEntry,
+            ArchiveEntryId(id),
+            cfg,
+            target,
+            false,
+        )
+        .unwrap();
+        used_per_entry_extraction &= matches!(
+            plan,
+            cleanup::CleanupPlan::RemoveOwnedFileWithSidecars { .. }
+        );
+        let installed = archive_picker_install(&game, cfg, entry, staged, plan).await;
+        let path = base.join(installed["filename"].as_str().unwrap());
+        assert_eq!(fs::read(path).unwrap(), bytes);
+    }
+    cleanup::run_sync(&registry.finalize(&handle).unwrap());
+    assert!(preparation
+        .unwrap_err()
+        .contains("insufficient temporary disk space"));
+    assert!(cache_removed);
+    assert!(used_per_entry_extraction);
+}
+
+#[test]
+fn archive_picker_leaves_plugin_entries_unprepared() {
+    let archive = stream_archive(
+        zip::ArchiveFormat::TarGz,
+        &[
+            ("Thin/Thin.uplugin", b"{}"),
+            ("Thin/Content/Paks/Windows/Thin_P.pak", b"thin"),
+            ("Wide/Wide.uplugin", b"{}"),
+            ("Wide/Content/Paks/Windows/Wide_P.pak", b"wide"),
+        ],
+    );
+    let cfg = engine_for_game("pd3").unwrap();
+    let registry = StagingRegistry::new();
+    let Err(ResolveError::Prompt(prompt)) =
+        resolve_archive_download(archive.path().to_path_buf(), cfg, &registry)
+    else {
+        panic!("expected a picker");
+    };
+    let InstallPrompt::ZipMultiPak(payload) = *prompt else {
+        panic!("expected a picker");
+    };
+    assert_eq!(payload.target_tag.as_deref(), Some("plugins"));
+    assert_eq!(payload.entries, ["Thin", "Wide"]);
+    let entries: Vec<_> = payload
+        .entry_ids
+        .iter()
+        .map(|&entry_id| PrepareArchiveEntry {
+            entry_id,
+            location_tag: payload.target_tag.clone(),
+        })
+        .collect();
+    let handle = &payload.archive_handle;
+
+    zip::prepare::TEST_SPACE.with(|space| space.replace(Some((18, 1, PathBuf::new()))));
+    let preparation = prepare_staged_archive(&registry, handle, &entries, cfg, false);
+    zip::prepare::TEST_SPACE.with(|space| space.take());
+    preparation.unwrap();
+    let prepared_cache = registry.prepared_cache(handle);
+    cleanup::run_sync(&registry.finalize(handle).unwrap());
+    assert!(prepared_cache.is_none(), "plugin entries were prepared");
+}
+
+#[test]
+fn archive_picker_counts_each_tiny_file_in_a_directory_as_one_block() {
+    use staging_tokens::{StagedEntry, StagedEntrySource};
+
+    let archive = stream_archive(
+        zip::ArchiveFormat::TarGz,
+        &[
+            ("Tiny/mod.txt", b"a"),
+            ("Tiny/b.lua", b"b"),
+            ("Tiny/c.lua", b"c"),
+            ("Empty/mod.txt", b""),
+        ],
+    );
+    let cfg = engine_for_game("pd2").unwrap();
+    let block_size = 4096;
+    for (blocks, fits) in [(6, true), (5, false)] {
+        let entries = ["Tiny", "Empty"]
+            .into_iter()
+            .map(|name| StagedEntry {
+                display_name: name.into(),
+                source: StagedEntrySource::Directory {
+                    prefix: name.into(),
+                },
+            })
+            .collect();
+        let (registry, handle, _staged) = archive_picker_register(archive.path(), entries);
+        zip::prepare::TEST_SPACE
+            .with(|space| space.replace(Some((blocks * block_size, block_size, PathBuf::new()))));
+        let preparation = prepare_staged_archive(
+            &registry,
+            &handle,
+            &archive_picker_selection(&[0, 1]),
+            cfg,
+            false,
+        );
+        zip::prepare::TEST_SPACE.with(|space| space.take());
+        let cached = registry.prepared_cache(&handle).is_some();
+        cleanup::run_sync(&registry.finalize(&handle).unwrap());
+        if fits {
+            preparation.unwrap();
+        } else {
+            assert!(preparation
+                .unwrap_err()
+                .contains("insufficient temporary disk space"));
+        }
+        assert_eq!(cached, fits);
+    }
+}
+
+#[test]
+fn archive_picker_preparation_refuses_traversal_and_preserves_directory_extraction() {
+    use staging_tokens::{StagedEntry, StagedEntrySource};
+    let archive = stream_archive(
+        zip::ArchiveFormat::SevenZip,
+        &[
+            ("Alpha/mod.txt", b"valid"),
+            ("Alpha/../outside.lua", b"traversal"),
+            ("Beta/mod.txt", b"another"),
+        ],
+    );
+    let entries = ["Alpha", "Beta"]
+        .into_iter()
+        .map(|name| StagedEntry {
+            display_name: name.into(),
+            source: StagedEntrySource::Directory {
+                prefix: name.into(),
+            },
+        })
+        .collect();
+    let (registry, handle, staged) = archive_picker_register(archive.path(), entries);
+    let cfg = engine_for_game("pd2").unwrap();
+    let error = prepare_staged_archive(
+        &registry,
+        &handle,
+        &archive_picker_selection(&[0, 1]),
+        cfg,
+        false,
+    )
+    .unwrap_err();
+    assert!(
+        error.contains("archive entry escapes extraction directory"),
+        "{error}"
+    );
+    assert!(registry.prepared_cache(&handle).is_none());
+    let output = TempDir::new().unwrap();
+    let dest = output.path().join("Alpha");
+    zip::extract_dir_entry(staged.path(), "Alpha", &dest).unwrap();
+    assert_eq!(fs::read(dest.join("mod.txt")).unwrap(), b"valid");
+    assert!(!output.path().join("outside.lua").exists());
+    cleanup::run_sync(&registry.finalize(&handle).unwrap());
+}
+
+#[test]
+fn archive_picker_leaves_zip_entries_on_the_original_extractor() {
+    let archive = make_zip(&[("First.pak", b"first"), ("Second.pak", b"second")]);
+    let entries = ["First.pak", "Second.pak"]
+        .into_iter()
+        .map(|name| zip::staged_entry_for_test(archive.path(), name))
+        .collect();
+    let (registry, handle, _staged) = archive_picker_register(archive.path(), entries);
+    let cfg = engine_for_game("pd3").unwrap();
+    zip::prepare::DECODE_PASSES.with(|count| count.set(0));
+    prepare_staged_archive(
+        &registry,
+        &handle,
+        &archive_picker_selection(&[0, 1]),
+        cfg,
+        false,
+    )
+    .unwrap();
+    assert_eq!(zip::prepare::DECODE_PASSES.with(|count| count.get()), 0);
+    assert!(registry.prepared_cache(&handle).is_none());
+    cleanup::run_sync(&registry.finalize(&handle).unwrap());
 }
 
 #[test]
@@ -1809,7 +2429,7 @@ fn reconcile_state_backfills_remote_id_for_a_legacy_modworkshop_entry_without_to
     // The scenario that motivated this: an empty index (or a genuine SHA256/name miss)
     // must not retroactively "re-identify" an already-identified entry.
     let conn = setup_identify_index();
-    let changed = super::identify::upgrade_negative_ids_with_conn(
+    let changed = super::identify::upgrade_negative_ids_with_index(
         &conn,
         "",
         engine_for_game("pd3").unwrap(),
@@ -1896,9 +2516,9 @@ fn reconcile_state_leaves_a_correct_source_native_id_alone() {
     assert_eq!(state.mods[0].id, expected_id);
 }
 
-// ── upgrade_negative_ids_with_conn ─────────────────────────────────────────────
+// Upgrading unidentified mods.
 
-fn setup_identify_index() -> rusqlite::Connection {
+fn setup_identify_index() -> IdentificationIndex {
     let conn = rusqlite::Connection::open_in_memory().unwrap();
     conn.execute_batch(
         "
@@ -1914,7 +2534,7 @@ fn setup_identify_index() -> rusqlite::Connection {
         ",
     )
     .unwrap();
-    conn
+    IdentificationIndex::from_connection(conn)
 }
 
 #[test]
@@ -1936,7 +2556,7 @@ fn upgrade_negative_ids_never_promotes_a_source_native_entry_even_on_an_exact_sh
         sha256: Some("crosspostedsha".to_string()),
         ..InstalledMod::default()
     }];
-    let changed = super::identify::upgrade_negative_ids_with_conn(
+    let changed = super::identify::upgrade_negative_ids_with_index(
         &conn,
         "",
         engine_for_game("pd3").unwrap(),
@@ -1960,7 +2580,7 @@ fn upgrade_negative_ids_still_upgrades_a_genuinely_unidentified_entry_by_sha256(
         sha256: Some("crosspostedsha".to_string()),
         ..InstalledMod::default()
     }];
-    let changed = super::identify::upgrade_negative_ids_with_conn(
+    let changed = super::identify::upgrade_negative_ids_with_index(
         &conn,
         "",
         engine_for_game("pd3").unwrap(),
@@ -2001,7 +2621,7 @@ fn upgrade_negative_ids_records_a_name_match_as_a_name_match() {
         ..InstalledMod::default()
     }];
 
-    let changed = super::identify::upgrade_negative_ids_with_conn(
+    let changed = super::identify::upgrade_negative_ids_with_index(
         &conn,
         "",
         engine_for_game("pd3").unwrap(),
@@ -2015,6 +2635,51 @@ fn upgrade_negative_ids_records_a_name_match_as_a_name_match() {
     assert_eq!(identity.key, "55809");
     assert_eq!(identity.evidence, IdentityEvidence::CatalogName);
     assert_eq!(identity.confidence, IdentityConfidence::Strong);
+}
+
+#[test]
+fn a_tracked_mod_can_be_identified_by_its_declared_name() {
+    let game = TempDir::new().unwrap();
+    let folder = "PD2-DiscordRichPresence-main";
+    make_mod_dir(
+        game.path(),
+        None,
+        folder,
+        "mod.txt",
+        r#"{"name":"Discord Rich Presence"}"#,
+    );
+    let conn = make_index();
+    conn.conn
+        .execute_batch(
+            "INSERT INTO mods VALUES (1, 2, 55704, 'Discord Rich Presence');
+         INSERT INTO files VALUES (1, 1, 2629, 'currentsha', '1.16', 'x/mod.txt');",
+        )
+        .unwrap();
+    let mut mods = [InstalledMod {
+        uid: folder.to_string(),
+        id: -1,
+        name: folder.to_string(),
+        filename: folder.to_string(),
+        enabled: true,
+        sha256: Some("installedsha".to_string()),
+        ..InstalledMod::default()
+    }];
+
+    let changed = upgrade_negative_ids_with_index(
+        &conn,
+        game.path().to_str().unwrap(),
+        engine_for_game("pd2").unwrap(),
+        &[],
+        &mut mods,
+    );
+
+    assert!(changed);
+    assert_eq!(mods[0].remote_id.as_deref(), Some("55704"));
+    assert_eq!(mods[0].update_status, UpdateStatus::Outdated);
+    assert_eq!(
+        mods[0].identity.as_ref().unwrap().evidence,
+        IdentityEvidence::CatalogName
+    );
 }
 
 #[test]
@@ -2860,7 +3525,7 @@ fn embedded_id_reads_legacy_raidblt_auto_updates() {
 
 // ── identify_untracked (hash, then embedded-id, then name) ───────────────────────
 
-fn make_index() -> rusqlite::Connection {
+fn make_index() -> IdentificationIndex {
     let conn = rusqlite::Connection::open_in_memory().unwrap();
     conn.execute_batch(
         "CREATE TABLE games (id INTEGER PRIMARY KEY, name TEXT);
@@ -2871,7 +3536,7 @@ fn make_index() -> rusqlite::Connection {
          INSERT INTO sources VALUES (2, 2);",
     )
     .unwrap();
-    conn
+    IdentificationIndex::from_connection(conn)
 }
 
 fn make_mod_dir(
@@ -2894,7 +3559,7 @@ fn run_identify(
     game: &std::path::Path,
     untracked: Vec<(String, bool, Option<String>)>,
     sha256s: Vec<Option<String>>,
-    conn: &rusqlite::Connection,
+    conn: &IdentificationIndex,
 ) -> Vec<InstalledMod> {
     let mut state = ModsState::default();
     identify_untracked(
@@ -2909,6 +3574,76 @@ fn run_identify(
 }
 
 #[test]
+fn identifying_untracked_mods_keeps_the_last_record_with_a_duplicate_uid() {
+    let game = TempDir::new().unwrap();
+    let cfg = engine_for_game("pdth").unwrap();
+    let kept = InstalledMod {
+        uid: "duplicate".into(),
+        filename: "Kept".into(),
+        enabled: true,
+        priority: Some(4),
+        ..InstalledMod::default()
+    };
+    let mut state = ModsState {
+        folders: vec![],
+        mods: vec![
+            InstalledMod {
+                filename: "Dropped".into(),
+                enabled: false,
+                ..kept.clone()
+            },
+            kept.clone(),
+        ],
+    };
+    let mods = identify_untracked(
+        &mut state,
+        &[],
+        &[],
+        &Default::default(),
+        cfg,
+        game.path().to_str().unwrap(),
+        None,
+    );
+    assert_eq!(
+        serde_json::to_value(mods).unwrap(),
+        serde_json::json!([kept])
+    );
+}
+
+#[test]
+fn identifying_untracked_mods_appends_discoveries_after_tied_tracked_records() {
+    let game = TempDir::new().unwrap();
+    let cfg = engine_for_game("pdth").unwrap();
+    let mut state = ModsState {
+        folders: vec![],
+        mods: ["Zulu", "Echo", "Kilo", "Delta", "Bravo", "Lima"]
+            .into_iter()
+            .map(|name| InstalledMod {
+                uid: name.into(),
+                filename: name.into(),
+                priority: Some(4),
+                ..InstalledMod::default()
+            })
+            .collect(),
+    };
+    let mods = identify_untracked(
+        &mut state,
+        &[("Trout".into(), true, None), ("Perch".into(), true, None)],
+        &[None, None],
+        &Default::default(),
+        cfg,
+        game.path().to_str().unwrap(),
+        None,
+    );
+
+    let filenames: Vec<_> = mods.iter().map(|m| m.filename.as_str()).collect();
+    assert_eq!(
+        filenames,
+        ["Zulu", "Echo", "Kilo", "Delta", "Bravo", "Lima", "Trout", "Perch"]
+    );
+}
+
+#[test]
 fn identify_untracked_uses_embedded_id_when_hash_misses() {
     let game = TempDir::new().unwrap();
     make_mod_dir(
@@ -2919,11 +3654,12 @@ fn identify_untracked_uses_embedded_id_when_hash_misses() {
         r#"<AssetUpdates id="300" version="2.0" provider="modworkshop"/>"#,
     );
     let conn = make_index();
-    conn.execute_batch(
-        "INSERT INTO mods VALUES (1, 2, 300, 'Cool Mod (Official Name)');
+    conn.conn
+        .execute_batch(
+            "INSERT INTO mods VALUES (1, 2, 300, 'Cool Mod (Official Name)');
          INSERT INTO files VALUES (1, 1, 700, 'indexsha', '2.5', 'x/main.xml');",
-    )
-    .unwrap();
+        )
+        .unwrap();
 
     let mods = run_identify(
         game.path(),
@@ -2962,11 +3698,12 @@ fn identify_untracked_refuses_an_embedded_id_belonging_to_another_project() {
         r#"<mod name="KineticTrackers"><AssetUpdates id="52000" provider="modworkshop"/></mod>"#,
     );
     let conn = make_index();
-    conn.execute_batch(
-        "INSERT INTO mods VALUES (1, 2, 52000, 'PAYDAY 2 Savefile Import/Export Tool');
+    conn.conn
+        .execute_batch(
+            "INSERT INTO mods VALUES (1, 2, 52000, 'PAYDAY 2 Savefile Import/Export Tool');
          INSERT INTO files VALUES (1, 1, 700, 'indexsha', '2.5', 'x/main.xml');",
-    )
-    .unwrap();
+        )
+        .unwrap();
 
     let mods = run_identify(
         game.path(),
@@ -2992,12 +3729,13 @@ fn identify_untracked_hash_beats_embedded_id() {
         r#"<AssetUpdates id="300" version="2.0" provider="modworkshop"/>"#,
     );
     let conn = make_index();
-    conn.execute_batch(
-        "INSERT INTO mods VALUES (1, 2, 300, 'Embedded Mod');
+    conn.conn
+        .execute_batch(
+            "INSERT INTO mods VALUES (1, 2, 300, 'Embedded Mod');
          INSERT INTO mods VALUES (2, 2, 999, 'Hash Match Mod');
          INSERT INTO files VALUES (1, 2, 555, 'deadbeef', '9.0', 'x/main.xml');",
-    )
-    .unwrap();
+        )
+        .unwrap();
 
     let mods = run_identify(
         game.path(),
@@ -3033,11 +3771,12 @@ fn identify_untracked_embedded_without_version_uses_index_version() {
         r#"<AssetUpdates id="301" provider="modworkshop"/>"#,
     );
     let conn = make_index();
-    conn.execute_batch(
-        "INSERT INTO mods VALUES (1, 2, 301, 'Beardlib Mod Official');
+    conn.conn
+        .execute_batch(
+            "INSERT INTO mods VALUES (1, 2, 301, 'Beardlib Mod Official');
          INSERT INTO files VALUES (1, 1, 800, 'sha', '3.3', 'x/main.xml');",
-    )
-    .unwrap();
+        )
+        .unwrap();
 
     let mods = run_identify(
         game.path(),
@@ -3066,11 +3805,12 @@ fn identify_untracked_falls_back_to_name_without_embedded() {
     // mod.txt mod with no main.xml, so no embedded id and resolution drops to a name match.
     make_mod_dir(game.path(), None, "SomeMod", "mod.txt", "{}");
     let conn = make_index();
-    conn.execute_batch(
-        "INSERT INTO mods VALUES (1, 2, 555, 'SomeMod');
+    conn.conn
+        .execute_batch(
+            "INSERT INTO mods VALUES (1, 2, 555, 'SomeMod');
          INSERT INTO files VALUES (1, 1, 900, 'othersha', '1.0', 'x/mod.txt');",
-    )
-    .unwrap();
+        )
+        .unwrap();
 
     let mods = run_identify(
         game.path(),
@@ -3096,6 +3836,35 @@ fn identify_untracked_falls_back_to_name_without_embedded() {
         m.identity.as_ref().unwrap().evidence,
         IdentityEvidence::CatalogName
     );
+}
+
+#[test]
+fn identify_untracked_leaves_missing_ambiguous_and_midword_names_unidentified() {
+    let game = TempDir::new().unwrap();
+    let conn = make_index();
+    conn.conn
+        .execute_batch(
+            "INSERT INTO mods VALUES (1, 2, 555, 'Crosshair Red');
+         INSERT INTO mods VALUES (2, 2, 556, 'Crosshair Blue');
+         INSERT INTO mods VALUES (3, 2, 557, 'Blue Bodybag Contour');
+         INSERT INTO files VALUES (1, 1, 900, 'redsha', '1.0', 'x/mod.txt');
+         INSERT INTO files VALUES (2, 2, 901, 'bluesha', '1.0', 'x/mod.txt');
+         INSERT INTO files VALUES (3, 3, 902, 'contoursha', '1.0', 'x/mod.txt');",
+        )
+        .unwrap();
+
+    for name in ["Unlisted Mod", "Crosshair", "Bag Contour"] {
+        make_mod_dir(game.path(), None, name, "mod.txt", "{}");
+        let mods = run_identify(
+            game.path(),
+            vec![(name.to_string(), true, None)],
+            vec![Some("installedsha".to_string())],
+            &conn,
+        );
+
+        assert_eq!(mods[0].remote_id, None, "{name}");
+        assert_eq!(mods[0].update_status, UpdateStatus::Unknown, "{name}");
+    }
 }
 
 // ── Link-hosted PAYDAY 2 mods identify by their marker hash ──────────────────
@@ -3150,11 +3919,12 @@ async fn identify_untracked_matches_link_hosted_mod_by_marker_hash_only() {
     // rather than being guessed onto a similarly named mod.
     assert_eq!(unindexed[0].remote_id, None);
 
-    conn.execute_batch("INSERT INTO mods VALUES (1, 2, 47414, 'Check For Wallbangs');")
+    conn.conn
+        .execute_batch("INSERT INTO mods VALUES (1, 2, 47414, 'Check For Wallbangs');")
         .unwrap();
     // A link-sourced row carries the negated ModWorkshop link id, since links are numbered
     // separately from files and installedUtils groups installs by file id game-wide.
-    conn.execute(
+    conn.conn.execute(
         "INSERT INTO files VALUES (1, 1, -1347, ?1, '1.2.2', 'pd2_check_for_wallbangs-main/mod.txt');",
         [&sha],
     )
@@ -3191,11 +3961,12 @@ async fn identify_untracked_falls_back_to_the_declared_name_when_the_folder_matc
         "{\n\t\"name\" : \"Discord Rich Presence\",\n\t\"version\" : \"1.15\"\n}\n",
     );
     let conn = make_index();
-    conn.execute_batch(
-        "INSERT INTO mods VALUES (1, 2, 55704, 'Discord Rich Presence');
+    conn.conn
+        .execute_batch(
+            "INSERT INTO mods VALUES (1, 2, 55704, 'Discord Rich Presence');
          INSERT INTO files VALUES (1, 1, -2629, 'currentsha', '1.16', 'x/mod.txt');",
-    )
-    .unwrap();
+        )
+        .unwrap();
 
     let mods = run_identify(
         game.path(),
@@ -3263,6 +4034,104 @@ fn snapshot_with_link_row(path: &std::path::Path, sha256: &str) -> rusqlite::Con
     .unwrap()
 }
 
+#[test]
+fn a_name_miss_is_shared_by_discovery_and_later_scans_of_the_same_snapshot() {
+    let game = TempDir::new().unwrap();
+    let name = "Local Mod";
+    make_mod_dir(
+        game.path(),
+        None,
+        name,
+        "mod.txt",
+        r#"{"name":"Unlisted Title"}"#,
+    );
+    let shard = game.path().join("pd2.db");
+    let legacy = game.path().join("mod-index.db");
+    let writer = rusqlite::Connection::open(&shard).unwrap();
+    writer.execute_batch(SNAPSHOT_SCHEMA).unwrap();
+    drop(writer);
+    fs::write(shard.with_extension("json"), r#"{"sha256":"first"}"#).unwrap();
+
+    let index = open_identification_index_at(&shard, &legacy).unwrap();
+    NAME_QUERY_COUNT.set(0);
+    let mut mods = run_identify(
+        game.path(),
+        vec![(name.to_string(), true, None)],
+        vec![Some("installedsha".to_string())],
+        &index,
+    );
+    assert_eq!(mods[0].remote_id, None);
+    assert_eq!(NAME_QUERY_COUNT.get(), 2);
+    drop(index);
+
+    let index = open_identification_index_at(&shard, &legacy).unwrap();
+    assert!(!upgrade_negative_ids_with_index(
+        &index,
+        game.path().to_str().unwrap(),
+        engine_for_game("pd2").unwrap(),
+        &[],
+        &mut mods,
+    ));
+    assert_eq!(mods[0].remote_id, None);
+    assert_eq!(NAME_QUERY_COUNT.get(), 2);
+}
+
+#[test]
+fn a_replaced_index_retries_a_name_miss_and_identifies_the_mod() {
+    for use_shard in [true, false] {
+        let game = TempDir::new().unwrap();
+        let name = "Check For Wallbangs";
+        make_mod_dir(game.path(), None, name, "mod.txt", "{}");
+        let shard = game.path().join("pd2.db");
+        let legacy = game.path().join("mod-index.db");
+        let path = if use_shard { &shard } else { &legacy };
+        let writer = rusqlite::Connection::open(path).unwrap();
+        writer.execute_batch(SNAPSHOT_SCHEMA).unwrap();
+        drop(writer);
+        File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH)
+            .unwrap();
+        if use_shard {
+            fs::write(shard.with_extension("json"), r#"{"sha256":"first"}"#).unwrap();
+        }
+
+        let index = open_identification_index_at(&shard, &legacy).unwrap();
+        NAME_QUERY_COUNT.set(0);
+        let mut mods = run_identify(
+            game.path(),
+            vec![(name.to_string(), true, None)],
+            vec![Some("installedsha".to_string())],
+            &index,
+        );
+        assert_eq!(mods[0].remote_id, None);
+        assert_eq!(NAME_QUERY_COUNT.get(), 1);
+        drop(index);
+
+        let replacement = game.path().join("replacement.db");
+        drop(snapshot_with_link_row(&replacement, "catalogsha"));
+        fs::rename(replacement, path).unwrap();
+
+        let index = open_identification_index_at(&shard, &legacy).unwrap();
+        assert!(upgrade_negative_ids_with_index(
+            &index,
+            game.path().to_str().unwrap(),
+            engine_for_game("pd2").unwrap(),
+            &[],
+            &mut mods,
+        ));
+        assert_eq!(NAME_QUERY_COUNT.get(), 2);
+        assert_eq!(mods[0].remote_id.as_deref(), Some("47414"));
+        assert_eq!(mods[0].update_status, UpdateStatus::Outdated);
+        assert_eq!(
+            mods[0].identity.as_ref().unwrap().evidence,
+            IdentityEvidence::CatalogName
+        );
+    }
+}
+
 /// Everything get_installed does for an ambient PAYDAY 2 install, in its own order, against a
 /// real snapshot file: scan, hash, identify. The link-sourced row is the only record of this
 /// mod that can exist, since ModWorkshop hosts no file for it.
@@ -3289,7 +4158,10 @@ async fn link_sourced_snapshot_row_identifies_a_manual_install_end_to_end() {
     let sha = sha256s[0].clone().expect("marker hashed");
 
     let index = TempDir::new().unwrap();
-    let conn = snapshot_with_link_row(&index.path().join("pd2.db"), &sha);
+    let conn = IdentificationIndex::from_connection(snapshot_with_link_row(
+        &index.path().join("pd2.db"),
+        &sha,
+    ));
 
     let mut state = ModsState::default();
     let folder_path_to_id = ensure_untracked_folders(&mut state, &untracked);
@@ -3357,7 +4229,7 @@ async fn unidentified_entry_self_heals_when_a_later_snapshot_gains_the_mod() {
         &folder_path_to_id,
         cfg,
         game_path,
-        Some(&empty),
+        Some(&IdentificationIndex::from_connection(empty)),
     );
     assert_eq!(mods[0].remote_id, None);
     assert_eq!(mods[0].update_status, UpdateStatus::Unknown);
@@ -3377,9 +4249,12 @@ async fn unidentified_entry_self_heals_when_a_later_snapshot_gains_the_mod() {
     let filename_before = stored.mods[0].filename.clone();
 
     // The snapshot refresh lands, carrying the row the link fallback produced.
-    let conn = snapshot_with_link_row(&index.path().join("pd2.db"), &sha);
+    let conn = IdentificationIndex::from_connection(snapshot_with_link_row(
+        &index.path().join("pd2.db"),
+        &sha,
+    ));
     let upgraded =
-        upgrade_negative_ids_with_conn(&conn, game_path, cfg, &stored.folders, &mut stored.mods);
+        upgrade_negative_ids_with_index(&conn, game_path, cfg, &stored.folders, &mut stored.mods);
 
     assert!(upgraded, "the caller must be told to persist the repair");
     let healed = &stored.mods[0];
@@ -6322,6 +7197,106 @@ fn a_scan_over_a_readable_state_file_writes_back_normally() {
     let saved = read_state(&sp).unwrap();
     assert_eq!(saved.mods.len(), 1);
     assert_eq!(saved.mods[0].uid, "scanned");
+}
+
+#[tokio::test]
+async fn repeated_pdth_scans_with_refused_framework_folders_keep_order_and_skip_writes() {
+    let game = TempDir::new().unwrap();
+    let game_path = game.path().to_str().unwrap();
+    let cfg = engine_for_game("pdth").unwrap();
+    let state_path = get_state_path(game_path, cfg);
+    let mut state = ModsState::default();
+    for (number, name) in ["Zulu", "Echo", "Kilo", "Delta", "Bravo", "Lima"]
+        .into_iter()
+        .enumerate()
+    {
+        make_mod_dir(game.path(), None, name, "mod.txt", "{}");
+        state.mods.push(InstalledMod {
+            uid: name.into(),
+            name: name.into(),
+            filename: name.into(),
+            enabled: true,
+            priority: Some(4),
+            archive_broken: Some(false),
+            ..InstalledMod::from_catalog(
+                "modworkshop",
+                (number + 1).to_string(),
+                identity::IdentityEvidence::CatalogReference,
+            )
+        });
+    }
+    for name in ["Framework Core", "Framework Menu"] {
+        make_mod_dir(game.path(), None, name, "base.lua", "return {}\n");
+    }
+    save_state(&state_path, &state).unwrap();
+    let index = make_index();
+    index
+        .conn
+        .execute_batch(
+            "INSERT INTO games VALUES (3, 'PAYDAY: The Heist');
+             INSERT INTO sources VALUES (3, 3);
+             INSERT INTO mods VALUES (3, 3, 31, 'Catalog Mod');
+             INSERT INTO files (id, mod_id, remote_id, sha256, version)
+             VALUES (3, 3, 32, 'other', '1.0');",
+        )
+        .unwrap();
+    let tracked: HashSet<_> = state
+        .mods
+        .iter()
+        .map(|m| format!(":{}", m.filename))
+        .collect();
+    let expected = serde_json::to_value(&state.mods).unwrap();
+    let mut responses = Vec::new();
+    let mut saved = Vec::new();
+    let sentinel = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+    for scan in 0..2 {
+        if scan == 1 {
+            File::options()
+                .write(true)
+                .open(&state_path)
+                .unwrap()
+                .set_modified(sentinel)
+                .unwrap();
+            assert_eq!(
+                fs::metadata(&state_path).unwrap().modified().unwrap(),
+                sentinel
+            );
+        }
+        let (mut state, writeback) = load_for_scan(game_path, &state_path, cfg);
+        assert!(!writeback.blocked());
+        let untracked = find_untracked_paks(game_path, &tracked, cfg).await;
+        let candidates: HashSet<_> = untracked.iter().map(|(name, _, _)| name.as_str()).collect();
+        assert_eq!(
+            candidates,
+            HashSet::from(["Framework Core", "Framework Menu"])
+        );
+        let folders = ensure_untracked_folders(&mut state, &untracked);
+        let hashes = hash_untracked(game_path, &untracked, cfg).await;
+        let mut mods = identify_untracked(
+            &mut state,
+            &untracked,
+            &hashes,
+            &folders,
+            cfg,
+            game_path,
+            Some(&index),
+        );
+        identity::ensure_identities(game_path, cfg, &state.folders, &mut mods, Some(&index.conn));
+        let (mut mods, _) = mark_archive_files(game_path, &state.folders, mods, cfg);
+        mark_containers(game_path, cfg.game_id, cfg, &state.folders, &mut mods);
+        state.mods = mods;
+        writeback.save(&state_path, &state, "the scanned state");
+        responses.push(serde_json::to_value(&state.mods).unwrap());
+        saved.push(fs::read(&state_path).unwrap());
+    }
+
+    let order_preserved = responses.iter().all(|response| response == &expected);
+    let same_bytes = saved[0] == saved[1];
+    let rewritten = fs::metadata(&state_path).unwrap().modified().unwrap() != sentinel;
+    assert!(
+        order_preserved && same_bytes && !rewritten,
+        "tracked order preserved: {order_preserved}, bytes unchanged: {same_bytes}, state rewritten: {rewritten}"
+    );
 }
 
 // Degraded mode is a state of the file, not of the session: repairing the file must restore
@@ -9585,7 +10560,7 @@ fn identification_never_changes_the_install_id() {
     ];
     let before: Vec<String> = mods.iter().map(|m| m.install_id.clone()).collect();
 
-    let changed = super::identify::upgrade_negative_ids_with_conn(
+    let changed = super::identify::upgrade_negative_ids_with_index(
         &conn,
         "",
         engine_for_game("pd3").unwrap(),

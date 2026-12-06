@@ -1,14 +1,10 @@
 import { localeNativeName } from '@shulha/lexmit/runtime'
 
-// Locale ids are discovered from the files in i18n/ rather than declared in a manual
-// registry, so adding a language is exactly one new JSON file, with no list to edit and
-// forget. Native display names come from lexmit's runtime, the same names the README
-// translation table shows, so there is no hand-maintained label either.
-
 export type LocaleId = string
 
-const modules = import.meta.glob<Record<string, unknown>>('./i18n/*.json', {
-    eager: true,
+// Locales are discovered from the files in i18n/, so adding a language is one new JSON file.
+// Only English, the fallback, is bundled eagerly, which i18n.test.ts checks.
+const modules = import.meta.glob<Record<string, unknown>>(['./i18n/*.json', '!./i18n/en.json'], {
     import: 'default',
 })
 
@@ -18,15 +14,18 @@ function idFromPath(path: string): LocaleId {
     return match[1]!
 }
 
-export const RAW_BUNDLES: Record<LocaleId, Record<string, unknown>> = Object.fromEntries(
-    Object.entries(modules).map(([path, mod]) => [idFromPath(path), mod])
+const bundleLoaders = new Map(
+    Object.entries(modules).map(([path, load]) => [idFromPath(path), load])
 )
 
-export const LOCALE_IDS: LocaleId[] = Object.keys(RAW_BUNDLES).sort((a, b) => {
-    if (a === 'en') return -1
-    if (b === 'en') return 1
-    return a.localeCompare(b)
-})
+export const LOCALE_IDS: LocaleId[] = [
+    'en',
+    ...[...bundleLoaders.keys()].sort((a, b) => a.localeCompare(b)),
+]
+
+export function loadLocaleBundle(id: LocaleId): Promise<Record<string, unknown>> | undefined {
+    return bundleLoaders.get(id)?.()
+}
 
 export function isLocaleId(value: string | null): value is LocaleId {
     return value !== null && LOCALE_IDS.includes(value)

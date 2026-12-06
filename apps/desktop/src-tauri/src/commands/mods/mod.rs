@@ -73,7 +73,7 @@ pub use self::zip::{compute_md5, compute_sha256};
 pub(crate) use self::identify::hash_file;
 use self::identify::staged_content_sha256;
 #[cfg(test)]
-pub(crate) use self::identify::{embedded_modworkshop_id, upgrade_negative_ids_with_conn};
+pub(crate) use self::identify::{embedded_modworkshop_id, upgrade_negative_ids_with_index};
 pub(crate) use self::identify::{
     ensure_untracked_folders, hash_untracked, hashable_file_for_mod_dir, identify_untracked,
     regroup_negative_ids_by_name_suffix, restore_install_identities,
@@ -218,21 +218,69 @@ async fn stage_archive_choice(
 ) -> Result<(staging_tokens::StagedEntry, PathBuf, cleanup::CleanupPlan), String> {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let registry = staged_archives(&app);
-        let zip = registry
-            .borrow(&archive_handle, kind)
-            .ok_or("this archive is no longer available to install from")?;
-        let _borrow = staging_tokens::BorrowGuard::new(registry, &archive_handle);
-        let entry = registry
-            .entry(&archive_handle, kind, entry_id)
-            .ok_or("that archive entry is no longer available to install")?;
-        let (_, filename) = entry_names(&entry.display_name);
-        let (staged, cleanup) =
-            stage_archive_entry(cfg, target, &zip, &entry, cb_dir_entry, &filename)?;
-        Ok((entry, staged, cleanup))
+        stage_registered_entry(
+            staged_archives(&app),
+            &archive_handle,
+            kind,
+            entry_id,
+            cfg,
+            target,
+            cb_dir_entry,
+        )
     })
     .await
     .map_err(|error| format!("Archive entry staging failed: {error}"))?
+}
+
+fn stage_registered_entry(
+    registry: &staging_tokens::StagingRegistry,
+    archive_handle: &str,
+    kind: staging_tokens::StagedArchiveKind,
+    entry_id: staging_tokens::ArchiveEntryId,
+    cfg: &ModEngineConfig,
+    target: &ScanTarget,
+    cb_dir_entry: bool,
+) -> Result<(staging_tokens::StagedEntry, PathBuf, cleanup::CleanupPlan), String> {
+    let archive = registry
+        .borrow(archive_handle, kind)
+        .ok_or("this archive is no longer available to install from")?;
+    let _borrow = staging_tokens::BorrowGuard::new(registry, archive_handle);
+    let entry = registry
+        .entry(archive_handle, kind, entry_id)
+        .ok_or("that archive entry is no longer available to install")?;
+    let (_, filename) = entry_names(&entry.display_name);
+    if let Some(cache) = registry.prepared_cache(archive_handle) {
+        match take_prepared_entry(&cache, entry_id, cfg, target, cb_dir_entry, &filename) {
+            Ok(Some((staged, cleanup))) => return Ok((entry, staged, cleanup)),
+            Ok(None) => {}
+            Err(error) => log::warn!("install: could not move prepared archive entry: {error}"),
+        }
+    }
+    let (staged, cleanup) =
+        stage_archive_entry(cfg, target, &archive, &entry, cb_dir_entry, &filename)?;
+    Ok((entry, staged, cleanup))
+}
+
+fn take_prepared_entry(
+    cache: &Path,
+    entry_id: staging_tokens::ArchiveEntryId,
+    cfg: &ModEngineConfig,
+    target: &ScanTarget,
+    cb_dir_entry: bool,
+    filename: &str,
+) -> Result<Option<(PathBuf, cleanup::CleanupPlan)>, String> {
+    let slot = zip::prepare::cache_slot(cache, entry_id, cfg, target, cb_dir_entry);
+    let parent = std::env::temp_dir().join(format!("modrex-mod-{}", Uuid::new_v4()));
+    let staged = zip::prepare::staged_source(&parent, cfg, target, cb_dir_entry, filename)?;
+    // The install keeps its own staging area when the archive is discarded.
+    match std::fs::rename(slot, &parent) {
+        Ok(()) => Ok(Some((
+            staged,
+            cleanup::CleanupPlan::RemoveOwnedDirectory(parent),
+        ))),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.to_string()),
+    }
 }
 
 /// What an install command produced: a finished install, or an archive that needs a
@@ -535,7 +583,7 @@ pub async fn get_installed(app: AppHandle, game_id: String) -> Result<InstalledR
         },
     );
     let sha256s = hash_untracked(&game_path, &untracked, cfg).await;
-    let index = mod_index::open_index(&app, cfg.game_id);
+    let index = mod_index::open_identification_index(&app, cfg.game_id);
     let mods = identify_untracked(
         &mut state,
         &untracked,
@@ -548,7 +596,13 @@ pub async fn get_installed(app: AppHandle, game_id: String) -> Result<InstalledR
 
     let folders = state.folders;
     let mut mods = mods;
-    identity::ensure_identities(&game_path, cfg, &folders, &mut mods, index.as_ref());
+    identity::ensure_identities(
+        &game_path,
+        cfg,
+        &folders,
+        &mut mods,
+        index.as_ref().map(|index| &index.conn),
+    );
     let (mut mods, _) = mark_archive_files(&game_path, &folders, mods, cfg);
     mark_containers(&game_path, game_id, cfg, &folders, &mut mods);
     native_guard.verify_unchanged()?;
@@ -2444,6 +2498,79 @@ fn remove_stale_zip_entry(
         return forget_mod_op(state_path, &stale.uid);
     }
     uninstall_mod_op(game_path, state_path, &stale.uid, cfg)
+}
+
+#[derive(serde::Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PrepareArchiveEntry {
+    entry_id: staging_tokens::ArchiveEntryId,
+    location_tag: Option<String>,
+}
+
+/// Prepares the selected entries of a staged compressed archive in one pass.
+#[tauri::command]
+#[specta::specta]
+pub async fn prepare_archive_entries(
+    app: AppHandle,
+    archive_handle: String,
+    entries: Vec<PrepareArchiveEntry>,
+    game_id: String,
+    entry_kind: Option<String>,
+) -> Result<(), String> {
+    let cfg = engine_for_game(&game_id)?;
+    let cb_dir_entry = decisions::is_cb_dir_entry(cfg, entry_kind.as_deref());
+    tauri::async_runtime::spawn_blocking(move || {
+        prepare_staged_archive(
+            staged_archives(&app),
+            &archive_handle,
+            &entries,
+            cfg,
+            cb_dir_entry,
+        )
+    })
+    .await
+    .map_err(|e| format!("Archive preparation failed: {e}"))?
+}
+
+fn prepare_staged_archive(
+    registry: &staging_tokens::StagingRegistry,
+    archive_handle: &str,
+    entries: &[PrepareArchiveEntry],
+    cfg: &ModEngineConfig,
+    cb_dir_entry: bool,
+) -> Result<(), String> {
+    if entries.len() < 2 {
+        return Ok(());
+    }
+    let kind = staging_tokens::StagedArchiveKind::MultiEntry;
+    let archive = registry
+        .borrow(archive_handle, kind)
+        .ok_or("this archive is no longer available to prepare")?;
+    let _borrow = staging_tokens::BorrowGuard::new(registry, archive_handle);
+    let mut seen = std::collections::HashSet::new();
+    let entries = entries
+        .iter()
+        .map(|selection| {
+            let id = selection.entry_id;
+            if !seen.insert(id.0) {
+                return Err("an archive entry was selected more than once");
+            }
+            let entry = registry
+                .entry(archive_handle, kind, id)
+                .ok_or("that archive entry is no longer available to install")?;
+            Ok((id, entry, cfg.target_for(selection.location_tag.as_deref())))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    // A plugin update also copies the files the user added, which the space reserve cannot see.
+    if entries.iter().any(|(_, _, t)| t.is_unreal_plugin_unit()) {
+        return Ok(());
+    }
+    let cache = std::env::temp_dir().join(format!("modrex-prepared-{}", Uuid::new_v4()));
+    let result = zip::prepare::prepare_entries(&archive, cfg, cb_dir_entry, &entries, || {
+        registry.begin_preparing(archive_handle, &cache)
+    });
+    registry.finish_preparing(archive_handle, &cache, result.is_ok());
+    result.inspect_err(|error| log::info!("Archive preparation skipped: {error}"))
 }
 
 // The arg list outgrew specta's function arity; the renderer passes these under one args key.

@@ -1,7 +1,10 @@
 use super::*;
 
 fn setup_db() -> rusqlite::Connection {
-    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    populate_db(rusqlite::Connection::open_in_memory().unwrap())
+}
+
+fn populate_db(conn: rusqlite::Connection) -> rusqlite::Connection {
     conn.execute_batch("
         CREATE TABLE games (id INTEGER PRIMARY KEY, name TEXT);
         CREATE TABLE sources (id INTEGER PRIMARY KEY, game_id INTEGER);
@@ -60,54 +63,56 @@ fn sha256_pd2_hash_returns_pd2_match() {
 
 #[test]
 fn by_name_exact_unique_match_returns_id() {
-    let conn = setup_db();
+    let index = IdentificationIndex::from_connection(setup_db());
     assert_eq!(
-        query_by_name(&conn, "CSA-39 Assault Rifle", "PAYDAY 3"),
+        index.query_by_name("CSA-39 Assault Rifle", "PAYDAY 3"),
         Some(100)
     );
 }
 
 #[test]
 fn by_name_partial_unique_match_returns_id() {
-    let conn = setup_db();
-    assert_eq!(query_by_name(&conn, "CSA-39", "PAYDAY 3"), Some(100));
+    let index = IdentificationIndex::from_connection(setup_db());
+    assert_eq!(index.query_by_name("CSA-39", "PAYDAY 3"), Some(100));
 }
 
 #[test]
 fn by_name_no_match_returns_none() {
-    let conn = setup_db();
-    assert!(query_by_name(&conn, "nonexistent mod", "PAYDAY 3").is_none());
+    let index = IdentificationIndex::from_connection(setup_db());
+    assert!(index.query_by_name("nonexistent mod", "PAYDAY 3").is_none());
 }
 
 #[test]
 fn by_name_ambiguous_two_matches_returns_none() {
-    let conn = setup_db();
+    let index = IdentificationIndex::from_connection(setup_db());
     // Both PD3 mod names contain "a", so the match is ambiguous within PAYDAY 3.
-    assert!(query_by_name(&conn, "a", "PAYDAY 3").is_none());
+    assert!(index.query_by_name("a", "PAYDAY 3").is_none());
 }
 
 #[test]
 fn by_name_wrong_game_returns_none() {
-    let conn = setup_db();
+    let index = IdentificationIndex::from_connection(setup_db());
     // "Better Crosshair" exists only in PD2, so it must not match when querying PD3.
-    assert!(query_by_name(&conn, "Better Crosshair", "PAYDAY 3").is_none());
+    assert!(index
+        .query_by_name("Better Crosshair", "PAYDAY 3")
+        .is_none());
 }
 
 #[test]
 fn by_name_pd2_mod_matches_in_pd2() {
-    let conn = setup_db();
+    let index = IdentificationIndex::from_connection(setup_db());
     assert_eq!(
-        query_by_name(&conn, "Better Crosshair", "PAYDAY 2"),
+        index.query_by_name("Better Crosshair", "PAYDAY 2"),
         Some(300)
     );
 }
 
 #[test]
 fn by_name_unique_match_with_multiple_files_returns_id() {
-    let conn = setup_db();
+    let index = IdentificationIndex::from_connection(setup_db());
     // "Dark Matter Skins" (remote 200) has three file rows. The files join must not turn a
     // single multi-file mod into a false ambiguity: DISTINCT collapses it back to one match.
-    assert_eq!(query_by_name(&conn, "Dark Matter", "PAYDAY 3"), Some(200));
+    assert_eq!(index.query_by_name("Dark Matter", "PAYDAY 3"), Some(200));
 }
 
 #[test]
@@ -129,12 +134,13 @@ fn by_name_escapes_like_wildcards() {
         INSERT INTO files VALUES (3, 3, 503, 'h3', '1.0', '');
         INSERT INTO files VALUES (4, 4, 504, 'h4', '1.0', '');
     ").unwrap();
+    let index = IdentificationIndex::from_connection(conn);
     // A name carrying a LIKE metacharacter must match literally, not as a wildcard: without
     // escaping, "Ammo_Pickup" also matches "AmmoXPickup" (the _ standing in for any char) and
     // "50% Off" also matches "5000 Off Deluxe", so a real unique mod would read as ambiguous
     // and resolve to nothing.
-    assert_eq!(query_by_name(&conn, "Ammo_Pickup", "PAYDAY 2"), Some(111));
-    assert_eq!(query_by_name(&conn, "50% Off", "PAYDAY 2"), Some(333));
+    assert_eq!(index.query_by_name("Ammo_Pickup", "PAYDAY 2"), Some(111));
+    assert_eq!(index.query_by_name("50% Off", "PAYDAY 2"), Some(333));
 }
 
 fn word_boundary_db() -> rusqlite::Connection {
@@ -158,20 +164,78 @@ fn word_boundary_db() -> rusqlite::Connection {
 
 #[test]
 fn by_name_rejects_a_match_that_starts_inside_a_word() {
-    let conn = word_boundary_db();
+    let index = IdentificationIndex::from_connection(word_boundary_db());
     // The real case: a folder named "Bag Contour" (TdlQ's mod, not on ModWorkshop) is the
     // tail of "Blue Bodybag Contour", so LIKE alone hands it a stranger's identity.
-    assert_eq!(query_by_name(&conn, "Bag Contour", "PAYDAY 2"), None);
+    assert_eq!(index.query_by_name("Bag Contour", "PAYDAY 2"), None);
 }
 
 #[test]
 fn by_name_keeps_partial_matches_that_fall_on_word_boundaries() {
-    let conn = word_boundary_db();
+    let index = IdentificationIndex::from_connection(word_boundary_db());
     // Both are real: authors publish under a longer title than the folder they ship.
-    assert_eq!(query_by_name(&conn, "Useful Bots", "PAYDAY 2"), Some(38390));
+    assert_eq!(index.query_by_name("Useful Bots", "PAYDAY 2"), Some(38390));
     assert_eq!(
-        query_by_name(&conn, "Ammo Pickup Amount in HUD", "PAYDAY 2"),
+        index.query_by_name("Ammo Pickup Amount in HUD", "PAYDAY 2"),
         Some(39694)
+    );
+}
+
+#[test]
+fn a_name_miss_applies_to_the_exact_name_and_game() {
+    let dir = tempfile::tempdir().unwrap();
+    let shard = dir.path().join("pd2.db");
+    let legacy = dir.path().join("mod-index.db");
+    drop(populate_db(rusqlite::Connection::open(&shard).unwrap()));
+    let index = open_identification_index_at(&shard, &legacy).unwrap();
+    NAME_QUERY_COUNT.set(0);
+
+    assert_eq!(index.query_by_name("Better Crosshair", "PAYDAY 3"), None);
+    assert_eq!(index.query_by_name("BETTER CROSSHAIR", "PAYDAY 3"), None);
+    assert_eq!(
+        index.query_by_name("Better Crosshair", "PAYDAY 2"),
+        Some(300)
+    );
+    assert_eq!(NAME_QUERY_COUNT.get(), 3);
+}
+
+#[test]
+fn a_changed_snapshot_sha_retries_a_name_miss_with_the_same_file_stamp() {
+    let dir = tempfile::tempdir().unwrap();
+    let shard = dir.path().join("pd2.db");
+    let legacy = dir.path().join("mod-index.db");
+    let cache_path = shard.with_extension("json");
+    drop(populate_db(rusqlite::Connection::open(&shard).unwrap()));
+    std::fs::write(&cache_path, r#"{"sha256":"first"}"#).unwrap();
+    NAME_QUERY_COUNT.set(0);
+
+    let index = open_identification_index_at(&shard, &legacy).unwrap();
+    assert_eq!(index.query_by_name("Unlisted Mod", "PAYDAY 2"), None);
+    assert_eq!(NAME_QUERY_COUNT.get(), 1);
+    drop(index);
+
+    std::fs::write(cache_path, r#"{"sha256":"second"}"#).unwrap();
+    let index = open_identification_index_at(&shard, &legacy).unwrap();
+    assert_eq!(index.query_by_name("Unlisted Mod", "PAYDAY 2"), None);
+    assert_eq!(NAME_QUERY_COUNT.get(), 2);
+}
+
+#[test]
+fn a_database_read_failure_does_not_become_a_name_miss() {
+    let dir = tempfile::tempdir().unwrap();
+    let shard = dir.path().join("pd2.db");
+    let legacy = dir.path().join("mod-index.db");
+    let writer = populate_db(rusqlite::Connection::open(&shard).unwrap());
+    let index = open_identification_index_at(&shard, &legacy).unwrap();
+    index.conn.busy_timeout(std::time::Duration::ZERO).unwrap();
+
+    writer.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    assert_eq!(index.query_by_name("Better Crosshair", "PAYDAY 2"), None);
+    writer.execute_batch("ROLLBACK").unwrap();
+
+    assert_eq!(
+        index.query_by_name("Better Crosshair", "PAYDAY 2"),
+        Some(300)
     );
 }
 
@@ -346,4 +410,68 @@ fn companion_hashes_come_from_the_named_files_in_this_game_only() {
             .unwrap()
             .is_empty()
     );
+}
+#[test]
+fn the_first_index_check_runs() {
+    let check = IndexCheck::default();
+
+    assert!(check.is_due(Instant::now(), false, &[], true));
+}
+
+#[test]
+fn an_unchanged_path_waits_thirty_minutes_from_index_check_completion() {
+    let completed_at = Instant::now();
+    let games = ["pd2", "pd3"];
+    let check = IndexCheck {
+        last_completed: Some((completed_at, vec!["pd3", "pd2"])),
+    };
+
+    assert!(!check.is_due(
+        completed_at + Duration::from_secs(1799),
+        false,
+        &games,
+        true
+    ));
+    assert!(check.is_due(
+        completed_at + Duration::from_secs(1800),
+        false,
+        &games,
+        true
+    ));
+}
+
+#[test]
+fn a_changed_game_path_checks_the_index_immediately() {
+    let completed_at = Instant::now();
+    let games = ["pd2"];
+    let check = IndexCheck {
+        last_completed: Some((completed_at, games.to_vec())),
+    };
+
+    assert!(check.is_due(completed_at, true, &games, true));
+}
+
+#[test]
+fn a_deleted_game_index_needs_an_immediate_check() {
+    let completed_at = Instant::now();
+    let games = ["pd2"];
+    let check = IndexCheck {
+        last_completed: Some((completed_at, games.to_vec())),
+    };
+
+    assert!(check.is_due(completed_at, false, &games, false));
+}
+
+#[test]
+fn a_game_that_becomes_eligible_needs_an_immediate_check() {
+    let completed_at = Instant::now();
+    let mut check = IndexCheck {
+        last_completed: Some((completed_at, vec![])),
+    };
+    let games = ["pd2"];
+
+    assert!(!check.is_due(completed_at, false, &[], true));
+    assert!(check.is_due(completed_at, false, &games, true));
+    check.last_completed = Some((completed_at, games.to_vec()));
+    assert!(check.is_due(completed_at, false, &[], true));
 }
