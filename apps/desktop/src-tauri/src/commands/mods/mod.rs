@@ -2561,6 +2561,10 @@ fn prepare_staged_archive(
             Ok((id, entry, cfg.target_for(selection.location_tag.as_deref())))
         })
         .collect::<Result<Vec<_>, _>>()?;
+    // A plugin update also copies the files the user added, which the space reserve cannot see.
+    if entries.iter().any(|(_, _, t)| t.is_unreal_plugin_unit()) {
+        return Ok(());
+    }
     let cache = std::env::temp_dir().join(format!("modrex-prepared-{}", Uuid::new_v4()));
     let result = zip::prepare::prepare_entries(&archive, cfg, cb_dir_entry, &entries, || {
         registry.begin_preparing(archive_handle, &cache)

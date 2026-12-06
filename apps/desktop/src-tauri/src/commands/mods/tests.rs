@@ -483,6 +483,48 @@ async fn archive_picker_discards_partial_preparation_when_the_install_copy_would
 }
 
 #[test]
+fn archive_picker_leaves_plugin_entries_unprepared() {
+    let archive = stream_archive(
+        zip::ArchiveFormat::TarGz,
+        &[
+            ("Thin/Thin.uplugin", b"{}"),
+            ("Thin/Content/Paks/Windows/Thin_P.pak", b"thin"),
+            ("Wide/Wide.uplugin", b"{}"),
+            ("Wide/Content/Paks/Windows/Wide_P.pak", b"wide"),
+        ],
+    );
+    let cfg = engine_for_game("pd3").unwrap();
+    let registry = StagingRegistry::new();
+    let Err(ResolveError::Prompt(prompt)) =
+        resolve_archive_download(archive.path().to_path_buf(), cfg, &registry)
+    else {
+        panic!("expected a picker");
+    };
+    let InstallPrompt::ZipMultiPak(payload) = *prompt else {
+        panic!("expected a picker");
+    };
+    assert_eq!(payload.target_tag.as_deref(), Some("plugins"));
+    assert_eq!(payload.entries, ["Thin", "Wide"]);
+    let entries: Vec<_> = payload
+        .entry_ids
+        .iter()
+        .map(|&entry_id| PrepareArchiveEntry {
+            entry_id,
+            location_tag: payload.target_tag.clone(),
+        })
+        .collect();
+    let handle = &payload.archive_handle;
+
+    zip::prepare::TEST_SPACE.with(|space| space.replace(Some((18, 1, PathBuf::new()))));
+    let preparation = prepare_staged_archive(&registry, handle, &entries, cfg, false);
+    zip::prepare::TEST_SPACE.with(|space| space.take());
+    preparation.unwrap();
+    let prepared_cache = registry.prepared_cache(handle);
+    cleanup::run_sync(&registry.finalize(handle).unwrap());
+    assert!(prepared_cache.is_none(), "plugin entries were prepared");
+}
+
+#[test]
 fn archive_picker_counts_each_tiny_file_in_a_directory_as_one_block() {
     use staging_tokens::{StagedEntry, StagedEntrySource};
 
