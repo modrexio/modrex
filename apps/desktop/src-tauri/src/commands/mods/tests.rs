@@ -372,7 +372,7 @@ async fn archive_picker_prepares_only_the_selected_entries_in_one_decode_and_dis
         let target = cfg.primary();
         let (registry, handle, archive_copy) = archive_picker_register(archive.path(), entries);
         zip::prepare::DECODE_PASSES.with(|count| count.set(0));
-        zip::prepare::TEST_SPACE.with(|space| space.replace(Some((32, PathBuf::new()))));
+        zip::prepare::TEST_SPACE.with(|space| space.replace(Some((32, 1, PathBuf::new()))));
         prepare_staged_archive(
             &registry,
             &handle,
@@ -443,7 +443,7 @@ async fn archive_picker_discards_partial_preparation_when_the_install_copy_would
     let (registry, handle, _staged_archive) = archive_picker_register(archive.path(), entries);
     let cfg = engine_for_game("pd3").unwrap();
     let target = cfg.primary();
-    zip::prepare::TEST_SPACE.with(|space| space.replace(Some((31, PathBuf::new()))));
+    zip::prepare::TEST_SPACE.with(|space| space.replace(Some((31, 1, PathBuf::new()))));
     let preparation = prepare_staged_archive(
         &registry,
         &handle,
@@ -451,7 +451,7 @@ async fn archive_picker_discards_partial_preparation_when_the_install_copy_would
         cfg,
         false,
     );
-    let (_, cache) = zip::prepare::TEST_SPACE.with(|space| space.take().unwrap());
+    let (_, _, cache) = zip::prepare::TEST_SPACE.with(|space| space.take().unwrap());
     let cache_removed = !cache.as_os_str().is_empty()
         && !cache.exists()
         && registry.prepared_cache(&handle).is_none();
@@ -483,6 +483,55 @@ async fn archive_picker_discards_partial_preparation_when_the_install_copy_would
         .contains("insufficient temporary disk space"));
     assert!(cache_removed);
     assert!(used_per_entry_extraction);
+}
+
+#[test]
+fn archive_picker_counts_each_tiny_file_in_a_directory_as_one_block() {
+    use staging_tokens::{StagedEntry, StagedEntrySource};
+
+    let archive = stream_archive(
+        zip::ArchiveFormat::TarGz,
+        &[
+            ("Tiny/mod.txt", b"a"),
+            ("Tiny/b.lua", b"b"),
+            ("Tiny/c.lua", b"c"),
+            ("Empty/mod.txt", b""),
+        ],
+    );
+    let cfg = engine_for_game("pd2").unwrap();
+    let block_size = 4096;
+    for (blocks, fits) in [(6, true), (5, false)] {
+        let entries = ["Tiny", "Empty"]
+            .into_iter()
+            .map(|name| StagedEntry {
+                display_name: name.into(),
+                source: StagedEntrySource::Directory {
+                    prefix: name.into(),
+                },
+            })
+            .collect();
+        let (registry, handle, _staged) = archive_picker_register(archive.path(), entries);
+        zip::prepare::TEST_SPACE
+            .with(|space| space.replace(Some((blocks * block_size, block_size, PathBuf::new()))));
+        let preparation = prepare_staged_archive(
+            &registry,
+            &handle,
+            &archive_picker_selection(&[0, 1]),
+            cfg,
+            false,
+        );
+        zip::prepare::TEST_SPACE.with(|space| space.take());
+        let cached = registry.prepared_cache(&handle).is_some();
+        cleanup::run_sync(&registry.finalize(&handle).unwrap());
+        if fits {
+            preparation.unwrap();
+        } else {
+            assert!(preparation
+                .unwrap_err()
+                .contains("insufficient temporary disk space"));
+        }
+        assert_eq!(cached, fits);
+    }
 }
 
 #[test]

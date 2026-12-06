@@ -58,7 +58,7 @@ tar = "0.4"
 flate2 = "1"
 xz2 = { version = "0.1", features = ["static"] }
 unrar = "0.5"
-sysinfo = { version = "0.40", default-features = false, features = ["disk", "linux-tmpfs", "system"] }
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 scraper = "0.29"
 discord-rich-presence = "1"
 tauri-plugin-deep-link = "2"
@@ -78,6 +78,9 @@ tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.191"
 
 [dev-dependencies]
 toml = "1"

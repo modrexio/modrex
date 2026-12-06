@@ -3145,6 +3145,7 @@ dependencies = [
  "hex",
  "image",
  "keyring",
+ "libc",
  "log",
  "md-5",
  "modrex-game-package",

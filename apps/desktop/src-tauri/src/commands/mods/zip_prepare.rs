@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 #[cfg(test)]
 std::thread_local! {
     pub(in crate::commands::mods) static DECODE_PASSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    pub(in crate::commands::mods) static TEST_SPACE: std::cell::RefCell<Option<(u64, PathBuf)>> = const { std::cell::RefCell::new(None) };
+    pub(in crate::commands::mods) static TEST_SPACE: std::cell::RefCell<Option<(u64, u64, PathBuf)>> = const { std::cell::RefCell::new(None) };
 }
 
 pub(in crate::commands::mods) fn cache_slot(
@@ -53,23 +53,42 @@ fn guarded_path(root: &Path, relative: &str) -> Result<PathBuf, String> {
         .ok_or_else(|| "archive entry escapes extraction directory".to_string())
 }
 
-fn temp_free_space(cache: &Path) -> Result<u64, String> {
+fn temp_free_space(cache: &Path) -> Result<(u64, u64), String> {
     #[cfg(test)]
-    if let Some(free) = TEST_SPACE.with(|space| {
+    if let Some(space) = TEST_SPACE.with(|space| {
         let mut space = space.borrow_mut();
-        let (free, path) = space.as_mut()?;
+        let (free, block_size, path) = space.as_mut()?;
         *path = cache.to_owned();
-        Some(*free)
+        Some((*free, *block_size))
     }) {
-        return Ok(free);
+        return Ok(space);
     }
-    sysinfo::Disks::new_with_refreshed_list()
-        .map_err(|error| error.to_string())?
-        .iter()
-        .filter(|disk| cache.starts_with(disk.mount_point()))
-        .max_by_key(|disk| disk.mount_point().as_os_str().len())
-        .map(sysinfo::Disk::available_space)
-        .ok_or_else(|| "could not find the temporary disk".into())
+    #[cfg(windows)]
+    let space = {
+        use std::{os::windows::ffi::OsStrExt, ptr::null_mut as null};
+        use windows_sys::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetDiskFreeSpaceW};
+        let path = cache.as_os_str();
+        let wide: Vec<_> = path.encode_wide().chain([b'\\'.into(), 0]).collect();
+        let (mut free, mut sectors, mut bytes) = (0, 0, 0);
+        unsafe {
+            (GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, null(), null()) != 0
+                && GetDiskFreeSpaceW(wide.as_ptr(), &mut sectors, &mut bytes, null(), null()) != 0)
+                .then_some((free, u64::from(sectors) * u64::from(bytes)))
+        }
+    };
+    #[cfg(unix)]
+    let space = {
+        use std::{ffi::CString, os::unix::ffi::OsStrExt};
+        let path = CString::new(cache.as_os_str().as_bytes()).map_err(|e| e.to_string())?;
+        let mut stats: libc::statvfs = unsafe { std::mem::zeroed() };
+        (unsafe { libc::statvfs(path.as_ptr(), &mut stats) } == 0).then_some((
+            u64::saturating_mul(stats.f_bavail as _, stats.f_frsize as _),
+            stats.f_frsize as _,
+        ))
+    };
+    space
+        .filter(|&(_, block_size)| block_size != 0)
+        .ok_or_else(|| "could not query temporary disk space and block size".into())
 }
 
 pub(in crate::commands::mods) fn prepare_entries<'a>(
@@ -131,7 +150,7 @@ struct PreparedWrites<'a> {
     companions: HashMap<(String, String), Vec<PathBuf>>,
     directories: Vec<(String, PathBuf)>,
     budget: u64,
-    free_space: u64,
+    disk_space: (u64, u64),
     entry_bytes: HashMap<std::ffi::OsString, u64>,
 }
 
@@ -144,7 +163,7 @@ impl<'a> PreparedWrites<'a> {
         entries: &[(ArchiveEntryId, StagedEntry, &ScanTarget)],
     ) -> Result<Self, String> {
         let mut writes = Self {
-            free_space: temp_free_space(cache.root())?,
+            disk_space: temp_free_space(cache.root())?,
             cache,
             files: HashMap::new(),
             companions: HashMap::new(),
@@ -288,13 +307,15 @@ impl<'a> PreparedWrites<'a> {
         };
         guarded_path(Path::new("."), name)?;
         let slot_index = self.cache.root().iter().count() + 2;
+        let (free_space, block_size) = &mut self.disk_space;
+        let size = size.div_ceil(*block_size).saturating_mul(*block_size);
         for path in &destinations {
             let slot = path.iter().nth(slot_index).expect("cache slot");
             let entry_bytes = self.entry_bytes.entry(slot.to_owned()).or_default();
             *entry_bytes = entry_bytes.saturating_add(size);
-            self.free_space = self.free_space.saturating_sub(size);
+            *free_space = free_space.saturating_sub(size);
         }
-        if self.entry_bytes.values().max() > Some(&self.free_space) {
+        if self.entry_bytes.values().max() > Some(free_space) {
             return Err("insufficient temporary disk space for an install copy".into());
         }
         copy(&mut self.cache.create_file(first)?, &mut self.budget)?;
