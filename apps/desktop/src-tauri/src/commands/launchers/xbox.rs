@@ -1,4 +1,4 @@
-use crate::commands::launchers::types::{GameDef, Launcher};
+use super::types::{GameDef, LaunchError, Launcher};
 use std::path::Path;
 
 #[cfg(any(target_os = "windows", test))]
@@ -50,19 +50,24 @@ impl Launcher for Xbox {
         Path::new(game_path).join("MicrosoftGame.config").exists()
     }
 
-    fn launch(&self, game: &GameDef, game_path: &str, _opts: Option<&str>) -> Result<(), String> {
+    fn launch(
+        &self,
+        game: &GameDef,
+        game_path: &str,
+        _opts: Option<&str>,
+    ) -> Result<(), LaunchError> {
         let helper = Path::new(game_path).join("gamelaunchhelper.exe");
         if helper.exists() {
             return std::process::Command::new(&helper)
                 .spawn()
                 .map(|_| ())
-                .map_err(|e| format!("Could not launch the game through Xbox: {e}"));
+                .map_err(|e| format!("Could not launch the game through Xbox: {e}").into());
         }
         let def = game
             .xbox
             .as_ref()
             .ok_or("This game has no Xbox launch definition")?;
-        super::open_url(&format!("msxbox://game/?productId={}", def.product_id))
+        super::open_url(&format!("msxbox://game/?productId={}", def.product_id)).map_err(Into::into)
     }
 }
 

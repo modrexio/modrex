@@ -55,5 +55,39 @@ pub trait Launcher: Send + Sync {
     fn is_installed(&self) -> bool;
     fn find_game(&self, game: &GameDef) -> Option<String>;
     fn identify_path(&self, game_path: &str) -> bool;
-    fn launch(&self, game: &GameDef, game_path: &str, opts: Option<&str>) -> Result<(), String>;
+    fn launch(
+        &self,
+        game: &GameDef,
+        game_path: &str,
+        opts: Option<&str>,
+    ) -> Result<(), LaunchError>;
+}
+
+#[derive(Debug)]
+pub(crate) enum LaunchError {
+    Failed(String),
+    #[cfg(target_os = "linux")]
+    StatusUnknown(String),
+}
+
+impl From<String> for LaunchError {
+    fn from(message: String) -> Self {
+        Self::Failed(message)
+    }
+}
+
+impl From<&str> for LaunchError {
+    fn from(message: &str) -> Self {
+        message.to_string().into()
+    }
+}
+
+impl std::fmt::Display for LaunchError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Failed(message) => f.write_str(message),
+            #[cfg(target_os = "linux")]
+            Self::StatusUnknown(message) => write!(f, "Game launch status unknown: {message}"),
+        }
+    }
 }

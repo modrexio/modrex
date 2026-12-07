@@ -1,4 +1,4 @@
-use crate::commands::launchers::types::{GameDef, Launcher};
+use super::types::{GameDef, LaunchError, Launcher};
 use std::fs;
 use std::path::Path;
 
@@ -46,33 +46,39 @@ impl Launcher for Steam {
             })
     }
 
-    fn launch(&self, game: &GameDef, _game_path: &str, opts: Option<&str>) -> Result<(), String> {
+    fn launch(
+        &self,
+        game: &GameDef,
+        _game_path: &str,
+        opts: Option<&str>,
+    ) -> Result<(), LaunchError> {
         let def = game
             .steam
             .as_ref()
             .ok_or("This game has no Steam launch definition")?;
         let trimmed = opts.map(|o| o.trim()).filter(|o| !o.is_empty());
         if let (Some(opts_str), Some(steam_path)) = (trimmed, steam_install_path()) {
+            #[cfg(target_os = "linux")]
+            if super::flatpak::inside() {
+                let home = std::env::var_os("HOME")
+                    .ok_or("HOME is required to launch Steam on the host")?;
+                let home = Path::new(&home);
+                let argv = flatpak_steam_argv(home, Path::new(&steam_path), def.app_id, opts_str);
+                return super::flatpak::host_command(home, argv.iter().map(std::ffi::OsStr::new));
+            }
+
             #[cfg(target_os = "windows")]
             let exe = Path::new(&steam_path)
                 .join("steam.exe")
                 .to_string_lossy()
                 .into_owned();
             #[cfg(not(target_os = "windows"))]
-            let exe = {
-                let sh = Path::new(&steam_path).join("steam.sh");
-                if sh.exists() {
-                    sh.to_string_lossy().into_owned()
-                } else {
-                    "steam".to_string()
-                }
-            };
-            let mut args = vec!["-applaunch".to_string(), def.app_id.to_string()];
-            args.extend(opts_str.split_whitespace().map(String::from));
+            let exe = steam_executable(Path::new(&steam_path));
+            let args = steam_launch_args(def.app_id, opts_str);
             return super::outside_bundle(std::process::Command::new(&exe).args(&args))
                 .spawn()
                 .map(|_| ())
-                .map_err(|e| format!("Could not launch the game through Steam: {e}"));
+                .map_err(|e| format!("Could not launch the game through Steam: {e}").into());
         }
         #[cfg(target_os = "windows")]
         {
@@ -87,8 +93,49 @@ impl Launcher for Steam {
             });
             verify_uri_fallback(trimmed, verified_argument)?;
         }
-        super::open_url(&format!("steam://rungameid/{}", def.app_id))
+        // The steam URI carries no launch options, and the sandbox hides a Steam root the
+        // manifest does not grant, so a launch here would quietly start the game without them.
+        #[cfg(target_os = "linux")]
+        if trimmed.is_some() && super::flatpak::inside() {
+            return Err(
+                "Launch options need access to the Steam folder, which this Flatpak \
+                cannot see. Grant it access to the Steam folder or clear the launch options."
+                    .into(),
+            );
+        }
+        super::open_url(&format!("steam://rungameid/{}", def.app_id)).map_err(Into::into)
     }
+}
+
+fn steam_launch_args(app_id: u32, options: &str) -> Vec<String> {
+    let mut args = vec!["-applaunch".to_string(), app_id.to_string()];
+    args.extend(options.split_whitespace().map(String::from));
+    args
+}
+
+#[cfg(not(target_os = "windows"))]
+fn steam_executable(steam_path: &Path) -> String {
+    let sh = steam_path.join("steam.sh");
+    if sh.exists() {
+        sh.to_string_lossy().into_owned()
+    } else {
+        "steam".to_string()
+    }
+}
+
+#[cfg(target_os = "linux")]
+const STEAM_FLATPAK_ID: &str = "com.valvesoftware.Steam";
+
+#[cfg(target_os = "linux")]
+fn flatpak_steam_argv(home: &Path, steam_path: &Path, app_id: u32, options: &str) -> Vec<String> {
+    let flatpak_root = home.join(".var/app").join(STEAM_FLATPAK_ID);
+    let mut argv = if steam_path.starts_with(flatpak_root) {
+        vec!["flatpak".into(), "run".into(), STEAM_FLATPAK_ID.into()]
+    } else {
+        vec![steam_executable(steam_path)]
+    };
+    argv.extend(steam_launch_args(app_id, options));
+    argv
 }
 
 #[cfg(any(target_os = "windows", test))]
@@ -131,7 +178,7 @@ pub(crate) fn steam_install_path() -> Option<String> {
 #[cfg(not(target_os = "windows"))]
 pub(crate) fn steam_install_path() -> Option<String> {
     let home = std::env::var("HOME").unwrap_or_default();
-    let xdg = std::env::var("XDG_DATA_HOME").unwrap_or_else(|_| format!("{}/.local/share", home));
+    let xdg = steam_xdg_data_home(&home);
     let steam_dir = std::env::var("STEAM_DIR").ok();
     let candidates: Vec<String> = [
         steam_dir,
@@ -150,6 +197,21 @@ pub(crate) fn steam_install_path() -> Option<String> {
     candidates
         .into_iter()
         .find(|p| Path::new(p).join("steamapps").exists())
+}
+
+// Flatpak points XDG_DATA_HOME into the sandbox and keeps the host's value in
+// HOST_XDG_DATA_HOME, which it sets only when the host had one.
+#[cfg(not(target_os = "windows"))]
+fn steam_xdg_data_home(home: &str) -> String {
+    #[cfg(target_os = "linux")]
+    let variable = if super::flatpak::inside() {
+        "HOST_XDG_DATA_HOME"
+    } else {
+        "XDG_DATA_HOME"
+    };
+    #[cfg(not(target_os = "linux"))]
+    let variable = "XDG_DATA_HOME";
+    std::env::var(variable).unwrap_or_else(|_| format!("{home}/.local/share"))
 }
 
 pub(super) fn steam_libraries(steam_path: &str) -> Vec<String> {
@@ -173,6 +235,45 @@ pub(super) fn steam_libraries(steam_path: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::verify_uri_fallback;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn flatpak_steam_argv_uses_the_detected_steam_distribution() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path();
+        let flatpak = home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam");
+        let host = home.join(".var/app/com.valvesoftware.Steam-other/Steam");
+        let options = "-windowed  -novid";
+        assert_eq!(
+            super::flatpak_steam_argv(home, &flatpak, 218620, options),
+            [
+                "flatpak",
+                "run",
+                "com.valvesoftware.Steam",
+                "-applaunch",
+                "218620",
+                "-windowed",
+                "-novid"
+            ]
+        );
+        assert_eq!(
+            super::flatpak_steam_argv(home, &host, 218620, options),
+            ["steam", "-applaunch", "218620", "-windowed", "-novid"]
+        );
+        std::fs::create_dir_all(&host).unwrap();
+        let script = host.join("steam.sh");
+        std::fs::write(&script, "").unwrap();
+        assert_eq!(
+            super::flatpak_steam_argv(home, &host, 218620, options),
+            [
+                script.to_str().unwrap(),
+                "-applaunch",
+                "218620",
+                "-windowed",
+                "-novid"
+            ]
+        );
+    }
 
     #[test]
     fn uri_fallback_refuses_to_drop_a_verified_no_mods_option() {

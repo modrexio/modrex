@@ -3,6 +3,7 @@
 Paths are relative to `apps/desktop`.
 
 - **`launchers/`** — split into focused files so touching one launcher never requires touching another:
+    - `flatpak.rs` routes direct launches, Steam launches with options, and game process checks and stops through the host.
     - `types.rs` — `GameDef` struct (`name`, `executables`, `process_names`, `steam?`, `epic?`, `xbox?`), its `resolve_executable`/`is_installation` pair (see the split described under `mod.rs`), and the `Launcher` trait (`id`, `is_installed`, `find_game`, `identify_path`, `launch`)
     - `games/pd3.rs`, `games/pd2.rs` — one file per game; add new games as `games/<name>.rs`
     - `steam.rs` — Windows: `reg query` for install path, then walks `libraryfolders.vdf`; Linux: checks `STEAM_DIR`, `XDG_DATA_HOME`, snap, flatpak paths. `find_game` requires `is_installation` to hold for the candidate folder — a leftover folder without the game is not counted as installed. The Windows `reg query` result is cached in a `OnceLock<Option<String>>` for the process lifetime — never call `reg query` for Steam's install path outside this helper. The query runs through `run_bounded` (5 s).

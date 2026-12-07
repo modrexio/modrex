@@ -211,6 +211,10 @@ pub fn run() {
     #[cfg(desktop)]
     {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            #[cfg(target_os = "linux")]
+            if commands::launchers::flatpak::handle_ownership_probe(&argv) {
+                return;
+            }
             // Not argv itself, it can carry an nxm:// URL with a real download token.
             log::info!("second instance launched with {} arg(s)", argv.len());
             // A second launch is the user asking for the app, so surface the existing window.
@@ -344,6 +348,28 @@ pub fn run() {
         .invoke_handler(ipc_builder().invoke_handler())
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
+
+    // The single instance plugin claims its bus name during build, before run creates the windows.
+    #[cfg(target_os = "linux")]
+    if let Err(error) =
+        commands::launchers::flatpak::verify_single_instance(&app.config().identifier)
+    {
+        use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+
+        log::error!("{error}");
+        // GTK needs its main context to dispatch the dialog while startup is blocked.
+        let dialog_loop = glib::MainLoop::new(None, false);
+        let dismiss = dialog_loop.clone();
+        app.dialog()
+            .message(error)
+            .kind(MessageDialogKind::Error)
+            .show(move |_| {
+                glib::idle_add_once(move || dismiss.quit());
+            });
+        dialog_loop.run();
+        app.cleanup_before_exit();
+        std::process::exit(1);
+    }
 
     commands::settings::migrate_from_old_identifier(app.handle());
     commands::analytics::start(app.handle());

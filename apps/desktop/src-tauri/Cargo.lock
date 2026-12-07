@@ -3142,6 +3142,7 @@ dependencies = [
  "discord-rich-presence",
  "flate2",
  "futures",
+ "glib",
  "hex",
  "image",
  "keyring",
@@ -3182,6 +3183,7 @@ dependencies = [
  "uuid 1.29.3",
  "windows-sys 0.61.2",
  "xz2",
+ "zbus",
  "zip",
 ]
 

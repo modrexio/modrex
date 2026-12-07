@@ -77,6 +77,47 @@ xdg-mime query default x-scheme-handler/nxm
 xdg-mime default modrex.desktop x-scheme-handler/nxm x-scheme-handler/modrex
 ```
 
+## Flatpak
+
+Modrex detects its sandbox by `/.flatpak-info` and then does the following on the host, since a
+mod manager that only sees its own sandbox would launch games inside it and never see them run:
+
+- starts games picked by folder through Flatpak's `HostCommand`, and Steam the same way when
+  the game has launch options. A Steam root under `~/.var/app/com.valvesoftware.Steam/` is
+  started as `flatpak run com.valvesoftware.Steam`. Without launch options, a Steam game opens
+  through its `steam://` link like any other.
+- checks whether a game is running, and stops it, with `ps` and `kill` through
+  `flatpak-spawn --host`. If that fails, Modrex reports an error rather than assuming the game is
+  closed, because it refuses to change some game files while the game runs.
+
+So the manifest needs these permissions besides the usual display, network and IPC ones:
+
+```text
+--talk-name=org.freedesktop.Flatpak
+--own-name=modrex.SingleInstance
+```
+
+The first one is a deliberate hole in the sandbox, so this manifest belongs in your own Flatpak
+repository and would not pass Flathub review as it is.
+
+The second keeps a Flatpak Modrex and a native one from running at the same time and writing to
+the same game folder. Both claim the same D-Bus name, and whichever starts second hands its
+arguments to the first and exits. At startup the Flatpak build confirms it really holds the name,
+and if it cannot, it shows an error and quits before touching any game files.
+
+Modrex also needs read and write access to the folders the games live in, which for Steam means
+every library listed in `libraryfolders.vdf`, plus the Discord socket if Rich Presence should
+work. It finds those libraries through the Steam folder itself, so grant that too. A Steam
+installed as a Flatpak keeps it in `~/.var/app/com.valvesoftware.Steam/`, which `--filesystem=home`
+does not cover and needs its own grant. Without the Steam folder, Modrex refuses to launch a game
+that has launch options instead of starting it without them.
+
+Keep Tauri's identifier as it is, since the single instance name above comes from it. The
+Flatpak app ID (for example `net.modrex.Modrex`) decides where data lives,
+`~/.var/app/<app id>/`, so a Flatpak starts with fresh settings even when a native copy is
+installed. It also names the exported desktop file and icon, which `flatpak-builder` renames
+with `rename-desktop-file` and `rename-icon`.
+
 ## Nightly builds
 
 Modrex's nightly channel exists only for the builds that update themselves. A `-git` package
