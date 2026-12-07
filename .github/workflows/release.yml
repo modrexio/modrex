@@ -154,6 +154,12 @@ jobs:
                   mv "$APPIMAGE" linux-appimage/modrex_x86_64.AppImage
                   mv "${APPIMAGE}.sig" linux-appimage/modrex_x86_64.AppImage.sig
 
+                  if [ ! -s linux-tarball/modrex_x86_64.tar.gz ]; then
+                    echo "Missing the distribution tarball" >&2
+                    exit 1
+                  fi
+                  (cd linux-tarball && sha256sum modrex_x86_64.tar.gz > modrex_x86_64.tar.gz.sha256)
+
             - name: Generate latest.json (tauri-plugin-updater)
               run: |
                   TAG=$GITHUB_REF_NAME
@@ -255,6 +261,8 @@ jobs:
                       linux-deb/modrex_x86_64.deb
                       linux-rpm/modrex_x86_64.rpm
                       linux-appimage/modrex_x86_64.AppImage
+                      linux-tarball/modrex_x86_64.tar.gz
+                      linux-tarball/modrex_x86_64.tar.gz.sha256
                       latest.json
               env:
                   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

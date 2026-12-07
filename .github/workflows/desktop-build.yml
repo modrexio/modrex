@@ -370,6 +370,39 @@ jobs:
                   done
                   rm -f deb-entry rpm-entry
 
+            # Package managers update the copies they install, so distribution packages get the
+            # binary the bundler never marked. The tree mirrors /usr so a package can copy it
+            # into place.
+            - name: Package the unmarked binary
+              working-directory: apps/desktop/src-tauri
+              run: |
+                  set -euo pipefail
+                  STAGE=$RUNNER_TEMP/modrex
+                  install -Dm755 target/release/modrex "$STAGE/bin/modrex"
+                  install -Dm644 linux/modrex.desktop "$STAGE/share/applications/modrex.desktop"
+                  for SIZE in 32 64 128; do
+                    install -Dm644 "icons/${SIZE}x${SIZE}.png" \
+                      "$STAGE/share/icons/hicolor/${SIZE}x${SIZE}/apps/modrex.png"
+                  done
+                  install -Dm644 icons/128x128@2x.png \
+                    "$STAGE/share/icons/hicolor/256x256/apps/modrex.png"
+                  install -Dm644 ../../../LICENSE "$STAGE/share/licenses/modrex/LICENSE"
+                  install -Dm644 ../THIRD_PARTY_LICENSES.md \
+                    "$STAGE/share/licenses/modrex/THIRD_PARTY_LICENSES.md"
+
+                  mkdir -p target/release/bundle/tarball
+                  TARBALL=target/release/bundle/tarball/modrex_x86_64.tar.gz
+                  tar -C "$RUNNER_TEMP" --owner=0 --group=0 --numeric-owner -czf "$TARBALL" modrex
+                  rm -rf "$STAGE"
+
+                  tar -xOzf "$TARBALL" modrex/bin/modrex > packaged-binary
+                  UNSET_MARKS=$({ grep -a -o __TAURI_BUNDLE_TYPE_VAR_UNK packaged-binary || [ $? -eq 1 ]; } | wc -l)
+                  if [ "$UNSET_MARKS" != 1 ] || ! cmp -s packaged-binary target/release/modrex; then
+                    echo "The tarball binary is not the unmarked build" >&2
+                    exit 1
+                  fi
+                  rm -f packaged-binary
+
             - uses: actions/upload-artifact@v7
               with:
                   name: linux-deb
@@ -383,6 +416,11 @@ jobs:
                   path: |
                       apps/desktop/src-tauri/target/release/bundle/rpm/*.rpm
                       apps/desktop/src-tauri/target/release/bundle/rpm/*.sig
+
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: linux-tarball
+                  path: apps/desktop/src-tauri/target/release/bundle/tarball/modrex_x86_64.tar.gz
 
             - uses: actions/upload-artifact@v7
               with:
