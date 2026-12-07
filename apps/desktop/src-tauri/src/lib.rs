@@ -157,6 +157,7 @@ fn ipc_builder() -> tauri_specta::Builder<tauri::Wry> {
             commands::launchers::open_data_folder,
             commands::launchers::open_app_folder,
             // updater
+            commands::updater::app_updates_supported,
             commands::updater::check_for_update,
             commands::updater::set_update_channel,
             commands::settings::get_update_channel,
@@ -279,12 +280,20 @@ pub fn run() {
                 windows_fullscreen::install(&window)?;
             }
 
+            // An unmarked Linux release comes from a package that installs its own desktop
+            // entry. A handler written here would name this binary's absolute path, which
+            // bypasses a Nix wrapper and cannot start a Flatpak from the host.
             #[cfg(desktop)]
-            for scheme in ["nxm", "modrex"] {
-                // Linux registration shells out to xdg-mime and update-desktop-database,
-                // which are not on every system. Losing deep links beats refusing to start.
-                if let Err(e) = app.deep_link().register(scheme) {
-                    log::warn!("could not register the {scheme} scheme: {e}");
+            let package_installed = cfg!(all(target_os = "linux", not(debug_assertions)))
+                && tauri::utils::platform::bundle_type().is_none();
+            #[cfg(desktop)]
+            if !package_installed {
+                for scheme in ["nxm", "modrex"] {
+                    // Linux registration shells out to xdg-mime and update-desktop-database,
+                    // which are not on every system. Losing deep links beats refusing to start.
+                    if let Err(e) = app.deep_link().register(scheme) {
+                        log::warn!("could not register the {scheme} scheme: {e}");
+                    }
                 }
             }
 
@@ -369,7 +378,7 @@ pub fn run() {
     // A holding build's renderer asks after its startup gate instead, so this check cannot
     // raise the pop-up during an update on open.
     #[cfg(not(debug_assertions))]
-    if !holding {
+    if !holding && commands::updater::supports_app_updates() {
         let handle = app.handle().clone();
         tauri::async_runtime::spawn(async move {
             if let Err(e) = commands::updater::check_for_update(handle).await {

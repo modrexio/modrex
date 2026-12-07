@@ -1188,6 +1188,9 @@ export const api = {
     async installUpdate(): Promise<void> {
         await commands.installUpdate()
     },
+    appUpdatesSupported(): Promise<boolean> {
+        return commands.appUpdatesSupported()
+    },
     checkForUpdates(): Promise<string | null> {
         return commands.checkForUpdate()
     },
@@ -1197,8 +1200,8 @@ export const api = {
     getUpdateChannel(): Promise<UpdateChannel> {
         return commands.getUpdateChannel()
     },
-    setUpdateChannel(channel: UpdateChannel): Promise<void> {
-        return commands.setUpdateChannel(channel)
+    async setUpdateChannel(channel: UpdateChannel): Promise<void> {
+        await commands.setUpdateChannel(channel)
     },
     installNightly(): Promise<boolean> {
         return commands.installNightly()

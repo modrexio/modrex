@@ -118,6 +118,10 @@ export default function App({ updated = null }: { updated?: UpdatedNotice | null
         reportLanguage(locale)
     }, [locale])
 
+    const [appUpdatesSupported, setAppUpdatesSupported] = useState<boolean | undefined>(undefined)
+    useEffect(() => {
+        api.appUpdatesSupported().then(setAppUpdatesSupported)
+    }, [])
     const [updateChannel, setUpdateChannel] = useState<UpdateChannel | undefined>(undefined)
     useEffect(() => {
         api.getUpdateChannel().then(setUpdateChannel)
@@ -168,11 +172,11 @@ export default function App({ updated = null }: { updated?: UpdatedNotice | null
     useEffect(() => {
         // Dev builds run whatever version the branch has and would nag about the
         // latest release on every launch, the check only makes sense for real installs.
-        if (import.meta.env.DEV) return
+        if (import.meta.env.DEV || !appUpdatesSupported) return
         // A nightly build may own the update on open, so Rust decides whether the pop-up runs.
         const check = isNightlyBuild ? api.checkAfterStartupGate() : api.checkForUpdates()
         check.catch(logUpdateCheckFailure)
-    }, [])
+    }, [appUpdatesSupported])
 
     useEffect(
         () =>
@@ -258,6 +262,7 @@ export default function App({ updated = null }: { updated?: UpdatedNotice | null
         onAnalyticsConsent: handleAnalyticsConsent,
         discordPresenceEnabled,
         onDiscordPresenceEnabled: handleDiscordPresenceEnabled,
+        appUpdatesSupported,
         updateChannel,
         onUpdateChannel: handleUpdateChannel,
     }

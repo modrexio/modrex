@@ -98,6 +98,7 @@ async function mountGame(activeGame: GameId = 'pd3') {
                 onAnalyticsConsent: vi.fn(),
                 discordPresenceEnabled: false,
                 onDiscordPresenceEnabled: vi.fn(),
+                appUpdatesSupported: true,
                 updateChannel: 'stable',
                 onUpdateChannel: vi.fn(),
             }}

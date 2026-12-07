@@ -17,7 +17,9 @@ use super::launchers::try_shell_open_external;
 use super::mods::write_atomic;
 use super::settings::{read_settings, update_channel, UpdateChannel};
 use super::startup::{StartupState, UpdatedNotice};
-use super::updater::{check_for_update, release_url, updater_for, OPEN_CHECK};
+use super::updater::{
+    check_for_update, release_url, supports_app_updates, updater_for, OPEN_CHECK,
+};
 use futures::future::{select, Either};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -38,10 +40,10 @@ const WATCHDOG: Duration = Duration::from_secs(60);
 const MAX_INSTALL_ATTEMPTS: u32 = 2;
 const FAILED_STARTS_BEFORE_DIALOG: u32 = 3;
 
-/// Whether this build holds the renderer at open. Debug builds never do, so a development
-/// run cannot install a release over itself.
+/// Whether this build holds the renderer at open. Debug builds and builds that leave updates
+/// to a package manager never do, so neither can install a release over itself.
 pub(crate) fn holding_build() -> bool {
-    cfg!(not(debug_assertions)) && env!("CARGO_PKG_VERSION").contains("-nightly.")
+    supports_app_updates() && env!("CARGO_PKG_VERSION").contains("-nightly.")
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]

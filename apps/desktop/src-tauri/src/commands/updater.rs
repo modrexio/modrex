@@ -5,6 +5,7 @@ use std::sync::{
     Arc,
 };
 use std::time::Duration;
+use tauri::utils::{config::BundleType, platform::bundle_type};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::{Update, Updater, UpdaterExt};
 use tokio::sync::Mutex;
@@ -51,6 +52,31 @@ impl UpdaterState {
     }
 }
 
+const UPDATES_UNSUPPORTED: &str = "updates for this build are managed outside Modrex";
+
+/// Whether this build installs its own updates. The bundler marks only the packages it builds
+/// itself, so an unmarked binary came from a distribution package whose manager owns updates.
+pub(crate) fn supports_app_updates() -> bool {
+    cfg!(not(debug_assertions))
+        && matches!(
+            bundle_type(),
+            Some(BundleType::Nsis | BundleType::AppImage | BundleType::Deb | BundleType::Rpm)
+        )
+}
+
+fn require_app_updates() -> Result<(), String> {
+    if supports_app_updates() {
+        return Ok(());
+    }
+    Err(UPDATES_UNSUPPORTED.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn app_updates_supported() -> bool {
+    supports_app_updates()
+}
+
 pub(super) fn release_url(channel: UpdateChannel, version: &str) -> String {
     match channel {
         UpdateChannel::Stable => format!("{RELEASES_URL}/tag/v{version}"),
@@ -85,6 +111,7 @@ pub(super) fn updater_for(
 #[tauri::command]
 #[specta::specta]
 pub async fn check_for_update(app: AppHandle) -> Result<Option<String>, String> {
+    require_app_updates()?;
     let on_open = app.state::<OnOpenUpdate>();
     // Read before the channel. A switch saves the channel and then changes the epoch, so a
     // check that read the old channel always sees the epoch change below.
@@ -145,6 +172,7 @@ pub async fn install_nightly(app: AppHandle) -> Result<bool, String> {
 }
 
 async fn move_to_nightly(app: &AppHandle) -> Result<bool, String> {
+    require_app_updates()?;
     let updater = updater_for(app, UpdateChannel::Nightly, &BACKGROUND_CHECK)
         .map_err(|e| format!("could not prepare the update check: {e}"))?;
     let Some(update) = updater
@@ -168,7 +196,8 @@ async fn move_to_nightly(app: &AppHandle) -> Result<bool, String> {
 /// Saves the channel and forgets any update found on the previous one.
 #[tauri::command]
 #[specta::specta]
-pub async fn set_update_channel(app: AppHandle, channel: UpdateChannel) {
+pub async fn set_update_channel(app: AppHandle, channel: UpdateChannel) -> Result<(), String> {
+    require_app_updates()?;
     // The epoch changes after the channel is saved and before the pending update is cleared,
     // the order check_for_update relies on.
     update_settings(&app, |s| s.update_channel = Some(channel));
@@ -176,6 +205,7 @@ pub async fn set_update_channel(app: AppHandle, channel: UpdateChannel) {
     let state = app.state::<UpdaterState>();
     *state.update.lock().await = None;
     *state.bytes.lock().await = None;
+    Ok(())
 }
 
 async fn download(app: &AppHandle, update: &Update) -> Result<Vec<u8>, String> {
@@ -201,6 +231,7 @@ async fn download(app: &AppHandle, update: &Update) -> Result<Vec<u8>, String> {
 #[tauri::command]
 #[specta::specta]
 pub async fn download_update(app: AppHandle) -> Result<(), String> {
+    require_app_updates()?;
     let state = app.state::<UpdaterState>();
     let guard = state.update.lock().await;
     let update = guard.as_ref().ok_or("no pending update")?;
@@ -224,6 +255,7 @@ pub async fn install_update(app: AppHandle) -> Result<(), String> {
 // The update and its bytes stay in place when installing fails, so the next click retries.
 // Neither lock is held while installing, which can wait on a password prompt on Linux.
 async fn install_downloaded(app: &AppHandle) -> Result<(), String> {
+    require_app_updates()?;
     let state = app.state::<UpdaterState>();
     let update = state
         .update

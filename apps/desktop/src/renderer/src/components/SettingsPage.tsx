@@ -79,6 +79,7 @@ export interface AppSettingsProps {
     onAnalyticsConsent: (enabled: boolean) => void
     discordPresenceEnabled: boolean
     onDiscordPresenceEnabled: (enabled: boolean) => void
+    appUpdatesSupported: boolean | undefined
     updateChannel: UpdateChannel | undefined
     onUpdateChannel: (channel: UpdateChannel) => Promise<void>
 }
@@ -89,6 +90,7 @@ export function SettingsPage({
     onAnalyticsConsent,
     discordPresenceEnabled,
     onDiscordPresenceEnabled,
+    appUpdatesSupported,
     updateChannel,
     onUpdateChannel,
     game,
@@ -307,67 +309,80 @@ export function SettingsPage({
 
                                 <CornerRadiusSetting />
 
-                                <Section
-                                    title={t('settings.updates.title')}
-                                    description={t('settings.updates.description')}
-                                >
-                                    <div className="flex flex-wrap items-center gap-3 mt-1">
-                                        {updateChannel && (
-                                            <Select
-                                                ariaLabel={t('settings.updates.channel')}
-                                                value={updateChannel}
-                                                onChange={(value) =>
-                                                    handleChannelChange(value as UpdateChannel)
-                                                }
-                                                options={[
-                                                    {
-                                                        value: 'stable',
-                                                        label: t('settings.updates.channelStable'),
-                                                    },
-                                                    {
-                                                        value: 'nightly',
-                                                        label: t('settings.updates.channelNightly'),
-                                                    },
-                                                ]}
-                                            />
-                                        )}
-                                        <Button
-                                            variant="secondary"
-                                            size="md"
-                                            className="self-stretch"
-                                            disabled={checkState === 'checking'}
-                                            onClick={handleCheckForUpdates}
-                                        >
-                                            <RefreshCw
-                                                className={`w-3.5 h-3.5 ${checkState === 'checking' ? 'animate-spin' : ''}`}
-                                            />
-                                            {checkState === 'checking'
-                                                ? t('settings.updates.checking')
-                                                : t('settings.updates.check')}
-                                        </Button>
-                                        {checkState === 'upToDate' && (
-                                            <span className="text-xs text-success-text">
-                                                {t('settings.updates.upToDate')}
-                                            </span>
-                                        )}
-                                        {checkState === 'failed' && (
-                                            <span className="text-xs text-danger-text">
-                                                {t('settings.updates.checkFailed')}
-                                            </span>
-                                        )}
-                                    </div>
-                                    {updateChannel === 'nightly' && (
-                                        <div className="flex gap-2 px-3 py-2 mt-1 bg-warning/10 border border-warning/30 rounded-lg text-xs text-warning">
-                                            <TriangleAlert className="w-3.5 h-3.5 shrink-0" />
-                                            {t('settings.updates.nightlyWarning')}
-                                        </div>
-                                    )}
-                                    {updateChannel === 'stable' && isNightlyBuild && (
+                                {appUpdatesSupported === false && (
+                                    <Section title={t('settings.updates.title')}>
                                         <p className="text-xs text-text-subtle">
-                                            {t('settings.updates.stableNote')}
+                                            {t('settings.updates.managedOutside')}
                                         </p>
-                                    )}
-                                </Section>
+                                    </Section>
+                                )}
+                                {appUpdatesSupported && (
+                                    <Section
+                                        title={t('settings.updates.title')}
+                                        description={t('settings.updates.description')}
+                                    >
+                                        <div className="flex flex-wrap items-center gap-3 mt-1">
+                                            {updateChannel && (
+                                                <Select
+                                                    ariaLabel={t('settings.updates.channel')}
+                                                    value={updateChannel}
+                                                    onChange={(value) =>
+                                                        handleChannelChange(value as UpdateChannel)
+                                                    }
+                                                    options={[
+                                                        {
+                                                            value: 'stable',
+                                                            label: t(
+                                                                'settings.updates.channelStable'
+                                                            ),
+                                                        },
+                                                        {
+                                                            value: 'nightly',
+                                                            label: t(
+                                                                'settings.updates.channelNightly'
+                                                            ),
+                                                        },
+                                                    ]}
+                                                />
+                                            )}
+                                            <Button
+                                                variant="secondary"
+                                                size="md"
+                                                className="self-stretch"
+                                                disabled={checkState === 'checking'}
+                                                onClick={handleCheckForUpdates}
+                                            >
+                                                <RefreshCw
+                                                    className={`w-3.5 h-3.5 ${checkState === 'checking' ? 'animate-spin' : ''}`}
+                                                />
+                                                {checkState === 'checking'
+                                                    ? t('settings.updates.checking')
+                                                    : t('settings.updates.check')}
+                                            </Button>
+                                            {checkState === 'upToDate' && (
+                                                <span className="text-xs text-success-text">
+                                                    {t('settings.updates.upToDate')}
+                                                </span>
+                                            )}
+                                            {checkState === 'failed' && (
+                                                <span className="text-xs text-danger-text">
+                                                    {t('settings.updates.checkFailed')}
+                                                </span>
+                                            )}
+                                        </div>
+                                        {updateChannel === 'nightly' && (
+                                            <div className="flex gap-2 px-3 py-2 mt-1 bg-warning/10 border border-warning/30 rounded-lg text-xs text-warning">
+                                                <TriangleAlert className="w-3.5 h-3.5 shrink-0" />
+                                                {t('settings.updates.nightlyWarning')}
+                                            </div>
+                                        )}
+                                        {updateChannel === 'stable' && isNightlyBuild && (
+                                            <p className="text-xs text-text-subtle">
+                                                {t('settings.updates.stableNote')}
+                                            </p>
+                                        )}
+                                    </Section>
+                                )}
 
                                 <Section title={t('telemetry.settingsTitle')}>
                                     <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-lg border border-border mt-1">
