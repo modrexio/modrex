@@ -1,6 +1,6 @@
 # Public contracts
 
-Five things outside this repository resolve URLs or artifacts that this repository produces. Each
+Six things outside this repository resolve URLs or artifacts that this repository produces. Each
 one below has clients that cannot be updated, so the commitment is permanent rather than a
 current convention.
 
@@ -9,10 +9,10 @@ current convention.
 **Bare `vX.Y.Z` tags are desktop releases, and the updater manifest stays reachable at
 `https://github.com/modrexio/modrex/releases/latest/download/latest.json`.**
 
-Every installed copy of Modrex polls that URL and verifies what it downloads against a key
-compiled into the application. A tag scheme change, a repository move or a release-asset rename
-strands every client that cannot reach the new location, because the old one is the only address
-they have.
+Every copy of Modrex that updates itself polls that URL and verifies what it downloads against a
+key compiled into the application. A tag scheme change, a repository move or a release-asset
+rename strands every client that cannot reach the new location, because the old one is the only
+address they have.
 
 **The tag `nightly` is reserved for one rolling pre-release, and its updater manifest stays
 reachable at `https://github.com/modrexio/modrex/releases/download/nightly/latest.json`.**
@@ -41,6 +41,18 @@ release never changes shape.
 **`modrexio/mget` stays an independent repository and tag host.** It is a general install engine
 used by projects other than Modrex, and `modrex.net/install.sh` is assembled from a pinned `mget`
 tag plus that configuration file. Absorbing `mget` here would break the projects that pin it.
+
+## Distribution packages
+
+**Every stable release after 0.17.0 carries `modrex_x86_64.tar.gz` and
+`modrex_x86_64.tar.gz.sha256`, and the tarball keeps its `modrex/` tree laid out like `/usr` with
+an unmarked binary at `modrex/bin/modrex`.**
+
+AUR, Nix and Flatpak recipes pin a release's tarball by URL and hash and copy its tree into place.
+A rename, a new layout or a binary that carries a bundle marker breaks every recipe at once, and a
+marked binary also makes Modrex offer updates its package manager should own.
+[contributing/linux-packaging.md](../contributing/linux-packaging.md) describes the tarball for
+packagers.
 
 ## The site's runtime routes
 
