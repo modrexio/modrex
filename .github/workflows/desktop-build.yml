@@ -353,6 +353,23 @@ jobs:
                     exit 1
                   fi
 
+                  # Source packages install linux/modrex.desktop as it is, so the bundled
+                  # entries must match it byte for byte.
+                  DESKTOP_ENTRY=$GITHUB_WORKSPACE/apps/desktop/src-tauri/linux/modrex.desktop
+                  dpkg-deb --fsys-tarfile deb/*.deb |
+                    tar -xO usr/share/applications/Modrex.desktop > deb-entry
+                  rpm2cpio "$RPM" > payload.cpio || true
+                  cpio -i --quiet --to-stdout ./usr/share/applications/Modrex.desktop \
+                    < payload.cpio > rpm-entry
+                  rm -f payload.cpio
+                  for ENTRY in deb-entry rpm-entry; do
+                    if ! cmp -s "$ENTRY" "$DESKTOP_ENTRY"; then
+                      echo "$ENTRY differs from linux/modrex.desktop" >&2
+                      exit 1
+                    fi
+                  done
+                  rm -f deb-entry rpm-entry
+
             - uses: actions/upload-artifact@v7
               with:
                   name: linux-deb
