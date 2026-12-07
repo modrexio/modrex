@@ -742,6 +742,7 @@
         "updates": {
             "title": "更新",
             "description": "选择 Modrex 接收哪类版本更新。",
+            "managedOutside": "! This copy of Modrex doesn't update itself. Update it the same way you installed it.",
             "check": "检查更新",
             "checking": "正在检查...",
             "upToDate": "已是最新版本",

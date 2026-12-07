@@ -742,6 +742,7 @@
         "updates": {
             "title": "Aggiornamenti",
             "description": "! Choose which releases Modrex updates to.",
+            "managedOutside": "! This copy of Modrex doesn't update itself. Update it the same way you installed it.",
             "check": "Controlla per aggiornamenti",
             "checking": "Controllando...",
             "upToDate": "È tutto aggiornato",
