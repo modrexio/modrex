@@ -1,5 +1,7 @@
 pub(crate) mod epic;
 pub(crate) mod epic_manifest;
+#[cfg(target_os = "linux")]
+pub(crate) mod flatpak;
 pub(crate) mod native_paths;
 mod steam;
 pub(crate) mod steam_manifest;
@@ -10,7 +12,7 @@ mod xbox;
 use epic::Epic;
 use steam::Steam;
 use types::Launcher;
-pub(crate) use types::{EpicDef, GameDef, SteamDef, XboxDef};
+pub(crate) use types::{EpicDef, GameDef, LaunchError, SteamDef, XboxDef};
 use xbox::Xbox;
 
 use crate::commands::mods::{
@@ -249,21 +251,31 @@ fn launch_with(
     game: &'static GameDef,
     game_path: &str,
     opts: Option<&str>,
-) -> Result<(), String> {
+) -> Result<(), LaunchError> {
     if let Some(launcher) = all_launchers().iter().find(|l| l.id() == launcher_id) {
         return launcher.launch(game, game_path, opts);
     }
     let exe_name = game
         .resolve_executable(game_path)
         .ok_or("The game executable could not be found in its configured folder")?;
-    let exe = Path::new(game_path).join(exe_name);
     let args: Vec<&str> = opts
         .map(|o| o.split_whitespace().collect())
         .unwrap_or_default();
+    #[cfg(target_os = "linux")]
+    if flatpak::inside() {
+        let cwd = std::path::absolute(game_path).map_err(|error| {
+            format!("Could not resolve the game folder for the Flatpak host: {error}")
+        })?;
+        let exe = cwd.join(exe_name);
+        let argv =
+            std::iter::once(exe.as_os_str()).chain(args.into_iter().map(std::ffi::OsStr::new));
+        return flatpak::host_command(&cwd, argv);
+    }
+    let exe = Path::new(game_path).join(exe_name);
     outside_bundle(std::process::Command::new(&exe).args(&args))
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("Could not launch the game: {e}"))
+        .map_err(|e| format!("Could not launch the game: {e}").into())
 }
 
 fn pd3_xbox_crash_reporter_dir(game_path: &Path) -> std::path::PathBuf {
@@ -724,14 +736,18 @@ fn restore_pending_packages(game_path: &str, cfg: &ModEngineConfig) -> Result<()
 fn launch_without_packages(
     game_path: &str,
     cfg: &ModEngineConfig,
-    launch: impl FnOnce() -> Result<(), String>,
-) -> Result<(), String> {
-    hide_package_mods(game_path, cfg)
-        .and_then(|()| launch())
-        .map_err(|error| match restore_pending_packages(game_path, cfg) {
-            Ok(()) => error,
-            Err(restore_error) => format!("{error}. {restore_error}"),
-        })
+    launch: impl FnOnce() -> Result<(), LaunchError>,
+) -> Result<(), LaunchError> {
+    let result = hide_package_mods(game_path, cfg)
+        .map_err(LaunchError::from)
+        .and_then(|()| launch());
+    let Err(LaunchError::Failed(error)) = result else {
+        return result;
+    };
+    match restore_pending_packages(game_path, cfg) {
+        Ok(()) => Err(error.into()),
+        Err(restore_error) => Err(format!("{error}. {restore_error}").into()),
+    }
 }
 
 // Call with the resource write guard held and the game confirmed idle.
@@ -767,18 +783,19 @@ pub async fn launch_game(
     }
     maybe_suppress_crash_reporter(game_id, gs);
     let sisr_issue = crate::commands::sisr::prepare_for_game_launch(s.auto_launch_sisr).await;
-    launch.handoff(|| {
-        launch_with(
-            gs.launcher.as_deref().unwrap_or("steam"),
-            game_def_for_id(game_id)?,
-            game_path,
-            Some(gs.launch_options.as_str()),
-        )
-    })?;
+    let launcher = gs.launcher.as_deref().unwrap_or("steam");
+    let owned_launcher = launcher.to_owned();
+    let game = game_def_for_id(game_id)?;
+    let game_path = game_path.clone();
+    let options = gs.launch_options.clone();
+    run_launch(move || {
+        launch.handoff(|| launch_with(&owned_launcher, game, &game_path, Some(&options)))
+    })
+    .await?;
     crate::commands::analytics::track(
         &app,
         "game_launched",
-        serde_json::json!({ "game": game_id, "launcher": gs.launcher.as_deref().unwrap_or("steam") }),
+        serde_json::json!({ "game": game_id, "launcher": launcher }),
     );
     Ok(sisr_issue)
 }
@@ -811,31 +828,44 @@ pub async fn launch_without_mods(
         launch.bind_hidden_mods(game_path);
     }
     // Held while folders are set aside, so no install writes into one mid-move.
-    let _state = crate::commands::mods::lock_game_state(&app, game_id).await;
-    launch.handoff(|| {
-        if let Some(options) = safe_options {
-            return launch_with(
-                gs.launcher.as_deref().unwrap_or("steam"),
-                game_def_for_id(game_id)?,
-                game_path,
-                Some(&options),
-            );
-        }
-        launch_without_packages(game_path, cfg, || {
-            launch_with(
-                gs.launcher.as_deref().unwrap_or("steam"),
-                game_def_for_id(game_id)?,
-                game_path,
-                Some(gs.launch_options.as_str()),
-            )
+    let state = crate::commands::mods::lock_game_state(&app, game_id).await;
+    let launcher = gs.launcher.as_deref().unwrap_or("steam");
+    let owned_launcher = launcher.to_owned();
+    let game = game_def_for_id(game_id)?;
+    let game_path = game_path.clone();
+    let options = gs.launch_options.clone();
+    run_launch(move || {
+        let _state = state;
+        launch.handoff(|| {
+            if let Some(options) = safe_options {
+                return launch_with(&owned_launcher, game, &game_path, Some(&options));
+            }
+            launch_without_packages(&game_path, cfg, || {
+                launch_with(&owned_launcher, game, &game_path, Some(&options))
+            })
         })
-    })?;
+    })
+    .await?;
     crate::commands::analytics::track(
         &app,
         "launch_without_mods",
-        serde_json::json!({ "game": game_id, "launcher": gs.launcher.as_deref().unwrap_or("steam") }),
+        serde_json::json!({ "game": game_id, "launcher": launcher }),
     );
     Ok(sisr_issue)
+}
+
+async fn run_launch(
+    launch: impl FnOnce() -> Result<(), String> + Send + 'static,
+) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if flatpak::inside() {
+        // The host launch blocks on D-Bus, which panics on an async runtime thread. The worker
+        // also keeps the launch reservation if the IPC request is dropped.
+        return tauri::async_runtime::spawn_blocking(launch)
+            .await
+            .map_err(|error| format!("Could not run the game launch: {error}"))?;
+    }
+    launch()
 }
 
 fn no_mods_launch_options(
@@ -921,6 +951,10 @@ fn process_matches(p: &sysinfo::Process, process_name: &str) -> bool {
 /// Blocking process check, shared with the resource writers that must not run under the game.
 pub(crate) fn game_running(game_id: &str) -> Result<bool, String> {
     let process_names = game_def_for_id(game_id)?.process_names;
+    #[cfg(target_os = "linux")]
+    if flatpak::inside() {
+        return Ok(!flatpak::matching_pids(process_names)?.is_empty());
+    }
     let sys = refresh_process_list()?;
     Ok(sys
         .processes()
@@ -994,8 +1028,14 @@ pub async fn cancel_pending_game_launch(app: AppHandle, game_id: String) -> Resu
 
 #[tauri::command]
 #[specta::specta]
-pub fn stop_game(game_id: String) -> Result<(), String> {
+pub async fn stop_game(game_id: String) -> Result<(), String> {
     let process_names = game_def_for_id(game_id.as_str())?.process_names;
+    #[cfg(target_os = "linux")]
+    if flatpak::inside() {
+        return tauri::async_runtime::spawn_blocking(move || flatpak::kill_games(process_names))
+            .await
+            .map_err(|error| format!("Could not run the Flatpak host process stop: {error}"))?;
+    }
     let sys = refresh_process_list()?;
     for p in sys
         .processes()

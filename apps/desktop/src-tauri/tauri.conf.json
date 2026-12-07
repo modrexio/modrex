@@ -65,11 +65,11 @@
             "deb": {
                 "conflicts": ["pd3-mod-manager"],
                 "replaces": ["pd3-mod-manager"],
-                "desktopTemplate": "linux/main.desktop"
+                "desktopTemplate": "linux/modrex.desktop"
             },
             "rpm": {
                 "obsoletes": ["pd3-mod-manager"],
-                "desktopTemplate": "linux/main.desktop"
+                "desktopTemplate": "linux/modrex.desktop"
             }
         },
         "windows": {

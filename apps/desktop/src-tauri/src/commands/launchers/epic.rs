@@ -1,4 +1,4 @@
-use crate::commands::launchers::types::{GameDef, Launcher};
+use super::types::{GameDef, LaunchError, Launcher};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -28,7 +28,12 @@ impl Launcher for Epic {
         Path::new(game_path).join(".egstore").exists()
     }
 
-    fn launch(&self, game: &GameDef, game_path: &str, _opts: Option<&str>) -> Result<(), String> {
+    fn launch(
+        &self,
+        game: &GameDef,
+        game_path: &str,
+        _opts: Option<&str>,
+    ) -> Result<(), LaunchError> {
         let def = game
             .epic
             .as_ref()
@@ -41,6 +46,7 @@ impl Launcher for Epic {
             "com.epicgames.launcher://apps/{}?action=launch&silent=true",
             record.app_name
         ))
+        .map_err(Into::into)
     }
 }
 

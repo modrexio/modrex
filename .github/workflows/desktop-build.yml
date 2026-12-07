@@ -115,6 +115,22 @@ jobs:
                           throw "Installed version is $installedVersion, expected $expectedVersion"
                       }
 
+                      # Bundling patches the one placeholder in a copy of the build, so the installed
+                      # executable holds one NSIS marker more than the build and no placeholder.
+                      # Modrex only updates itself when it finds that marker.
+                      function Get-MarkerCount($path, $marker) {
+                          $text = [IO.File]::ReadAllText($path, [Text.Encoding]::Latin1)
+                          [regex]::Matches($text, "__TAURI_BUNDLE_TYPE_VAR_$marker").Count
+                      }
+                      $built = Join-Path $env:GITHUB_WORKSPACE 'apps/desktop/src-tauri/target/release/modrex.exe'
+                      $builtUnset = Get-MarkerCount $built 'UNK'
+                      $installedUnset = Get-MarkerCount $executable 'UNK'
+                      $builtNsis = Get-MarkerCount $built 'NSS'
+                      $installedNsis = Get-MarkerCount $executable 'NSS'
+                      if ($builtUnset -ne 1 -or $installedUnset -ne 0 -or $installedNsis -ne $builtNsis + 1) {
+                          throw "Installed executable is not marked as an NSIS install (build: $builtUnset unset, $builtNsis NSIS, installed: $installedUnset unset, $installedNsis NSIS)"
+                      }
+
                       $registration = Get-ItemProperty $uninstallKey
                       if ($registration.DisplayName -ne 'Modrex') {
                           throw "Registered display name is $($registration.DisplayName), expected Modrex"
@@ -298,6 +314,7 @@ jobs:
 
                   (cd appimage && ./"$(basename "$APPIMAGE")" --appimage-extract > /dev/null)
                   WAYLAND_LIBS=(appimage/squashfs-root/usr/lib/libwayland-*.so.*)
+                  cp appimage/squashfs-root/usr/bin/modrex appimage-binary
                   rm -rf appimage/squashfs-root
                   if (( ${#WAYLAND_LIBS[@]} != 0 )); then
                     echo "AppImage still bundles: ${WAYLAND_LIBS[*]}" >&2
@@ -327,9 +344,10 @@ jobs:
                     exit 1
                   fi
 
-                  # Bundling patches the one placeholder in a copy of ../modrex, so the RPM binary
-                  # holds one RPM marker more than that build and no placeholder. How many markers
-                  # the build itself holds depends on the compiler.
+                  # Bundling patches the one placeholder in a copy of ../modrex, so each package's
+                  # binary holds one marker of its own type more than that build and no
+                  # placeholder. How many markers the build itself holds depends on the compiler.
+                  # Modrex only updates itself when it finds that marker.
                   # The rpm2cpio in rpm 4.18 exits 1 after writing the whole payload, so its
                   # status is not used. The signature check above covers the file, and cpio fails
                   # on a truncated payload. grep exits 1 when nothing matches, which pipefail would
@@ -337,21 +355,80 @@ jobs:
                   rpm2cpio "$RPM" > payload.cpio || true
                   cpio -i --quiet --to-stdout ./usr/bin/modrex < payload.cpio > rpm-binary
                   rm -f payload.cpio
-                  if [ ! -s rpm-binary ]; then
-                    echo "No binary could be read from $RPM" >&2
+                  dpkg-deb --fsys-tarfile deb/*.deb | tar -xO usr/bin/modrex > deb-binary
+                  count_marks() { { grep -a -o "__TAURI_BUNDLE_TYPE_VAR_$1" "$2" || [ $? -eq 1 ]; } | wc -l; }
+                  # Counts are assigned before they are compared, so a failed read stops the step.
+                  BUILT_UNSET=$(count_marks UNK ../modrex)
+                  if [ "$BUILT_UNSET" != 1 ]; then
+                    echo "The build does not hold exactly one placeholder" >&2
                     exit 1
                   fi
-                  count_marks() { { grep -a -o "$1" "$2" || [ $? -eq 1 ]; } | wc -l; }
-                  BUILT_RPM_MARKS=$(count_marks __TAURI_BUNDLE_TYPE_VAR_RPM ../modrex)
-                  BUILT_UNSET_MARKS=$(count_marks __TAURI_BUNDLE_TYPE_VAR_UNK ../modrex)
-                  RPM_MARKS=$(count_marks __TAURI_BUNDLE_TYPE_VAR_RPM rpm-binary)
-                  UNSET_MARKS=$(count_marks __TAURI_BUNDLE_TYPE_VAR_UNK rpm-binary)
-                  rm -f rpm-binary
-                  if [ "$BUILT_UNSET_MARKS" != 1 ] || [ "$UNSET_MARKS" != 0 ] ||
-                    [ "$RPM_MARKS" != $((BUILT_RPM_MARKS + 1)) ]; then
-                    echo "RPM binary is not marked as an RPM install" >&2
+                  for PACKAGE in rpm:RPM deb:DEB appimage:APP; do
+                    KIND=${PACKAGE%%:*}
+                    MARKER=${PACKAGE##*:}
+                    if [ ! -s "$KIND-binary" ]; then
+                      echo "No binary could be read from the $KIND package" >&2
+                      exit 1
+                    fi
+                    UNSET=$(count_marks UNK "$KIND-binary")
+                    MARKS=$(count_marks "$MARKER" "$KIND-binary")
+                    BUILT_MARKS=$(count_marks "$MARKER" ../modrex)
+                    if [ "$UNSET" != 0 ] || [ "$MARKS" != $((BUILT_MARKS + 1)) ]; then
+                      echo "The $KIND binary does not carry its $MARKER marker" >&2
+                      exit 1
+                    fi
+                  done
+                  rm -f rpm-binary deb-binary appimage-binary
+
+                  # Source packages install linux/modrex.desktop as it is, so the bundled
+                  # entries must match it byte for byte.
+                  DESKTOP_ENTRY=$GITHUB_WORKSPACE/apps/desktop/src-tauri/linux/modrex.desktop
+                  dpkg-deb --fsys-tarfile deb/*.deb |
+                    tar -xO usr/share/applications/Modrex.desktop > deb-entry
+                  rpm2cpio "$RPM" > payload.cpio || true
+                  cpio -i --quiet --to-stdout ./usr/share/applications/Modrex.desktop \
+                    < payload.cpio > rpm-entry
+                  rm -f payload.cpio
+                  for ENTRY in deb-entry rpm-entry; do
+                    if ! cmp -s "$ENTRY" "$DESKTOP_ENTRY"; then
+                      echo "$ENTRY differs from linux/modrex.desktop" >&2
+                      exit 1
+                    fi
+                  done
+                  rm -f deb-entry rpm-entry
+
+            # Package managers update the copies they install, so distribution packages get the
+            # binary the bundler never marked. The tree mirrors /usr so a package can copy it
+            # into place.
+            - name: Package the unmarked binary
+              working-directory: apps/desktop/src-tauri
+              run: |
+                  set -euo pipefail
+                  STAGE=$RUNNER_TEMP/modrex
+                  install -Dm755 target/release/modrex "$STAGE/bin/modrex"
+                  install -Dm644 linux/modrex.desktop "$STAGE/share/applications/modrex.desktop"
+                  for SIZE in 32 64 128; do
+                    install -Dm644 "icons/${SIZE}x${SIZE}.png" \
+                      "$STAGE/share/icons/hicolor/${SIZE}x${SIZE}/apps/modrex.png"
+                  done
+                  install -Dm644 icons/128x128@2x.png \
+                    "$STAGE/share/icons/hicolor/256x256/apps/modrex.png"
+                  install -Dm644 ../../../LICENSE "$STAGE/share/licenses/modrex/LICENSE"
+                  install -Dm644 ../THIRD_PARTY_LICENSES.md \
+                    "$STAGE/share/licenses/modrex/THIRD_PARTY_LICENSES.md"
+
+                  mkdir -p target/release/bundle/tarball
+                  TARBALL=target/release/bundle/tarball/modrex_x86_64.tar.gz
+                  tar -C "$RUNNER_TEMP" --owner=0 --group=0 --numeric-owner -czf "$TARBALL" modrex
+                  rm -rf "$STAGE"
+
+                  tar -xOzf "$TARBALL" modrex/bin/modrex > packaged-binary
+                  UNSET_MARKS=$({ grep -a -o __TAURI_BUNDLE_TYPE_VAR_UNK packaged-binary || [ $? -eq 1 ]; } | wc -l)
+                  if [ "$UNSET_MARKS" != 1 ] || ! cmp -s packaged-binary target/release/modrex; then
+                    echo "The tarball binary is not the unmarked build" >&2
                     exit 1
                   fi
+                  rm -f packaged-binary
 
             - uses: actions/upload-artifact@v7
               with:
@@ -366,6 +443,11 @@ jobs:
                   path: |
                       apps/desktop/src-tauri/target/release/bundle/rpm/*.rpm
                       apps/desktop/src-tauri/target/release/bundle/rpm/*.sig
+
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: linux-tarball
+                  path: apps/desktop/src-tauri/target/release/bundle/tarball/modrex_x86_64.tar.gz
 
             - uses: actions/upload-artifact@v7
               with:

@@ -1357,14 +1357,22 @@ impl ResourceLaunchGuard {
             .hidden_mods_path = Some(game_path.to_string());
     }
 
-    pub(crate) fn handoff(self, launch: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
-        launch()?;
+    pub(crate) fn handoff(
+        self,
+        launch: impl FnOnce() -> Result<(), crate::commands::launchers::LaunchError>,
+    ) -> Result<(), String> {
+        use crate::commands::launchers::LaunchError;
+
+        let result = launch();
+        if let Err(LaunchError::Failed(error)) = result {
+            return Err(error);
+        }
         let mut launches = self.launches.lock().unwrap_or_else(|e| e.into_inner());
         let pending = launches
             .get_mut(&self.game_id)
             .expect("a preparing launch remains reserved until its guard drops");
         pending.state = PendingGameLaunch::HandedOff;
-        Ok(())
+        result.map_err(|error| error.to_string())
     }
 }
 

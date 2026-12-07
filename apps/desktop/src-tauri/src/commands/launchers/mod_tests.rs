@@ -16,7 +16,7 @@ fn launchers_return_missing_definitions_instead_of_reporting_success() {
         let error = launcher
             .launch(&unsupported, "/nonexistent", None)
             .unwrap_err();
-        assert!(error.contains(name), "{error}");
+        assert!(error.to_string().contains(name), "{error}");
     }
 }
 
@@ -34,10 +34,12 @@ fn manual_launch_reports_missing_executable_and_spawn_failure() {
     let path = temp.path().to_str().unwrap();
     assert!(launch_with("manual", &GAME, path, None)
         .unwrap_err()
+        .to_string()
         .contains("could not be found"));
     fs::write(temp.path().join("broken.exe"), b"not executable").unwrap();
     assert!(launch_with("manual", &GAME, path, None)
         .unwrap_err()
+        .to_string()
         .contains("Could not launch"));
 }
 
@@ -54,9 +56,46 @@ fn vanilla_launch_restores_hidden_packages_when_the_launcher_reports_failure() {
         Err("launcher spawn failed".into())
     })
     .unwrap_err();
-    assert_eq!(error, "launcher spawn failed");
+    assert_eq!(error.to_string(), "launcher spawn failed");
     assert_eq!(fs::read(mods.join("movie-menu.pak")).unwrap(), b"package");
     assert!(!vanilla_dir(path, cfg.primary()).exists());
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn uncertain_vanilla_launch_keeps_packages_hidden_until_cancelled() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().to_str().unwrap();
+    let cfg = pd3_engine();
+    let mods = mods_base(path, cfg.primary());
+    fs::create_dir_all(&mods).unwrap();
+    fs::write(mods.join("movie-menu.pak"), b"package").unwrap();
+    let locks = crate::commands::mods::ResourceLocks::default();
+    let launch = locks.reserve_launch(locks.acquire().await, "pd3").unwrap();
+    launch.bind_hidden_mods(path);
+
+    let error = launch
+        .handoff(|| {
+            launch_without_packages(path, cfg, || {
+                Err(LaunchError::StatusUnknown("Flatpak did not reply".into()))
+            })
+        })
+        .unwrap_err();
+    assert!(error.contains("launch status unknown"));
+    assert!(!mods.exists());
+    let pending = locks.pending_launch("pd3").unwrap();
+    assert_eq!(
+        pending.state,
+        crate::commands::mods::PendingGameLaunch::HandedOff
+    );
+    assert!(locks.reserve_launch(locks.acquire().await, "pd3").is_err());
+    locks
+        .cancel_pending_launch("pd3", &pending, |pending| {
+            restore_pending_packages(pending.hidden_mods_path.as_deref().unwrap(), cfg)
+        })
+        .unwrap();
+    assert!(locks.pending_launch("pd3").is_none());
+    assert_eq!(fs::read(mods.join("movie-menu.pak")).unwrap(), b"package");
 }
 
 #[tokio::test]
@@ -76,7 +115,9 @@ async fn pending_vanilla_reset_restores_the_original_install_and_retains_failed_
     let locks = crate::commands::mods::ResourceLocks::default();
     let launch = locks.reserve_launch(locks.acquire().await, "pd3").unwrap();
     launch.bind_hidden_mods(original);
-    launch.handoff(|| hide_package_mods(original, cfg)).unwrap();
+    launch
+        .handoff(|| hide_package_mods(original, cfg).map_err(Into::into))
+        .unwrap();
     let pending = locks.pending_launch("pd3").unwrap();
     fs::create_dir(&mods).unwrap();
     let error = locks
@@ -171,7 +212,9 @@ async fn an_observed_vanilla_session_retains_its_original_install_until_restore_
     let locks = crate::commands::mods::ResourceLocks::default();
     let launch = locks.reserve_launch(locks.acquire().await, "pd3").unwrap();
     launch.bind_hidden_mods(original);
-    launch.handoff(|| hide_package_mods(original, cfg)).unwrap();
+    launch
+        .handoff(|| hide_package_mods(original, cfg).map_err(Into::into))
+        .unwrap();
     let pending = locks.pending_launch("pd3").unwrap();
     assert_eq!(locks.observe_launch("pd3", Some(&pending), true), None);
     assert!(locks.pending_launch("pd3").is_none());

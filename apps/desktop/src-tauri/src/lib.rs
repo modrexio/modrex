@@ -157,6 +157,7 @@ fn ipc_builder() -> tauri_specta::Builder<tauri::Wry> {
             commands::launchers::open_data_folder,
             commands::launchers::open_app_folder,
             // updater
+            commands::updater::app_updates_supported,
             commands::updater::check_for_update,
             commands::updater::set_update_channel,
             commands::settings::get_update_channel,
@@ -210,6 +211,10 @@ pub fn run() {
     #[cfg(desktop)]
     {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            #[cfg(target_os = "linux")]
+            if commands::launchers::flatpak::handle_ownership_probe(&argv) {
+                return;
+            }
             // Not argv itself, it can carry an nxm:// URL with a real download token.
             log::info!("second instance launched with {} arg(s)", argv.len());
             // A second launch is the user asking for the app, so surface the existing window.
@@ -279,12 +284,20 @@ pub fn run() {
                 windows_fullscreen::install(&window)?;
             }
 
+            // An unmarked Linux release comes from a package that installs its own desktop
+            // entry. A handler written here would name this binary's absolute path, which
+            // bypasses a Nix wrapper and cannot start a Flatpak from the host.
             #[cfg(desktop)]
-            for scheme in ["nxm", "modrex"] {
-                // Linux registration shells out to xdg-mime and update-desktop-database,
-                // which are not on every system. Losing deep links beats refusing to start.
-                if let Err(e) = app.deep_link().register(scheme) {
-                    log::warn!("could not register the {scheme} scheme: {e}");
+            let package_installed = cfg!(all(target_os = "linux", not(debug_assertions)))
+                && tauri::utils::platform::bundle_type().is_none();
+            #[cfg(desktop)]
+            if !package_installed {
+                for scheme in ["nxm", "modrex"] {
+                    // Linux registration shells out to xdg-mime and update-desktop-database,
+                    // which are not on every system. Losing deep links beats refusing to start.
+                    if let Err(e) = app.deep_link().register(scheme) {
+                        log::warn!("could not register the {scheme} scheme: {e}");
+                    }
                 }
             }
 
@@ -336,6 +349,28 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
 
+    // The single instance plugin claims its bus name during build, before run creates the windows.
+    #[cfg(target_os = "linux")]
+    if let Err(error) =
+        commands::launchers::flatpak::verify_single_instance(&app.config().identifier)
+    {
+        use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+
+        log::error!("{error}");
+        // GTK needs its main context to dispatch the dialog while startup is blocked.
+        let dialog_loop = glib::MainLoop::new(None, false);
+        let dismiss = dialog_loop.clone();
+        app.dialog()
+            .message(error)
+            .kind(MessageDialogKind::Error)
+            .show(move |_| {
+                glib::idle_add_once(move || dismiss.quit());
+            });
+        dialog_loop.run();
+        app.cleanup_before_exit();
+        std::process::exit(1);
+    }
+
     commands::settings::migrate_from_old_identifier(app.handle());
     commands::analytics::start(app.handle());
 
@@ -369,7 +404,7 @@ pub fn run() {
     // A holding build's renderer asks after its startup gate instead, so this check cannot
     // raise the pop-up during an update on open.
     #[cfg(not(debug_assertions))]
-    if !holding {
+    if !holding && commands::updater::supports_app_updates() {
         let handle = app.handle().clone();
         tauri::async_runtime::spawn(async move {
             if let Err(e) = commands::updater::check_for_update(handle).await {

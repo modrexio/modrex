@@ -1,0 +1,9 @@
+[Desktop Entry]
+Categories=
+Exec=modrex %u
+StartupWMClass=modrex
+Icon=modrex
+Name=Modrex
+Terminal=false
+Type=Application
+MimeType=x-scheme-handler/nxm;x-scheme-handler/modrex
