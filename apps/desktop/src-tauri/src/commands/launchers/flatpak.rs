@@ -157,8 +157,10 @@ fn parse_ps_row(line: &str) -> Option<HostProcess<'_>> {
 
 fn run_host_tool(tool: &str, args: &[&str]) -> Result<Vec<u8>, String> {
     let mut command = tokio::process::Command::new("flatpak-spawn");
+    // flatpak-spawn otherwise starts the tool in Modrex's own working directory, which can
+    // exist only inside the sandbox, and the host then refuses to run it.
     command
-        .args(["--host", "--env=LC_ALL=C", tool])
+        .args(["--host", "--directory=/", "--env=LC_ALL=C", tool])
         .args(args)
         .stdin(std::process::Stdio::null())
         .kill_on_drop(true);
