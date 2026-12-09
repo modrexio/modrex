@@ -5,7 +5,7 @@ import { readFileSync } from 'fs'
 
 const WORKFLOW = '.github/workflows/translation-status.yml'
 const DEPENDENCY = /"@shulha\/lexmit": "([^"]+)"/
-const TAG = /^\s*uses:\s*ShulhaOleh\/lexmit\/\.github\/workflows\/translation-status\.yml@v(\S+)/m
+const TAG = /^\s*uses:\s*lexmit\/lexmit\/\.github\/workflows\/translation-status\.yml@v(\S+)/m
 
 function fail(message: string): never {
     console.error(`lexmit check failed: ${message}`)

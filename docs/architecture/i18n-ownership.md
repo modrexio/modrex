@@ -1,7 +1,7 @@
 # Translation ownership
 
-Modrex's translation tooling is [lexmit](https://github.com/ShulhaOleh/lexmit). Its
-[ownership guide](https://github.com/ShulhaOleh/lexmit/blob/main/docs/ownership.md) defines the
+Modrex's translation tooling is [lexmit](https://github.com/lexmit/lexmit). Its
+[ownership guide](https://github.com/lexmit/lexmit/blob/main/docs/ownership.md) defines the
 three states, who may change what, and which check answers which question. This page covers how
 Modrex wires it in.
 
