@@ -1,4 +1,4 @@
-import { parseSourceValue, parseTargetValue, usableTargetText } from '@shulha/lexmit/runtime'
+import { parseSourceValue, parseTargetValue, usableTargetText } from '@lexmit/lexmit/runtime'
 
 export type TranslationBundle = { [key: string]: string | TranslationBundle }
 

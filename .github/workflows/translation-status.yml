@@ -18,8 +18,8 @@ permissions:
 
 jobs:
     update-readme:
-        # Must name the @shulha/lexmit version pinned in package-json, enforced by check-lexmit.
-        uses: lexmit/lexmit/.github/workflows/translation-status.yml@v0.3.0
+        # Must name the @lexmit/lexmit version pinned in package-json, enforced by check-lexmit.
+        uses: lexmit/lexmit/.github/workflows/translation-status.yml@v0.5.0
         permissions:
             contents: write
         with:

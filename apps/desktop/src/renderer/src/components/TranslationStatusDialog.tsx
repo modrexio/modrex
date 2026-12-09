@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import { ExternalLink } from 'lucide-react'
-import { localeNativeName } from '@shulha/lexmit/runtime'
+import { localeNativeName } from '@lexmit/lexmit/runtime'
 import contributorData from '../../../../translation-contributors.generated.json'
 import { api } from '../api'
 import { getLocale, t } from '../i18n'
