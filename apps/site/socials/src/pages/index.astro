@@ -1,0 +1,194 @@
+---
+import { Font } from 'astro:assets'
+import logo from '../../../public/icon.png?url'
+import bluesky from '../../../public/icons/bluesky.svg?url'
+import discord from '../../../public/icons/discord.svg?url'
+import github from '../../../public/icons/github.svg?url'
+import instagram from '../../../public/icons/instagram.svg?url'
+import linkedin from '../../../public/icons/linkedin.svg?url'
+import nexusmods from '../../../public/icons/nexusmods.svg?url'
+import x from '../../../public/icons/x.svg?url'
+import '../../../src/styles/global.css'
+
+const socials = [
+    { name: 'Discord', href: 'https://modrex.net/discord', icon: discord },
+    { name: 'Bluesky', href: 'https://bsky.app/profile/modrex.net', icon: bluesky },
+    { name: 'X', href: 'https://x.com/modrexio', icon: x },
+    { name: 'Instagram', href: 'https://www.instagram.com/modrexio/', icon: instagram },
+    { name: 'LinkedIn', href: 'https://www.linkedin.com/company/modrex', icon: linkedin },
+    { name: 'GitHub', href: 'https://github.com/modrexio/modrex', icon: github },
+    { name: 'Nexus Mods', href: 'https://www.nexusmods.com/site/mods/2157', icon: nexusmods },
+]
+
+const title = 'Modrex Socials'
+const description = 'Official links to Modrex accounts and the Discord community.'
+const canonicalUrl = new URL('/', Astro.site).href
+---
+
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <meta name="theme-color" content="#131313" />
+        <title>{title}</title>
+        <meta name="description" content={description} />
+        <link rel="canonical" href={canonicalUrl} />
+        <link rel="icon" href={logo} type="image/png" />
+        <link rel="apple-touch-icon" href={logo} />
+        <meta property="og:type" content="website" />
+        <meta property="og:title" content={title} />
+        <meta property="og:description" content={description} />
+        <meta property="og:url" content={canonicalUrl} />
+        <meta property="og:image" content={new URL(logo, canonicalUrl).href} />
+        <meta property="og:image:alt" content="Modrex logo" />
+        <Font cssVariable="--font-bebas-neue" preload />
+    </head>
+    <body>
+        <main class="wrap socials">
+            <div class="directory">
+                <header>
+                    <img class="logo" src={logo} alt="" width="80" height="80" />
+                    <h1>
+                        <span class="modrex-wordmark">
+                            MOD<span>REX</span>
+                        </span>{' '}
+                        Socials
+                    </h1>
+                </header>
+
+                <nav aria-label="Modrex socials">
+                    <ul>
+                        {socials.map(({ name, href, icon }) => (
+                            <li>
+                                <a class="social-link" href={href}>
+                                    <span
+                                        class="social-icon"
+                                        style={`--social-icon: url("${icon}")`}
+                                        aria-hidden="true"
+                                    />
+                                    {name}
+                                    <span class="link-arrow" aria-hidden="true">
+                                        <i data-lucide="arrow-up-right" />
+                                    </span>
+                                </a>
+                            </li>
+                        ))}
+                    </ul>
+                </nav>
+
+                <a class="home-link" href="https://modrex.net/">
+                    Back to modrex.net
+                </a>
+            </div>
+        </main>
+    </body>
+</html>
+
+<script>
+    import { ArrowUpRight, createIcons } from 'lucide'
+
+    createIcons({ icons: { ArrowUpRight } })
+</script>
+
+<style>
+    .socials {
+        display: grid;
+        min-height: 100dvh;
+        place-items: center;
+        padding-block: clamp(var(--space-8), 7vw, var(--space-16));
+    }
+
+    .directory {
+        width: 100%;
+        max-width: 440px;
+        text-align: center;
+    }
+
+    header {
+        margin-bottom: var(--space-8);
+    }
+
+    .logo {
+        margin: 0 auto var(--space-4);
+    }
+
+    h1 {
+        margin: 0;
+        font-family: var(--font-display);
+        font-size: var(--text-3xl);
+        font-weight: var(--weight-normal);
+        letter-spacing: var(--tracking-display);
+        line-height: var(--leading-none);
+    }
+
+    ul {
+        display: grid;
+        gap: var(--space-2);
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+
+    .social-link {
+        display: flex;
+        align-items: center;
+        gap: var(--space-4);
+        min-height: 56px;
+        padding: var(--space-3) var(--space-4);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-lg);
+        background: var(--color-surface-raised);
+        color: var(--color-text);
+        font-size: var(--text-base);
+        font-weight: var(--weight-semibold);
+        text-align: left;
+    }
+
+    .social-link:hover {
+        border-color: var(--accent-tint-30);
+        background: var(--color-surface-hover);
+        color: var(--color-text);
+    }
+
+    .social-icon {
+        display: block;
+        flex: 0 0 20px;
+        height: 20px;
+        background: currentColor;
+        mask: var(--social-icon) center / contain no-repeat;
+    }
+
+    .link-arrow {
+        margin-left: auto;
+        color: var(--text-secondary);
+        transition: var(--transition-colors);
+    }
+
+    .link-arrow i,
+    .link-arrow :global(svg) {
+        display: block;
+        width: 16px;
+        height: 16px;
+    }
+
+    .social-link:hover .link-arrow {
+        color: var(--color-accent-bright);
+    }
+
+    .home-link {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        margin-top: var(--space-3);
+        padding-inline: var(--space-2);
+        color: var(--text-secondary);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+    }
+
+    a:focus-visible {
+        outline: 2px solid var(--color-accent-bright);
+        outline-offset: 2px;
+    }
+</style>

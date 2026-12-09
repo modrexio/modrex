@@ -5,14 +5,16 @@
     "scripts": {
         "dev": "astro dev",
         "build": "astro build",
+        "dev-socials": "astro dev --root socials",
+        "build-socials": "astro build --root socials",
         "preview": "astro preview",
         "typecheck": "astro check",
         "typecheck:functions": "tsc -p functions/tsconfig.json",
         "check-legal-dates": "bun scripts/check-legal-dates.mts",
         "test": "vitest",
         "test:run": "vitest run",
-        "lint": "eslint src/",
-        "lint:fix": "eslint src/ --fix",
+        "lint": "eslint src/ socials/src/",
+        "lint:fix": "eslint src/ socials/src/ --fix",
         "format": "bun fmt --no-script .",
         "format:check": "bun fmt --no-script --check ."
     },
