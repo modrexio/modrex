@@ -30,3 +30,16 @@ functions/         ← Cloudflare Pages Functions (analytics proxy at /api/colle
 ## Deployment
 
 Cloudflare Pages deploys automatically on every push to `main` — no manual step needed. The `functions/` directory is picked up by Cloudflare's own build step alongside the static output.
+
+## Socials
+
+`bun dev-socials` serves the directory at `/`. `bun build-socials` writes the static site to `socials/dist/`.
+
+Deploy `socials.modrex.net` as its own Pages project from this repository.
+
+| Cloudflare Pages setting  | Value                                                                            |
+| ------------------------- | -------------------------------------------------------------------------------- |
+| Root directory            | `apps/site/socials`                                                              |
+| Build command             | `bun install --cwd ../../.. --frozen-lockfile && bun run --cwd .. build-socials` |
+| Build output directory    | `dist`                                                                           |
+| `SKIP_DEPENDENCY_INSTALL` | `1`                                                                              |

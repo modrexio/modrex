@@ -1,4 +1,4 @@
-import { defineConfig, fontProviders } from 'astro/config'
+import { defineConfig } from 'astro/config'
 
 // Syntax theme built from the Modrex color tokens (tokens/colors.css): commands
 // and keywords in accent-bright orange, operators muted, everything else the
@@ -38,6 +38,7 @@ import mdx from '@astrojs/mdx'
 import sitemap from '@astrojs/sitemap'
 import starlight from '@astrojs/starlight'
 import tailwindcss from '@tailwindcss/vite'
+import { siteFonts } from './fonts.mts'
 import devSearch from './src/integrations/dev-search'
 
 const previewNumber = process.env.SITE_PREVIEW_PR
@@ -49,34 +50,7 @@ const base = previewNumber ? `/pr/${previewNumber}/` : '/'
 export default defineConfig({
     site: previewNumber ? 'https://site-preview.modrex.net' : 'https://modrex.net',
     base,
-    fonts: [
-        {
-            provider: fontProviders.local(),
-            name: 'Bebas Neue',
-            cssVariable: '--font-bebas-neue',
-            fallbacks: ['Oswald', 'Arial Narrow', 'sans-serif'],
-            options: {
-                variants: [
-                    {
-                        src: ['./src/assets/fonts/bebas-neue-latin-400-normal.woff2'],
-                        weight: 400,
-                        style: 'normal',
-                        unicodeRange: [
-                            'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD',
-                        ],
-                    },
-                    {
-                        src: ['./src/assets/fonts/bebas-neue-latin-ext-400-normal.woff2'],
-                        weight: 400,
-                        style: 'normal',
-                        unicodeRange: [
-                            'U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF',
-                        ],
-                    },
-                ],
-            },
-        },
-    ],
+    fonts: siteFonts,
     integrations: [
         starlight({
             title: 'Modrex',
