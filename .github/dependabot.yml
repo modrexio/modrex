@@ -77,7 +77,7 @@ updates:
       labels:
           - dependencies
       ignore:
-          - dependency-name: 'ShulhaOleh/lexmit*'
+          - dependency-name: 'lexmit/lexmit*'
       groups:
           actions-all:
               patterns:
@@ -86,7 +86,7 @@ updates:
     - package-ecosystem: github-actions
       directory: /.github/workflows
       patterns:
-          - 'ShulhaOleh/lexmit*'
+          - 'lexmit/lexmit*'
       multi-ecosystem-group: lexmit
 
     - package-ecosystem: rust-toolchain
