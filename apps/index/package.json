@@ -25,10 +25,10 @@
     },
     "dependencies": {
         "@modrex/games": "workspace:*",
-        "@neondatabase/serverless": "^1.2.1"
+        "@neondatabase/serverless": "^1.2.2"
     },
     "devDependencies": {
-        "@electric-sql/pglite": "^0.6.0",
+        "@electric-sql/pglite": "^0.6.1",
         "@types/adm-zip": "^0.6.0",
         "@types/better-sqlite3": "^9.6.0",
         "@types/bun": "^1.4.5",

@@ -65,9 +65,9 @@
         "prepare": "husky"
     },
     "devDependencies": {
-        "@commitlint/cli": "21.2.4",
-        "@commitlint/config-conventional": "21.2.4",
-        "@commitlint/types": "21.2.3",
+        "@commitlint/cli": "21.3.0",
+        "@commitlint/config-conventional": "21.3.0",
+        "@commitlint/types": "21.3.0",
         "@types/bun": "^1.4.5",
         "husky": "^9.1.7",
         "typescript": "7.0.2"
