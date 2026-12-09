@@ -1,5 +1,5 @@
 import { GAMES } from '@modrex/games'
-import { localeNativeName } from '@shulha/lexmit/runtime'
+import { localeNativeName } from '@lexmit/lexmit/runtime'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import {

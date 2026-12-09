@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { error as logError } from '@tauri-apps/plugin-log'
-import { parseSourceValue, parseTargetValue, resolveTargetValue } from '@shulha/lexmit/runtime'
+import { parseSourceValue, parseTargetValue, resolveTargetValue } from '@lexmit/lexmit/runtime'
 import en from './i18n/en.json'
 import { LOCALE_IDS, isLocaleId, loadLocaleBundle, matchLocale, type LocaleId } from './locales'
 

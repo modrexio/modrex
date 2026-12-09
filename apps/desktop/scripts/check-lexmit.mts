@@ -4,7 +4,7 @@ import { readFileSync } from 'fs'
 // workflow at the tag in translation-status.yml, so both must name the same version.
 
 const WORKFLOW = '.github/workflows/translation-status.yml'
-const DEPENDENCY = /"@shulha\/lexmit": "([^"]+)"/
+const DEPENDENCY = /"@lexmit\/lexmit": "([^"]+)"/
 const TAG = /^\s*uses:\s*lexmit\/lexmit\/\.github\/workflows\/translation-status\.yml@v(\S+)/m
 
 function fail(message: string): never {
@@ -19,12 +19,12 @@ function read(path: string, pattern: RegExp, what: string) {
     return version
 }
 
-const dependency = read('apps/desktop/package.json', DEPENDENCY, '@shulha/lexmit')
+const dependency = read('apps/desktop/package.json', DEPENDENCY, '@lexmit/lexmit')
 const tag = read(WORKFLOW, TAG, 'the lexmit workflow tag')
 
 if (dependency !== tag) {
     fail(
-        `apps/desktop/package.json pins @shulha/lexmit ${dependency}, but ` +
+        `apps/desktop/package.json pins @lexmit/lexmit ${dependency}, but ` +
             `${WORKFLOW} calls v${tag}. Set both to the same version.`
     )
 }
