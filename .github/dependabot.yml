@@ -24,7 +24,7 @@ updates:
           - dependency-name: typescript
             update-types:
                 - version-update:semver-major
-          - dependency-name: '@shulha/lexmit'
+          - dependency-name: '@lexmit/lexmit'
       groups:
           npm-all:
               patterns:
@@ -36,7 +36,7 @@ updates:
     - package-ecosystem: bun
       directory: /apps/desktop
       patterns:
-          - '@shulha/lexmit'
+          - '@lexmit/lexmit'
       multi-ecosystem-group: lexmit
 
     - package-ecosystem: cargo

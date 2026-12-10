@@ -292,7 +292,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ---
 
-### simple-icons 16.38.1
+### simple-icons 16.40.0
 
 **License:** CC0-1.0
 
@@ -355,7 +355,7 @@ PERFORMANCE OF THIS SOFTWARE.
 
 ---
 
-### lucide-react 1.81.0
+### lucide-react 1.88.0
 
 **License:** ISC
 
@@ -545,7 +545,53 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ---
 
-### @radix-ui/number 1.1.3
+### @lexmit/lexmit 0.5.0
+
+**License:** MIT
+
+```
+Copyright (c) 2026 Oleh Shulha
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+---
+
+### @radix-ui/env-check 0.0.2
+
+**License:** MIT
+
+```
+MIT License
+
+Copyright (c) 2022 WorkOS
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+---
+
+### @radix-ui/number 1.1.4
 
 **License:** MIT
 
@@ -605,7 +651,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-arrow 1.1.17
+### @radix-ui/react-arrow 1.1.18
 
 **License:** MIT
 
@@ -635,7 +681,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-collection 1.2.0
+### @radix-ui/react-collection 1.2.1
 
 **License:** MIT
 
@@ -755,7 +801,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-direction 1.2.0
+### @radix-ui/react-direction 1.2.1
 
 **License:** MIT
 
@@ -905,7 +951,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-popover 1.3.1
+### @radix-ui/react-popover 1.3.2
 
 **License:** MIT
 
@@ -935,7 +981,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-popper 1.4.0
+### @radix-ui/react-popper 1.4.1
 
 **License:** MIT
 
@@ -1055,7 +1101,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-roving-focus 1.2.1
+### @radix-ui/react-roving-focus 1.2.2
 
 **License:** MIT
 
@@ -1085,7 +1131,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-select 2.4.1
+### @radix-ui/react-select 2.4.2
 
 **License:** MIT
 
@@ -1115,7 +1161,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-slider 1.6.1
+### @radix-ui/react-slider 1.6.2
 
 **License:** MIT
 
@@ -1175,7 +1221,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-tabs 1.2.1
+### @radix-ui/react-tabs 1.2.2
 
 **License:** MIT
 
@@ -1205,7 +1251,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-tooltip 1.4.1
+### @radix-ui/react-tooltip 1.4.2
 
 **License:** MIT
 
@@ -1325,7 +1371,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-use-is-hydrated 0.1.3
+### @radix-ui/react-use-is-hydrated 0.1.4
 
 **License:** MIT
 
@@ -1385,7 +1431,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-use-rect 1.1.4
+### @radix-ui/react-use-rect 1.1.5
 
 **License:** MIT
 
@@ -1415,7 +1461,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-use-size 1.1.5
+### @radix-ui/react-use-size 1.1.6
 
 **License:** MIT
 
@@ -1445,7 +1491,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-visually-hidden 1.2.13
+### @radix-ui/react-visually-hidden 1.2.14
 
 **License:** MIT
 
@@ -1475,7 +1521,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/rect 1.1.3
+### @radix-ui/rect 1.1.4
 
 **License:** MIT
 
@@ -1501,22 +1547,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-```
-
----
-
-### @shulha/lexmit 0.3.0
-
-**License:** MIT
-
-```
-Copyright (c) 2026 Oleh Shulha
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
 ---
@@ -4379,7 +4409,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ---
 
-### tailwind-merge 3.7.1
+### tailwind-merge 3.7.3
 
 **License:** MIT
 
@@ -4965,7 +4995,7 @@ Agreement.
 
 ## Apache License 2.0
 
-Used by: target-lexicon 0.12.16
+Used by: target-lexicon 0.12.16, target-lexicon 0.13.5
 
 ```
 
@@ -6348,9 +6378,48 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 
 ---
 
+## BSD 2-Clause "Simplified" License
+
+Used by: zstd-sys 2.2.0+zstd.1.6.0
+
+```
+The decoders for legacy formats, in zstd/lib/legacy/, include code under the
+2-clause BSD license:
+
+BSD 2-Clause License
+
+Copyright (C) 2013-2016, Yann Collet.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+    * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+```
+
+---
+
 ## BSD 3-Clause "New" or "Revised" License
 
-Used by: zstd-safe 8.2.0, zstd-sys 2.1.2+zstd.1.5.7, zstd 0.14.3
+Used by: zstd-safe 8.4.0, zstd-sys 2.2.0+zstd.1.6.0, zstd 0.14.5
 
 ```
 BSD 3-Clause License
@@ -7250,7 +7319,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## MIT License
 
-Used by: cc 1.2.64, cfg-if 1.0.4, filetime 0.2.30, find-msvc-tools 0.1.9, jobserver 0.1.34, openssl-probe 0.2.1, pkg-config 0.3.33, socket2 0.6.5, toml_datetime 0.6.3
+Used by: cc 1.2.64, cfg-if 1.0.4, filetime 0.2.30, find-msvc-tools 0.1.9, jobserver 0.1.34, openssl-probe 0.2.1, pkg-config 0.3.34, socket2 0.6.5, toml_datetime 0.6.3
 
 ```
 Copyright (c) 2014 Alex Crichton
@@ -8845,7 +8914,7 @@ THE SOFTWARE.
 
 ## MIT License
 
-Used by: md-5 0.11.0, sha1 0.11.0, sha2 0.11.1
+Used by: md-5 0.11.0, sha1 0.11.0, sha2 0.11.3
 
 ```
 Copyright (c) 2016-2026 The RustCrypto Project Developers
@@ -10076,7 +10145,7 @@ THE SOFTWARE.
 
 ## MIT License
 
-Used by: cfg-expr 0.15.8
+Used by: cfg-expr 0.15.8, cfg-expr 0.20.11
 
 ```
 Copyright (c) 2019 Embark Studios
@@ -12547,7 +12616,7 @@ SOFTWARE.
 
 ## MIT License
 
-Used by: jmap 0.1.0, oodle_loader 0.2.3, repak 0.2.3, retoc 0.1.5, ser-hex 0.1.0, modrex 0.17.0, modrex-game-package 0.0.0, brotli-decompressor 5.0.3, brotli-decompressor 6.0.1, cargo_toml 1.0.1, chrono 0.4.45, dlopen2 0.8.2, dlopen2_derive 0.4.3, dpi 0.1.2, minisign-verify 0.3.0, pariter 0.5.1, siphasher 1.0.3, specta-macros 2.0.0-rc.25, specta-serde 0.0.12, specta-typescript 0.0.12, specta-util 0.0.12, specta 2.0.0-rc.25, tauri-plugin-deep-link 2.6.1, tauri-plugin-dialog 2.8.4, tauri-plugin-fs 2.7.1, tauri-plugin-log 2.10.2, tauri-plugin-single-instance 2.5.3, tauri-plugin-updater 2.14.1, tauri-plugin 2.7.1, tauri-specta-macros 2.0.0-rc.25, tauri-specta 2.0.0-rc.25, unrar_sys 0.5.8, webview2-com-macros 0.8.1, webview2-com-sys 0.39.1, webview2-com 0.39.1, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.2.1, windows-numerics 0.3.1, windows-registry 0.6.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.52.0, windows-sys 0.59.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows-version 0.1.7, windows 0.62.2, windows_x86_64_gnu 0.52.6, windows_x86_64_msvc 0.52.6
+Used by: jmap 0.1.0, oodle_loader 0.2.3, repak 0.2.3, retoc 0.1.5, ser-hex 0.1.0, modrex 0.17.0, modrex-game-package 0.0.0, brotli-decompressor 5.0.3, brotli-decompressor 6.0.1, cargo_toml 1.0.1, chrono 0.4.45, dlopen2 0.8.2, dlopen2_derive 0.4.3, dpi 0.1.2, minisign-verify 0.3.0, pariter 0.5.1, siphasher 1.0.3, specta-macros 2.0.0-rc.25, specta-serde 0.0.12, specta-typescript 0.0.12, specta-util 0.0.12, specta 2.0.0-rc.25, tauri-plugin-deep-link 2.6.1, tauri-plugin-dialog 2.8.4, tauri-plugin-fs 2.7.1, tauri-plugin-log 2.10.2, tauri-plugin-single-instance 2.5.3, tauri-plugin-updater 2.14.1, tauri-plugin 2.7.1, tauri-specta-macros 2.0.0-rc.25, tauri-specta 2.0.0-rc.25, unrar_sys 0.5.8, webview2-com-macros 0.8.1, webview2-com-sys 0.39.1, webview2-com 0.39.1, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.101.0, windows-link 0.2.1, windows-numerics 0.3.1, windows-registry 0.6.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.101.0, windows-sys 0.52.0, windows-sys 0.59.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows-version 0.1.7, windows 0.62.2, windows_x86_64_gnu 0.52.6, windows_x86_64_msvc 0.52.6
 
 ```
 MIT License
@@ -12830,7 +12899,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## MIT License
 
-Used by: adler2 2.0.1, anyhow 1.0.102, async-channel 2.5.0, async-executor 1.14.0, async-io 2.6.0, async-lock 3.4.2, async-process 2.5.0, async-signal 0.2.14, async-task 4.7.1, async-trait 0.1.89, atomic-waker 1.1.2, blocking 1.6.2, camino 1.2.4, cargo-platform 0.1.9, cargo_metadata 0.19.2, concurrent-queue 2.5.0, displaydoc 0.2.6, dtoa 1.0.11, dyn-clone 1.0.20, endi 1.1.1, erased-serde 0.4.10, event-listener-strategy 0.5.4, event-listener 5.4.1, fastrand 2.4.1, futures-lite 2.6.1, itoa 1.0.18, linux-raw-sys 0.12.1, once_cell 1.21.4, ordered-stream 0.2.0, parking 2.2.1, paste 1.0.15, pin-project-lite 0.2.17, piper 0.2.5, polling 3.11.0, portable-atomic 1.15.0, proc-macro-crate 1.3.1, proc-macro-crate 2.0.2, proc-macro-crate 3.5.0, proc-macro2 1.0.106, quote 1.0.46, rustix 1.1.4, rustversion 1.0.22, semver 1.0.28, serde-untagged 0.1.9, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_derive_internals 0.29.1, serde_json 1.0.154, serde_repr 0.1.20, servo_arc 0.4.3, servo_arc 0.5.0, syn 1.0.109, syn 2.0.118, syn 3.0.3, system-deps 6.2.2, thiserror-impl 1.0.69, thiserror-impl 2.0.21, thiserror 1.0.69, thiserror 2.0.21, typed-path 0.12.3, typed-path 0.13.0, typeid 1.0.3, unicode-ident 1.0.24, unrar 0.5.8, utf-8 0.7.6, utf8-zero 0.8.1, x11-dl 2.21.0, x11 2.21.0, zmij 1.0.21, zvariant_utils 4.2.0
+Used by: adler2 2.0.1, anyhow 1.0.102, async-channel 2.5.0, async-executor 1.14.0, async-io 2.6.0, async-lock 3.4.2, async-process 2.5.0, async-signal 0.2.14, async-task 4.7.1, async-trait 0.1.89, atomic-waker 1.1.2, blocking 1.6.2, camino 1.2.4, cargo-platform 0.1.9, cargo_metadata 0.19.2, concurrent-queue 2.5.0, displaydoc 0.2.6, dtoa 1.0.11, dyn-clone 1.0.20, endi 1.1.1, erased-serde 0.4.10, event-listener-strategy 0.5.4, event-listener 5.4.1, fastrand 2.4.1, futures-lite 2.6.1, itoa 1.0.18, linux-raw-sys 0.12.1, once_cell 1.21.4, ordered-stream 0.2.0, parking 2.2.1, paste 1.0.15, pin-project-lite 0.2.17, piper 0.2.5, polling 3.11.0, portable-atomic 1.15.0, proc-macro-crate 1.3.1, proc-macro-crate 2.0.2, proc-macro-crate 3.5.0, proc-macro2 1.0.106, quote 1.0.46, rustix 1.1.4, rustversion 1.0.22, semver 1.0.28, serde-untagged 0.1.9, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_derive_internals 0.29.1, serde_json 1.0.156, serde_repr 0.1.20, servo_arc 0.4.3, servo_arc 0.5.0, syn 1.0.109, syn 2.0.118, syn 3.0.3, system-deps 6.2.2, system-deps 9.0.1, thiserror-impl 1.0.69, thiserror-impl 2.0.21, thiserror 1.0.69, thiserror 2.0.21, typed-path 0.12.3, typed-path 0.13.0, typeid 1.0.3, unicode-ident 1.0.24, unrar 0.5.8, utf-8 0.7.6, utf8-zero 0.8.1, x11-dl 2.21.0, x11 2.21.0, zmij 1.0.21, zvariant_utils 4.2.0
 
 ```
 Permission is hereby granted, free of charge, to any
@@ -12951,7 +13020,7 @@ SOFTWARE
 
 ## MIT License
 
-Used by: atk-sys 0.18.2, atk 0.18.2, cairo-rs 0.18.5, cairo-sys-rs 0.18.2, gdk-pixbuf-sys 0.18.0, gdk-pixbuf 0.18.5, gdk-sys 0.18.2, gdk 0.18.2, gdkwayland-sys 0.18.2, gdkx11-sys 0.18.2, gdkx11 0.18.2, gio-sys 0.18.1, gio 0.18.4, glib-macros 0.18.5, glib-sys 0.18.1, glib 0.18.5, gobject-sys 0.18.0, gtk-sys 0.18.2, gtk3-macros 0.18.2, gtk 0.18.2, pango-sys 0.18.0, pango 0.18.3
+Used by: atk-sys 0.18.2, atk 0.18.2, cairo-rs 0.18.5, cairo-sys-rs 0.18.2, gdk-pixbuf-sys 0.18.0, gdk-pixbuf 0.18.5, gdk-sys 0.18.2, gdk 0.18.2, gdkwayland-sys 0.18.2, gdkx11-sys 0.18.2, gdkx11 0.18.2, gio-sys 0.18.1, gio 0.18.4, glib-macros 0.18.5, glib-macros 0.22.11, glib-sys 0.18.1, glib-sys 0.22.11, glib 0.18.5, glib 0.22.11, gobject-sys 0.18.0, gobject-sys 0.22.9, gtk-sys 0.18.2, gtk3-macros 0.18.2, gtk 0.18.2, pango-sys 0.18.0, pango 0.18.3
 
 ```
 Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -13119,7 +13188,7 @@ SOFTWARE.
 
 ## MIT License
 
-Used by: zip 9.7.3
+Used by: zip 9.9.0
 
 ```
 The MIT License (MIT)
@@ -13325,7 +13394,7 @@ SOFTWARE.
 
 ## MIT License
 
-Used by: sysinfo 0.40.4
+Used by: sysinfo 0.40.5
 
 ```
 The MIT License (MIT)
