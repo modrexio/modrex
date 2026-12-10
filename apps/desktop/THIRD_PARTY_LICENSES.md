@@ -4965,7 +4965,7 @@ Agreement.
 
 ## Apache License 2.0
 
-Used by: target-lexicon 0.12.16, target-lexicon 0.13.5
+Used by: target-lexicon 0.12.16
 
 ```
 
@@ -6038,7 +6038,7 @@ limitations under the License.
 
 ## Apache License 2.0
 
-Used by: dpi 0.1.2, tao 0.38.0
+Used by: dpi 0.1.2, tao 0.37.1
 
 ```
 Apache License
@@ -7154,7 +7154,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## MIT License
 
-Used by: string_cache 0.11.0, string_cache_codegen 0.11.2
+Used by: string_cache 0.11.0, string_cache 0.9.0, string_cache_codegen 0.11.2, string_cache_codegen 0.6.1
 
 ```
 Copyright (c) 2012-2013 Mozilla Foundation
@@ -7289,7 +7289,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## MIT License
 
-Used by: cc 1.2.64, cfg-if 1.0.4, filetime 0.2.30, find-msvc-tools 0.1.9, jobserver 0.1.34, openssl-probe 0.2.1, pkg-config 0.3.34, socket2 0.6.4, toml_datetime 0.6.3
+Used by: cc 1.2.64, cfg-if 1.0.4, filetime 0.2.30, find-msvc-tools 0.1.9, jobserver 0.1.34, openssl-probe 0.2.1, pkg-config 0.3.33, socket2 0.6.4, toml_datetime 0.6.3
 
 ```
 Copyright (c) 2014 Alex Crichton
@@ -7489,7 +7489,7 @@ THE SOFTWARE.
 
 ## MIT License
 
-Used by: bitflags 2.13.0, getopts 0.2.24, glob 0.3.3, log 0.4.35, num-bigint 0.4.8, num-complex 0.4.6, num-integer 0.1.46, num-iter 0.1.46, num-rational 0.4.2, num-traits 0.2.19, num 0.4.3, regex-automata 0.4.14, regex-syntax 0.8.11, regex 1.12.4
+Used by: bitflags 1.3.2, bitflags 2.13.0, getopts 0.2.24, glob 0.3.3, log 0.4.35, num-bigint 0.4.8, num-complex 0.4.6, num-integer 0.1.46, num-iter 0.1.46, num-rational 0.4.2, num-traits 0.2.19, num 0.4.3, regex-automata 0.4.14, regex-syntax 0.8.11, regex 1.12.4
 
 ```
 Copyright (c) 2014 The Rust Project Developers
@@ -7596,7 +7596,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## MIT License
 
-Used by: html5ever 0.40.1, markup5ever 0.40.0, web_atoms 0.3.0
+Used by: html5ever 0.39.0, html5ever 0.40.1, markup5ever 0.39.0, markup5ever 0.40.0, web_atoms 0.2.4, web_atoms 0.3.0
 
 ```
 Copyright (c) 2014 The html5ever Project Developers
@@ -8129,7 +8129,7 @@ SOFTWARE.
 
 ## MIT License
 
-Used by: png 0.18.1
+Used by: png 0.17.16, png 0.18.1
 
 ```
 Copyright (c) 2015 nwin
@@ -8417,7 +8417,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## MIT License
 
-Used by: webkit2gtk-sys 3.1.0
+Used by: webkit2gtk-sys 2.0.2
 
 ```
 Copyright (c) 2016 Boucher, Antoni <bouanto@zoho.com>
@@ -8445,7 +8445,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ## MIT License
 
-Used by: webkit2gtk 3.1.0
+Used by: webkit2gtk 2.0.2
 
 ```
 Copyright (c) 2016 Boucher, Antoni <bouanto@zoho.com>
@@ -8510,7 +8510,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## MIT License
 
-Used by: hyper-rustls 0.27.9, rustls-native-certs 0.8.3, rustls 0.23.48
+Used by: hyper-rustls 0.27.9, rustls-native-certs 0.8.3, rustls 0.23.46
 
 ```
 Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>
@@ -10115,7 +10115,7 @@ THE SOFTWARE.
 
 ## MIT License
 
-Used by: cfg-expr 0.15.8, cfg-expr 0.20.11
+Used by: cfg-expr 0.15.8
 
 ```
 Copyright (c) 2019 Embark Studios
@@ -10770,7 +10770,7 @@ SOFTWARE.
 
 ## MIT License
 
-Used by: bit-set 0.11.1, bit-set 0.6.0, bit-vec 0.10.2, bit-vec 0.7.0
+Used by: bit-set 0.6.0, bit-set 0.8.0, bit-vec 0.7.0, bit-vec 0.8.0
 
 ```
 Copyright (c) 2023 The Rust Project Developers
@@ -11003,7 +11003,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## MIT License
 
-Used by: anstream 1.0.0, anstyle-parse 1.0.0, anstyle-query 1.1.5, anstyle-wincon 3.0.11, anstyle 1.0.14, clap 4.6.6, clap_builder 4.6.6, clap_derive 4.6.4, clap_lex 1.1.0, colorchoice 1.0.5, is_terminal_polyfill 1.70.2, once_cell_polyfill 1.70.2, serde_spanned 0.6.9, serde_spanned 1.1.1, toml 0.8.2, toml 1.1.3+spec-1.1.0, toml_datetime 1.1.1+spec-1.1.0, toml_edit 0.20.2, toml_edit 0.25.12+spec-1.1.0, toml_parser 1.1.2+spec-1.1.0, toml_writer 1.1.2+spec-1.1.0
+Used by: anstream 1.0.0, anstyle-parse 1.0.0, anstyle-query 1.1.5, anstyle-wincon 3.0.11, anstyle 1.0.14, clap 4.6.6, clap_builder 4.6.6, clap_derive 4.6.4, clap_lex 1.1.0, colorchoice 1.0.5, is_terminal_polyfill 1.70.2, once_cell_polyfill 1.70.2, serde_spanned 0.6.9, serde_spanned 1.1.1, toml 0.8.2, toml 1.1.3+spec-1.1.0, toml_datetime 1.1.1+spec-1.1.0, toml_edit 0.19.15, toml_edit 0.20.2, toml_edit 0.25.12+spec-1.1.0, toml_parser 1.1.2+spec-1.1.0, toml_writer 1.1.2+spec-1.1.0
 
 ```
 Copyright (c) Individual contributors
@@ -11494,7 +11494,7 @@ SOFTWARE.
 
 ## MIT License
 
-Used by: tauri-build 2.8.0, tauri-codegen 2.8.0, tauri-macros 2.8.0, tauri-runtime-wry 2.13.0, tauri-runtime 2.13.0, tauri-utils 2.11.0, tauri 2.13.0
+Used by: tauri-build 2.7.2, tauri-codegen 2.7.1, tauri-macros 2.7.1, tauri-runtime-wry 2.12.1, tauri-runtime 2.12.1, tauri-utils 2.10.1, tauri 2.12.2
 
 ```
 MIT License
@@ -11556,7 +11556,7 @@ SOFTWARE.
 
 ## MIT License
 
-Used by: json-patch 5.0.0
+Used by: json-patch 4.2.0
 
 ```
 MIT License
@@ -11711,7 +11711,7 @@ SOFTWARE.
 
 ## MIT License
 
-Used by: ico 0.6.0
+Used by: ico 0.5.0
 
 ```
 MIT License
@@ -12134,7 +12134,7 @@ SOFTWARE.
 
 ## MIT License
 
-Used by: wry 0.58.2
+Used by: wry 0.57.0
 
 ```
 MIT License
@@ -12189,25 +12189,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-```
-
----
-
-## MIT License
-
-Used by: static_vcruntime 3.0.0
-
-```
-MIT License
-
-Copyright (c) 2021 Chris Denton.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice (including the next paragraph) shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ```
 
@@ -12277,7 +12258,7 @@ SOFTWARE.
 
 ## MIT License
 
-Used by: rfd 0.18.0
+Used by: rfd 0.17.2
 
 ```
 MIT License
@@ -12308,7 +12289,7 @@ SOFTWARE.
 
 ## MIT License
 
-Used by: jsonptr 0.8.2
+Used by: jsonptr 0.7.1
 
 ```
 MIT License
@@ -12369,7 +12350,7 @@ SOFTWARE.
 
 ## MIT License
 
-Used by: muda 0.22.2
+Used by: muda 0.20.0
 
 ```
 MIT License
@@ -12400,7 +12381,7 @@ SOFTWARE.
 
 ## MIT License
 
-Used by: dom_query 0.30.0
+Used by: dom_query 0.28.0
 
 ```
 MIT License
@@ -12529,7 +12510,7 @@ SOFTWARE.
 
 ## MIT License
 
-Used by: jmap 0.1.0, oodle_loader 0.2.3, repak 0.2.3, retoc 0.1.5, ser-hex 0.1.0, modrex 0.17.0, modrex-game-package 0.0.0, brotli-decompressor 5.0.3, brotli-decompressor 6.0.1, cargo_toml 1.0.1, chrono 0.4.45, dlopen2 0.8.2, dlopen2_derive 0.4.3, dpi 0.1.2, minisign-verify 0.3.0, pariter 0.5.1, siphasher 1.0.3, specta-macros 2.0.0-rc.25, specta-serde 0.0.12, specta-typescript 0.0.12, specta-util 0.0.12, specta 2.0.0-rc.25, tauri-plugin-deep-link 2.6.1, tauri-plugin-dialog 2.9.0, tauri-plugin-fs 2.8.0, tauri-plugin-log 2.10.2, tauri-plugin-single-instance 2.5.3, tauri-plugin-updater 2.14.1, tauri-plugin 2.8.0, tauri-specta-macros 2.0.0-rc.25, tauri-specta 2.0.0-rc.25, unrar_sys 0.5.8, webview2-com-macros 0.8.1, webview2-com-sys 0.39.1, webview2-com 0.39.1, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.2.1, windows-numerics 0.3.1, windows-registry 0.6.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.52.0, windows-sys 0.59.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows-version 0.1.7, windows 0.62.2, windows_x86_64_gnu 0.52.6, windows_x86_64_msvc 0.52.6
+Used by: jmap 0.1.0, oodle_loader 0.2.3, repak 0.2.3, retoc 0.1.5, ser-hex 0.1.0, modrex 0.17.0, modrex-game-package 0.0.0, brotli-decompressor 5.0.3, brotli-decompressor 6.0.1, cargo_toml 1.0.1, chrono 0.4.45, dlopen2 0.8.2, dlopen2_derive 0.4.3, dpi 0.1.2, minisign-verify 0.3.0, pariter 0.5.1, siphasher 1.0.3, specta-macros 2.0.0-rc.25, specta-serde 0.0.12, specta-typescript 0.0.12, specta-util 0.0.12, specta 2.0.0-rc.25, tauri-plugin-deep-link 2.6.1, tauri-plugin-dialog 2.8.4, tauri-plugin-fs 2.7.1, tauri-plugin-log 2.10.2, tauri-plugin-single-instance 2.5.3, tauri-plugin-updater 2.14.1, tauri-plugin 2.7.1, tauri-specta-macros 2.0.0-rc.25, tauri-specta 2.0.0-rc.25, unrar_sys 0.5.8, webview2-com-macros 0.8.1, webview2-com-sys 0.39.1, webview2-com 0.39.1, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.2.1, windows-numerics 0.3.1, windows-registry 0.6.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.52.0, windows-sys 0.59.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows-version 0.1.7, windows 0.62.2, windows_x86_64_gnu 0.52.6, windows_x86_64_msvc 0.52.6
 
 ```
 MIT License
@@ -12812,7 +12793,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## MIT License
 
-Used by: adler2 2.0.1, anyhow 1.0.102, async-channel 2.5.0, async-executor 1.14.0, async-io 2.6.0, async-lock 3.4.2, async-process 2.5.0, async-signal 0.2.14, async-task 4.7.1, async-trait 0.1.89, atomic-waker 1.1.2, blocking 1.6.2, camino 1.2.4, cargo-platform 0.3.3, cargo_metadata 0.23.1, concurrent-queue 2.5.0, displaydoc 0.2.6, dtoa 1.0.11, dyn-clone 1.0.20, endi 1.1.1, erased-serde 0.4.10, event-listener-strategy 0.5.4, event-listener 5.4.1, fastrand 2.4.1, futures-lite 2.6.1, itoa 1.0.18, linux-raw-sys 0.12.1, once_cell 1.21.4, ordered-stream 0.2.0, parking 2.2.1, paste 1.0.15, pin-project-lite 0.2.17, piper 0.2.5, polling 3.11.0, portable-atomic 1.15.0, proc-macro-crate 2.0.2, proc-macro-crate 3.5.0, proc-macro2 1.0.106, quote 1.0.46, rustix 1.1.4, rustversion 1.0.22, semver 1.0.28, serde-untagged 0.1.9, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_derive_internals 0.29.1, serde_json 1.0.156, serde_repr 0.1.20, servo_arc 0.5.0, syn 1.0.109, syn 2.0.118, syn 3.0.3, system-deps 6.2.2, system-deps 7.0.8, system-deps 9.0.1, thiserror-impl 1.0.69, thiserror-impl 2.0.21, thiserror 1.0.69, thiserror 2.0.21, typed-path 0.12.3, typed-path 0.13.0, typeid 1.0.3, unicode-ident 1.0.24, unrar 0.5.8, utf-8 0.7.6, utf8-zero 0.8.1, x11-dl 2.21.0, x11 2.21.0, zmij 1.0.21, zvariant_utils 3.4.0
+Used by: adler2 2.0.1, anyhow 1.0.102, async-channel 2.5.0, async-executor 1.14.0, async-io 2.6.0, async-lock 3.4.2, async-process 2.5.0, async-signal 0.2.14, async-task 4.7.1, async-trait 0.1.89, atomic-waker 1.1.2, blocking 1.6.2, camino 1.2.4, cargo-platform 0.1.9, cargo_metadata 0.19.2, concurrent-queue 2.5.0, displaydoc 0.2.6, dtoa 1.0.11, dyn-clone 1.0.20, endi 1.1.1, erased-serde 0.4.10, event-listener-strategy 0.5.4, event-listener 5.4.1, fastrand 2.4.1, futures-lite 2.6.1, itoa 1.0.18, linux-raw-sys 0.12.1, once_cell 1.21.4, ordered-stream 0.2.0, parking 2.2.1, paste 1.0.15, pin-project-lite 0.2.17, piper 0.2.5, polling 3.11.0, portable-atomic 1.15.0, proc-macro-crate 1.3.1, proc-macro-crate 2.0.2, proc-macro-crate 3.5.0, proc-macro2 1.0.106, quote 1.0.46, rustix 1.1.4, rustversion 1.0.22, semver 1.0.28, serde-untagged 0.1.9, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_derive_internals 0.29.1, serde_json 1.0.156, serde_repr 0.1.20, servo_arc 0.4.3, servo_arc 0.5.0, syn 1.0.109, syn 2.0.118, syn 3.0.3, system-deps 6.2.2, thiserror-impl 1.0.69, thiserror-impl 2.0.21, thiserror 1.0.69, thiserror 2.0.21, typed-path 0.12.3, typed-path 0.13.0, typeid 1.0.3, unicode-ident 1.0.24, unrar 0.5.8, utf-8 0.7.6, utf8-zero 0.8.1, x11-dl 2.21.0, x11 2.21.0, zmij 1.0.21, zvariant_utils 3.4.0
 
 ```
 Permission is hereby granted, free of charge, to any
@@ -12933,7 +12914,7 @@ SOFTWARE
 
 ## MIT License
 
-Used by: atk-sys 0.19.0, atk 0.19.0, cairo-rs 0.22.11, cairo-sys-rs 0.22.9, gdk-pixbuf-sys 0.22.9, gdk-pixbuf 0.22.11, gdk-sys 0.19.0, gdk 0.19.0, gdkwayland-sys 0.19.0, gdkx11-sys 0.19.0, gdkx11 0.19.0, gio-sys 0.22.11, gio 0.22.11, glib-macros 0.18.5, glib-macros 0.22.11, glib-sys 0.18.1, glib-sys 0.22.11, glib 0.18.5, glib 0.22.11, gobject-sys 0.18.0, gobject-sys 0.22.9, gtk-sys 0.19.0, gtk3-macros 0.19.0, gtk 0.19.0, pango-sys 0.22.11, pango 0.22.9
+Used by: atk-sys 0.18.2, atk 0.18.2, cairo-rs 0.18.5, cairo-sys-rs 0.18.2, gdk-pixbuf-sys 0.18.0, gdk-pixbuf 0.18.5, gdk-sys 0.18.2, gdk 0.18.2, gdkwayland-sys 0.18.2, gdkx11-sys 0.18.2, gdkx11 0.18.2, gio-sys 0.18.1, gio 0.18.4, glib-macros 0.18.5, glib-sys 0.18.1, glib 0.18.5, gobject-sys 0.18.0, gtk-sys 0.18.2, gtk3-macros 0.18.2, gtk 0.18.2, pango-sys 0.18.0, pango 0.18.3
 
 ```
 Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -13036,7 +13017,7 @@ SOFTWARE.
 
 ## MIT License
 
-Used by: javascriptcore-rs-sys 2.1.0, soup3-sys 0.9.0, soup3 0.9.0
+Used by: javascriptcore-rs-sys 1.1.1, soup3-sys 0.5.0, soup3 0.5.0
 
 ```
 The MIT License (MIT)
@@ -13068,7 +13049,7 @@ SOFTWARE.
 
 ## MIT License
 
-Used by: javascriptcore-rs 2.1.0
+Used by: javascriptcore-rs 1.1.2
 
 ```
 The MIT License (MIT)
@@ -13182,7 +13163,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ## MIT License
 
-Used by: phf 0.14.0, phf_codegen 0.14.0, phf_generator 0.14.0, phf_macros 0.14.0, phf_shared 0.14.0
+Used by: phf 0.13.1, phf 0.14.0, phf_codegen 0.13.1, phf_codegen 0.14.0, phf_generator 0.13.1, phf_generator 0.14.0, phf_macros 0.13.1, phf_macros 0.14.0, phf_shared 0.13.1, phf_shared 0.14.0
 
 ```
 The MIT License (MIT)
@@ -13780,7 +13761,7 @@ SOFTWARE.
 
 ## MIT License
 
-Used by: tauri-winres 0.3.7
+Used by: tauri-winres 0.3.6
 
 ```
 The MIT License (MIT)
@@ -14472,7 +14453,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 
 ## Mozilla Public License 2.0
 
-Used by: cssparser-macros 0.7.0, cssparser 0.38.0, mp4parse 0.17.0
+Used by: cssparser-macros 0.7.0, cssparser 0.37.0, cssparser 0.38.0, mp4parse 0.17.0
 
 ```
 Mozilla Public License Version 2.0
@@ -14855,7 +14836,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 
 ## Mozilla Public License 2.0
 
-Used by: option-ext 0.2.0, selectors 0.41.0
+Used by: option-ext 0.2.0, selectors 0.38.0, selectors 0.41.0
 
 ```
 Mozilla Public License Version 2.0
