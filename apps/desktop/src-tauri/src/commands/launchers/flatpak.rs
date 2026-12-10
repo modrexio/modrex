@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 use std::time::Duration;
 use uuid::Uuid;
-use zbus::zvariant::Fd;
+use zbus::{fdo, Fd};
 
 const HOST_TIMEOUT: Duration = Duration::from_secs(5);
 const OWNERSHIP_TIMEOUT: Duration = Duration::from_secs(2);
@@ -99,18 +99,20 @@ pub(super) fn host_command<'a>(
 
 fn host_command_error(error: zbus::Error) -> LaunchError {
     match &error {
-        zbus::Error::MethodError(name, _, _)
+        zbus::Error::FDO(reply)
             if matches!(
-                name.as_str(),
-                "org.freedesktop.DBus.Error.NoReply"
-                    | "org.freedesktop.DBus.Error.Timeout"
-                    | "org.freedesktop.DBus.Error.TimedOut"
-                    | "org.freedesktop.DBus.Error.Disconnected"
+                reply.as_ref(),
+                fdo::Error::NoReply(_)
+                    | fdo::Error::Timeout(_)
+                    | fdo::Error::TimedOut(_)
+                    | fdo::Error::Disconnected(_)
             ) =>
         {
             LaunchError::StatusUnknown(error.to_string())
         }
-        zbus::Error::MethodError(..) => format!("Flatpak rejected the host launch: {error}").into(),
+        zbus::Error::FDO(_) | zbus::Error::MethodError(..) => {
+            format!("Flatpak rejected the host launch: {error}").into()
+        }
         zbus::Error::Unsupported => {
             format!("Could not send the Flatpak host command: {error}").into()
         }
@@ -351,12 +353,10 @@ mod tests {
     fn host_command_errors_distinguish_rejection_from_a_lost_reply() {
         let call =
             zbus::Message::method_call("/org/freedesktop/Flatpak/Development", "HostCommand")
-                .unwrap()
                 .build(&())
                 .unwrap();
         let error_reply = |name| {
             zbus::Message::error(&call.header(), name)
-                .unwrap()
                 .build(&"test error")
                 .unwrap()
                 .into()
@@ -366,9 +366,20 @@ mod tests {
             LaunchError::Failed(_)
         ));
         assert!(matches!(
-            host_command_error(error_reply("org.freedesktop.DBus.Error.NoReply")),
-            LaunchError::StatusUnknown(_)
+            host_command_error(error_reply("org.freedesktop.Flatpak.Error.Failed")),
+            LaunchError::Failed(_)
         ));
+        for name in [
+            "org.freedesktop.DBus.Error.NoReply",
+            "org.freedesktop.DBus.Error.Timeout",
+            "org.freedesktop.DBus.Error.TimedOut",
+            "org.freedesktop.DBus.Error.Disconnected",
+        ] {
+            assert!(matches!(
+                host_command_error(error_reply(name)),
+                LaunchError::StatusUnknown(_)
+            ));
+        }
         let disconnect = std::io::Error::from(ErrorKind::BrokenPipe);
         assert!(matches!(
             host_command_error(zbus::Error::InputOutput(disconnect.into())),
