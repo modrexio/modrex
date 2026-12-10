@@ -17,6 +17,7 @@
       "name": "modrex",
       "version": "0.17.0",
       "dependencies": {
+        "@lexmit/lexmit": "0.5.0",
         "@modrex/games": "workspace:*",
         "@modrex/scrollbars": "workspace:*",
         "@radix-ui/react-dialog": "^1.3.1",
@@ -25,7 +26,6 @@
         "@radix-ui/react-slider": "^1.6.1",
         "@radix-ui/react-tabs": "^1.2.1",
         "@radix-ui/react-tooltip": "^1.4.1",
-        "@shulha/lexmit": "0.3.0",
         "@tauri-apps/api": "^2",
         "@tauri-apps/plugin-log": "^2.10.2",
         "bbcode-to-react": "^0.2.9",
@@ -440,6 +440,8 @@
 
     "@keyv/serialize": ["@keyv/serialize@1.1.1", "", {}, "sha512-dXn3FZhPv0US+7dtJsIi2R+c7qWYiReoEh5zUntWCf4oSpMNib8FDhSoed6m3QyZdx5hK7iLFkYk3rNxwt8vTA=="],
 
+    "@lexmit/lexmit": ["@lexmit/lexmit@0.5.0", "", { "bin": { "lexmit": "dist/cli.mjs" } }, "sha512-D2Mjo6zbTKbSIx7uK2JMd7KCXQLZnG5+PLj/I5Ms/mGG5DGEoY+vwXHUWJhKKsaAu+TeGAeoagsFO7bMNopADw=="],
+
     "@modrex/games": ["@modrex/games@workspace:packages/games"],
 
     "@modrex/scrollbars": ["@modrex/scrollbars@workspace:packages/scrollbars"],
@@ -625,8 +627,6 @@
     "@shikijs/types": ["@shikijs/types@4.6.0", "", { "dependencies": { "@shikijs/vscode-textmate": "^10.1.0", "@types/hast": "^3.0.5" } }, "sha512-+ENG1adsKt/X7cRYw1Nl7BEpBmPOjmQ7bR/eGmHuMlT8gtOFf3KEi5l31DJYyAWhW6Y6bjP1plU7FmaxWGENFw=="],
 
     "@shikijs/vscode-textmate": ["@shikijs/vscode-textmate@10.1.0", "", {}, "sha512-cVBuhDQjBZaNMTwBquYfPydrUP+E3hE6oYGasx8h6ZrODIM7/r+gxLDXdd66oszbrggZHEntdE6j+5gYIVyMWQ=="],
-
-    "@shulha/lexmit": ["@shulha/lexmit@0.3.0", "", { "bin": { "lexmit": "dist/cli.mjs" } }, "sha512-GHHKLM5rbvRjDscXppa+r5X1rih9lh92ke7IZuzT3cbSF1JPvkcgapTpiX2VQMJfzgvdEGuNOfv4aB1/eeuBCA=="],
 
     "@simple-libs/child-process-utils": ["@simple-libs/child-process-utils@2.0.0", "", { "dependencies": { "@simple-libs/stream-utils": "2.0.0" } }, "sha512-dvNoRKLijXnD0XoJAz94pbNuB5GQgDr55UhpSPhffDkTT0Cmcqh9jSCOtwfT2d4H6MI9E7c4SgtMuJXZ6F3c6A=="],
 

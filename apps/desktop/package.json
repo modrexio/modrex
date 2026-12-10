@@ -88,6 +88,7 @@
         "vitest": "^5.1.2"
     },
     "dependencies": {
+        "@lexmit/lexmit": "0.5.0",
         "@modrex/games": "workspace:*",
         "@modrex/scrollbars": "workspace:*",
         "@radix-ui/react-dialog": "^1.3.1",
@@ -96,7 +97,6 @@
         "@radix-ui/react-slider": "^1.6.1",
         "@radix-ui/react-tabs": "^1.2.1",
         "@radix-ui/react-tooltip": "^1.4.1",
-        "@shulha/lexmit": "0.3.0",
         "@tauri-apps/api": "^2",
         "@tauri-apps/plugin-log": "^2.10.2",
         "bbcode-to-react": "^0.2.9",

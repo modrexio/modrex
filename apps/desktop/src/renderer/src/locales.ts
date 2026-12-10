@@ -1,4 +1,4 @@
-import { localeNativeName } from '@shulha/lexmit/runtime'
+import { localeNativeName } from '@lexmit/lexmit/runtime'
 
 export type LocaleId = string
 

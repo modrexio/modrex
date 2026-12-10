@@ -4,7 +4,7 @@ import {
     parseSourceValue,
     parseTargetValue,
     resolveTargetValue,
-} from '@shulha/lexmit/runtime'
+} from '@lexmit/lexmit/runtime'
 
 function freshStorage() {
     const store = new Map<string, string>()
