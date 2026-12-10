@@ -292,7 +292,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ---
 
-### simple-icons 16.38.1
+### simple-icons 16.40.0
 
 **License:** CC0-1.0
 
@@ -355,7 +355,7 @@ PERFORMANCE OF THIS SOFTWARE.
 
 ---
 
-### lucide-react 1.81.0
+### lucide-react 1.88.0
 
 **License:** ISC
 
@@ -561,7 +561,37 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ---
 
-### @radix-ui/number 1.1.3
+### @radix-ui/env-check 0.0.2
+
+**License:** MIT
+
+```
+MIT License
+
+Copyright (c) 2022 WorkOS
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+---
+
+### @radix-ui/number 1.1.4
 
 **License:** MIT
 
@@ -621,7 +651,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-arrow 1.1.17
+### @radix-ui/react-arrow 1.1.18
 
 **License:** MIT
 
@@ -651,7 +681,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-collection 1.2.0
+### @radix-ui/react-collection 1.2.1
 
 **License:** MIT
 
@@ -771,7 +801,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-direction 1.2.0
+### @radix-ui/react-direction 1.2.1
 
 **License:** MIT
 
@@ -921,7 +951,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-popover 1.3.1
+### @radix-ui/react-popover 1.3.2
 
 **License:** MIT
 
@@ -951,7 +981,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-popper 1.4.0
+### @radix-ui/react-popper 1.4.1
 
 **License:** MIT
 
@@ -1071,7 +1101,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-roving-focus 1.2.1
+### @radix-ui/react-roving-focus 1.2.2
 
 **License:** MIT
 
@@ -1101,7 +1131,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-select 2.4.1
+### @radix-ui/react-select 2.4.2
 
 **License:** MIT
 
@@ -1131,7 +1161,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-slider 1.6.1
+### @radix-ui/react-slider 1.6.2
 
 **License:** MIT
 
@@ -1191,7 +1221,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-tabs 1.2.1
+### @radix-ui/react-tabs 1.2.2
 
 **License:** MIT
 
@@ -1221,7 +1251,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-tooltip 1.4.1
+### @radix-ui/react-tooltip 1.4.2
 
 **License:** MIT
 
@@ -1341,7 +1371,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-use-is-hydrated 0.1.3
+### @radix-ui/react-use-is-hydrated 0.1.4
 
 **License:** MIT
 
@@ -1401,7 +1431,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-use-rect 1.1.4
+### @radix-ui/react-use-rect 1.1.5
 
 **License:** MIT
 
@@ -1431,7 +1461,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-use-size 1.1.5
+### @radix-ui/react-use-size 1.1.6
 
 **License:** MIT
 
@@ -1461,7 +1491,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-visually-hidden 1.2.13
+### @radix-ui/react-visually-hidden 1.2.14
 
 **License:** MIT
 
@@ -1491,7 +1521,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/rect 1.1.3
+### @radix-ui/rect 1.1.4
 
 **License:** MIT
 
@@ -4379,7 +4409,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ---
 
-### tailwind-merge 3.7.1
+### tailwind-merge 3.7.3
 
 **License:** MIT
 
