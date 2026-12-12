@@ -73,6 +73,7 @@
         "typescript": "7.0.2"
     },
     "overrides": {
+        "css-what": "8.1.0",
         "http-cache-semantics": "4.3.0",
         "postcss": "8.5.33",
         "postcss-selector-parser": "7.1.6",
