@@ -123,7 +123,7 @@ async fn known_length_download_reports_exact_endpoints_after_flush() {
     let mut writer = RecordingWriter::default();
     let flushed = writer.flushed.clone();
     let mut progress = Vec::new();
-    write_download(response, &mut writer, |downloaded, total| {
+    write_download(response, &mut writer, STALL_TIMEOUT, |downloaded, total| {
         progress.push((downloaded, total, flushed.load(Ordering::SeqCst)));
     })
     .await
@@ -146,7 +146,7 @@ async fn chunked_download_keeps_total_unknown_and_flushes_final_bytes() {
     .await;
     let mut writer = RecordingWriter::default();
     let mut progress = Vec::new();
-    write_download(response, &mut writer, |downloaded, total| {
+    write_download(response, &mut writer, STALL_TIMEOUT, |downloaded, total| {
         progress.push((downloaded, total));
     })
     .await
@@ -164,7 +164,7 @@ async fn empty_download_still_reports_initial_and_flushed_final_progress() {
     let mut writer = RecordingWriter::default();
     let flushed = writer.flushed.clone();
     let mut progress = Vec::new();
-    write_download(response, &mut writer, |downloaded, total| {
+    write_download(response, &mut writer, STALL_TIMEOUT, |downloaded, total| {
         progress.push((downloaded, total, flushed.load(Ordering::SeqCst)));
     })
     .await
@@ -182,11 +182,13 @@ async fn truncated_download_does_not_flush_or_report_success() {
     let mut writer = RecordingWriter::default();
     let flushed = writer.flushed.clone();
     let mut snapshots_after_flush = 0;
-    assert!(write_download(response, &mut writer, |_, _| {
-        snapshots_after_flush += usize::from(flushed.load(Ordering::SeqCst));
-    })
-    .await
-    .is_err());
+    assert!(
+        write_download(response, &mut writer, STALL_TIMEOUT, |_, _| {
+            snapshots_after_flush += usize::from(flushed.load(Ordering::SeqCst));
+        })
+        .await
+        .is_err()
+    );
     server.join().unwrap();
     assert!(!writer.flushed.load(Ordering::SeqCst));
     assert_eq!(snapshots_after_flush, 0);
@@ -203,7 +205,7 @@ async fn write_and_flush_errors_propagate_without_terminal_progress() {
         };
         let flushed = writer.flushed.clone();
         let mut snapshots_after_flush = 0;
-        let error = write_download(response, &mut writer, |_, _| {
+        let error = write_download(response, &mut writer, STALL_TIMEOUT, |_, _| {
             snapshots_after_flush += usize::from(flushed.load(Ordering::SeqCst));
         })
         .await
@@ -225,7 +227,7 @@ async fn downloaded_file_is_complete_when_streaming_returns() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("mod.pak");
     let mut file = tokio::fs::File::create(&path).await.unwrap();
-    write_download(response, &mut file, |_, _| {})
+    write_download(response, &mut file, STALL_TIMEOUT, |_, _| {})
         .await
         .unwrap();
     server.join().unwrap();
@@ -272,4 +274,37 @@ fn a_finished_download_leaves_no_entry_but_keeps_a_newer_one() {
     assert!(cancels().lock().unwrap().contains_key("file:3:4"));
     drop(second);
     assert!(!cancels().lock().unwrap().contains_key("file:3:4"));
+}
+
+#[tokio::test]
+async fn write_download_fails_when_the_server_stops_sending() {
+    rustls::crypto::ring::default_provider()
+        .install_default()
+        .unwrap_or_else(|_| assert!(rustls::crypto::CryptoProvider::get_default().is_some()));
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let mut buffer = [0; 1024];
+        let _ = socket.read(&mut buffer).unwrap();
+        socket
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc")
+            .unwrap();
+        // Holds the connection open without sending the rest of the body.
+        std::thread::sleep(Duration::from_secs(2));
+    });
+    let response = crate::commands::api::http_client()
+        .get(format!("http://{address}/mod"))
+        .send()
+        .await
+        .unwrap();
+    let mut writer = RecordingWriter::default();
+
+    let error = write_download(response, &mut writer, Duration::from_millis(200), |_, _| {})
+        .await
+        .unwrap_err();
+
+    assert!(error.starts_with("download stalled"), "{error}");
+    assert_eq!(writer.bytes, b"abc");
+    server.join().unwrap();
 }

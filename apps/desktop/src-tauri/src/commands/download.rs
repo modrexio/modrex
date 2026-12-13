@@ -13,6 +13,9 @@ use tokio::sync::Notify;
 use uuid::Uuid;
 
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
+// The shared client has no read timeout, so a CDN that stops sending without closing the
+// connection would leave the install busy forever and never reach the next mirror.
+const STALL_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Serialize)]
 pub struct DownloadProgress {
@@ -139,14 +142,16 @@ pub async fn download_file(
         .map_err(|e| crate::commands::api::describe_request_error(&e))?;
 
     if !res.status().is_success() {
-        return Err(format!("download failed {}: {}", res.status(), url));
+        // Signed download URLs carry their credentials in the query.
+        let without_query = url.split('?').next().unwrap_or(url);
+        return Err(format!("download failed {}: {without_query}", res.status()));
     }
 
     let mut file = tokio::fs::File::create(&dest)
         .await
         .map_err(|e| e.to_string())?;
     let mut progress_warning_logged = false;
-    write_download(res, &mut file, |downloaded, total| {
+    write_download(res, &mut file, STALL_TIMEOUT, |downloaded, total| {
         if let Err(error) = app.emit(
             "download:progress",
             DownloadProgress {
@@ -189,6 +194,7 @@ fn take_progress_update(last_update: &mut Instant, now: Instant) -> bool {
 async fn write_download(
     response: reqwest::Response,
     file: &mut (impl AsyncWrite + Unpin),
+    stall_timeout: Duration,
     mut report_progress: impl FnMut(u64, u64),
 ) -> Result<(), String> {
     let total = response.content_length().unwrap_or(0);
@@ -197,7 +203,16 @@ async fn write_download(
     report_progress(0, total);
     let mut last_update = Instant::now();
 
-    while let Some(chunk) = stream.next().await {
+    loop {
+        let next = tokio::time::timeout(stall_timeout, stream.next())
+            .await
+            .map_err(|_| {
+                format!(
+                    "download stalled: no data for {} seconds",
+                    stall_timeout.as_secs()
+                )
+            })?;
+        let Some(chunk) = next else { break };
         let chunk = chunk.map_err(|e| e.to_string())?;
         file.write_all(&chunk).await.map_err(|e| e.to_string())?;
         downloaded += chunk.len() as u64;
