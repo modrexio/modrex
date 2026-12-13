@@ -167,29 +167,27 @@ fn parse_callback_preserves_other_oauth_errors() {
 }
 
 #[test]
-fn membership_reads_roles_and_expiry() {
-    let now = 1_800_000_000;
+fn membership_reads_the_premium_role() {
     let premium = serde_json::json!({ "membership_roles": ["member", "premium"] });
     assert_eq!(
-        membership_from_claims(&premium, now),
-        NexusMembership::Premium
+        membership_from_claims(&premium),
+        Ok(NexusMembership::Premium)
     );
-    let lifetime = serde_json::json!({ "membership_roles": ["LifetimePremium"] });
-    assert_eq!(
-        membership_from_claims(&lifetime, now),
-        NexusMembership::Premium
-    );
-    let paid = serde_json::json!({ "membership_roles": ["member"], "premium_expiry": now + 60 });
-    assert_eq!(membership_from_claims(&paid, now), NexusMembership::Premium);
-    let lapsed = serde_json::json!({ "membership_roles": ["member"], "premium_expiry": now - 60 });
-    assert_eq!(membership_from_claims(&lapsed, now), NexusMembership::Free);
     let supporter = serde_json::json!({ "membership_roles": ["member", "supporter"] });
     assert_eq!(
-        membership_from_claims(&supporter, now),
-        NexusMembership::Free
+        membership_from_claims(&supporter),
+        Ok(NexusMembership::Free)
     );
+    // An expiry date alone is not trusted over the roles.
+    let expiry_only =
+        serde_json::json!({ "membership_roles": ["member"], "premium_expiry": 4_000_000_000_i64 });
     assert_eq!(
-        membership_from_claims(&serde_json::json!({}), now),
-        NexusMembership::Free
+        membership_from_claims(&expiry_only),
+        Ok(NexusMembership::Free)
     );
+}
+
+#[test]
+fn membership_without_roles_is_an_error() {
+    assert!(membership_from_claims(&serde_json::json!({ "name": "someone" })).is_err());
 }

@@ -365,8 +365,9 @@ pub async fn nexus_install_direct(
     Ok(DirectDownload::Started)
 }
 
-// nexus.rs's response_json reports every 403 with this prefix. For a keyless download link
-// it is the expected answer for a free account, not a failure.
+// nexus.rs's response_json reports every 403 with this prefix and drops the body. The
+// reason is not needed: a free account, a lapsed Premium and a restricted file all
+// belong on the website, which either hands back an nxm link or shows Nexus's reason.
 pub(crate) fn is_premium_refusal(error: &str) -> bool {
     error.starts_with("nexus: 403")
 }

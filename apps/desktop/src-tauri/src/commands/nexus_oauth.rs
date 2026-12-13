@@ -449,25 +449,19 @@ pub enum NexusMembership {
     Free,
 }
 
-// membership_roles and premium_expiry are claims the discovery document lists. Their
-// values have not been seen on a Premium account yet, so a wrong answer is possible. It
-// costs only the website handoff, because a refused direct download falls back to it.
-pub(crate) fn membership_from_claims(claims: &serde_json::Value, now: i64) -> NexusMembership {
-    let premium_role = claims["membership_roles"]
+// Nexus's own API client decides Premium the same way, from the premium role alone. A
+// stale answer costs only the website handoff, because a refused direct download falls
+// back to it.
+pub(crate) fn membership_from_claims(
+    claims: &serde_json::Value,
+) -> Result<NexusMembership, String> {
+    let roles = claims["membership_roles"]
         .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|role| role.as_str())
-        .any(|role| {
-            role.eq_ignore_ascii_case("premium") || role.eq_ignore_ascii_case("lifetimepremium")
-        });
-    let paid_until = claims["premium_expiry"]
-        .as_i64()
-        .is_some_and(|expiry| expiry > now);
-    if premium_role || paid_until {
-        return NexusMembership::Premium;
+        .ok_or("nexus oauth: userinfo has no membership_roles claim")?;
+    if roles.iter().any(|role| role.as_str() == Some("premium")) {
+        return Ok(NexusMembership::Premium);
     }
-    NexusMembership::Free
+    Ok(NexusMembership::Free)
 }
 
 /// The signed-in account's membership, read from the OIDC userinfo endpoint.
@@ -487,10 +481,7 @@ pub async fn nexus_membership(app: AppHandle) -> Result<NexusMembership, String>
         return Err(format!("nexus oauth: userinfo HTTP {}", res.status()));
     }
     let claims: serde_json::Value = res.json().await.map_err(|e| e.to_string())?;
-    Ok(membership_from_claims(
-        &claims,
-        chrono::Utc::now().timestamp(),
-    ))
+    membership_from_claims(&claims)
 }
 
 #[tauri::command]
