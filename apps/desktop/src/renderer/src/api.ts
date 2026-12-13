@@ -64,6 +64,7 @@ import { requestResourceReview } from './resourceInstall'
 import { refreshInstalled } from './gameData'
 import { reportNexusHandoffProblem } from './nexusHandoff'
 import { t } from './i18n'
+import { describeNexusError } from './nexusErrors'
 import { error as logError } from '@tauri-apps/plugin-log'
 import {
     acceptNexusInstall,
@@ -286,7 +287,7 @@ function handleNxmFailure({ gameId, modId, fileId, message }: NxmInstallFailure)
         return
     }
     void logError('Nexus handoff failed: ' + message)
-    reportNexusHandoffProblem(t('nexus.handoff.failed', { error: message }))
+    reportNexusHandoffProblem(t('nexus.handoff.failed', { error: describeNexusError(message) }))
 }
 
 async function handleEarlyNxmFailures(): Promise<void> {

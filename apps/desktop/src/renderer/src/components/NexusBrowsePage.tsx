@@ -15,6 +15,7 @@ import { Select } from './Select'
 import { SourceSelect } from './SourceSelect'
 import { PaginationFooter } from './PaginationFooter'
 import { t } from '../i18n'
+import { describeNexusError } from '../nexusErrors'
 import { api } from '../api'
 import {
     useModInstall,
@@ -74,7 +75,7 @@ function NexusGridCard({
                         mod.id,
                         `https://www.nexusmods.com/${domain}/mods/${mod.id}?tab=files`
                     )
-                    .catch((error) => onError(String(error)))
+                    .catch((error) => onError(describeNexusError(error)))
             }}
             onUninstall={() => installed && onUninstall(installed)}
             onEnable={() => installed && onEnable(installed)}
@@ -158,7 +159,7 @@ function NexusResults({
             await action()
             await onRefreshInstalled()
         } catch (e) {
-            setError(String(e))
+            setError(describeNexusError(e))
         } finally {
             setBusyUid(null)
         }
@@ -250,7 +251,7 @@ function NexusResults({
                     setLoading(false)
                 } catch (e) {
                     if (fetchIdRef.current !== id) return
-                    setError(String(e))
+                    setError(describeNexusError(e))
                     setLoading(false)
                 }
             },

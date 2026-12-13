@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 import { siGit, siGithub, siGitlab, siBitbucket, type SimpleIcon } from 'simple-icons'
 import { t } from '../i18n'
+import { describeNexusError } from '../nexusErrors'
 import { InstallProgressBar, InstallStatusLabel } from './InstallStatus'
 import { Toggle } from './Toggle'
 import { Tooltip } from './Tooltip'
@@ -353,7 +354,7 @@ export function ModDetailPage({
                 setDetail(modData)
                 setDetailsLoading(false)
             })
-            .catch((e) => setError(String(e)))
+            .catch((e) => setError(isNexus ? describeNexusError(e) : String(e)))
             .finally(() => {
                 setLoading(false)
                 markForegroundActivity()
@@ -484,7 +485,7 @@ export function ModDetailPage({
                         `https://www.nexusmods.com/${nexusDomain}/mods/${mod.id}?tab=files`
                     )
                 } catch (error) {
-                    setInstallError(String(error))
+                    setInstallError(describeNexusError(error))
                 }
             }
             return
