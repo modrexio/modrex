@@ -5,7 +5,6 @@ import { SOURCE_LABELS, sourcesForGame } from '../sources'
 import { waitForForegroundClear } from '../requestPriority'
 import { formatCount } from './modDetail/format'
 import { SkeletonBar } from './Skeleton'
-import { BetaBadge, isBetaSource } from './BetaBadge'
 import { TITLE_ROW_H } from './pageHeader'
 import { HeaderTab } from './HeaderTab'
 import { t } from '../i18n'
@@ -158,7 +157,7 @@ export function SourceSelect({
         return (
             <div className={`flex flex-col justify-center px-4 shrink-0 ${TITLE_ROW_H}`}>
                 <span className="relative flex items-center gap-1.5 text-sm font-medium leading-tight text-text-muted">
-                    <SourceName id={s.id} />
+                    {SOURCE_LABELS[s.id] ?? s.id}
                 </span>
                 {/* With no count to show, the empty line would pin the name above the
                     title's center. The container keeps the row height either way. */}
@@ -181,21 +180,12 @@ export function SourceSelect({
                         key={s.id}
                         active={active}
                         onClick={() => onChange(s.id)}
-                        label={<SourceName id={s.id} />}
+                        label={SOURCE_LABELS[s.id] ?? s.id}
                         count={<SourceCount total={total} />}
                     />
                 )
             })}
         </div>
-    )
-}
-
-function SourceName({ id }: { id: string }) {
-    return (
-        <>
-            {SOURCE_LABELS[id] ?? id}
-            {isBetaSource(id) && <BetaBadge />}
-        </>
     )
 }
 

@@ -3,7 +3,6 @@ import { ScrollArea } from './ScrollArea'
 import { useState, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { error as logError } from '@tauri-apps/plugin-log'
 import { SettingsSection as Section } from './SettingsSection'
-import { BetaBadge } from './BetaBadge'
 import NexusIcon from '../../../../assets/icons/nexusmods.svg?react'
 import { useNexusSignIn } from '../hooks/useNexusSignIn'
 import { NexusSignInStatus } from './NexusSignInStatus'
@@ -577,7 +576,6 @@ export function SettingsPage({
                                 <Section
                                     title={t('settings.nexusAccount.title')}
                                     icon={<NexusIcon className="w-4 h-4 shrink-0" />}
-                                    badge={<BetaBadge />}
                                     description={t('settings.nexusAccount.description')}
                                 >
                                     <div className="flex items-center gap-3 mt-1">
