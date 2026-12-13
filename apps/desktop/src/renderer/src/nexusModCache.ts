@@ -1,6 +1,7 @@
+import { warn } from '@tauri-apps/plugin-log'
 import { useSyncExternalStore } from 'react'
-import type { Mod, ModFile } from '../../shared/types'
-import { api, type NexusFileCheck, type NexusInstalledFile } from './api'
+import type { Mod, ModFile, ModSummary } from '../../shared/types'
+import { api, type NexusFileCheck } from './api'
 import { waitForForegroundClear } from './requestPriority'
 
 // Counts the Nexus sign-ins this session. Anything a caller recorded about a mod having
@@ -96,14 +97,10 @@ export async function getCachedNexusModFiles(gameId: string, modId: number): Pro
     return data
 }
 
-// Backs useModData's update check for installed Nexus mods. Kept separate from the
-// cache above (same underlying endpoint, deliberately different TTL): that cache is
-// tuned for a user actively looking at one mod's detail page, this one is a silent
-// background poll across potentially every installed Nexus mod, so it uses the same
-// long TTL as modworkshop's own installedMetaCache (modCache.ts) to stay in lockstep
-// with useModData's staleness check.
+type InstalledModMeta = ModSummary & { version: string }
+
 interface NexusInstalledMetaEntry {
-    mod: Mod
+    mod: InstalledModMeta
     files: NexusFileCheck[]
     fetchedAt: number
 }
@@ -117,39 +114,70 @@ export function getNexusInstalledMetaEntry(
     return installedMetaCache.get(key(gameId, modId))
 }
 
-// Nexus has no batch metadata endpoint (unlike modworkshop's ids[] listing filter), so
-// refreshing several installed mods costs one real request per mod against an
-// undocumented hourly quota (see nexus.rs). Sequenced one at a time with a stagger
-// between requests, on top of waitForForegroundClear, so a large installed list never
-// bursts a run of Nexus calls back to back.
-const STAGGER_MS = 2000
+const BATCH_SIZE = 100
 
-// onResult fires after each mod resolves, not just once the whole trickle finishes,
-// with a real stagger between requests a caller waiting on the returned promise alone
-// would see nothing update for as long as the whole list takes.
+async function fetchBatch(gameId: string, ids: number[]) {
+    await waitForForegroundClear()
+    const mods = new Map<number, InstalledModMeta>()
+    try {
+        for (const mod of await api.nexusInstalledMods(gameId, ids)) {
+            if (mod.display_version != null && mod.bumped_at)
+                mods.set(mod.id, { ...mod, version: mod.display_version })
+        }
+    } catch (error) {
+        void warn(`Nexus batch failed for ${gameId}, checking individually: ${String(error)}`)
+    }
+    return mods
+}
+
+async function checkInstalled(
+    gameId: string,
+    modId: number,
+    fileIds: number[],
+    page: InstalledModMeta | undefined
+) {
+    const previous = getNexusInstalledMetaEntry(gameId, modId)
+    if (
+        page &&
+        previous &&
+        page.version === previous.mod.version &&
+        page.bumped_at === previous.mod.bumped_at &&
+        fileIds.length === previous.files.length &&
+        fileIds.every((id) => previous.files.some((file) => file.fileId === id))
+    )
+        return { mod: page, files: previous.files }
+
+    if (!page) await waitForForegroundClear()
+    const mod = page ?? (await api.nexusGetModDetail(gameId, modId))
+    if (!fileIds.length) return { mod, files: [] }
+    await waitForForegroundClear()
+    const files = await api.nexusCheckInstalled(gameId, modId, fileIds)
+    return { mod, files }
+}
+
 export async function fetchInstalledNexusModsMeta(
     gameId: string,
-    installedFiles: ReadonlyMap<number, NexusInstalledFile[]>,
-    onResult?: (modId: number, mod: Mod | null, files: NexusFileCheck[]) => void
-): Promise<{ mods: Map<number, Mod>; failedIds: number[] }> {
-    const mods = new Map<number, Mod>()
+    installedFiles: ReadonlyMap<number, number[]>,
+    onResult?: (modId: number, mod: InstalledModMeta | null, files: NexusFileCheck[]) => void
+): Promise<{ mods: Map<number, InstalledModMeta>; failedIds: number[] }> {
+    const mods = new Map<number, InstalledModMeta>()
     const failedIds: number[] = []
-    for (const [i, [modId, files]] of [...installedFiles].entries()) {
-        if (i > 0) await new Promise((resolve) => setTimeout(resolve, STAGGER_MS))
-        await waitForForegroundClear()
-        try {
-            const check = await api.nexusCheckInstalled(gameId, modId, files)
-            const mod = check.detail
-            installedMetaCache.set(key(gameId, modId), {
-                mod,
-                files: check.files,
-                fetchedAt: Date.now(),
-            })
-            mods.set(modId, mod)
-            onResult?.(modId, mod, check.files)
-        } catch {
-            failedIds.push(modId)
-            onResult?.(modId, null, [])
+    const ids = [...installedFiles.keys()]
+    for (let i = 0; i < ids.length; i += BATCH_SIZE) {
+        const batch = ids.slice(i, i + BATCH_SIZE)
+        const pages = await fetchBatch(gameId, batch)
+        for (const id of batch) {
+            let check
+            try {
+                check = await checkInstalled(gameId, id, installedFiles.get(id)!, pages.get(id))
+            } catch {
+                failedIds.push(id)
+                onResult?.(id, null, [])
+                continue
+            }
+            installedMetaCache.set(key(gameId, id), { ...check, fetchedAt: Date.now() })
+            mods.set(id, check.mod)
+            onResult?.(id, check.mod, check.files)
         }
     }
     return { mods, failedIds }

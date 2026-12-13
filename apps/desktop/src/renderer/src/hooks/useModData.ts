@@ -10,7 +10,7 @@ import {
 import { useModVersions } from './useModVersions'
 import type { VersionState } from '../modVersions'
 import { nexusFileId, updatableMods } from '../updatePolicy'
-import type { NexusFileCheck, NexusInstalledFile } from '../api'
+import type { NexusFileCheck } from '../api'
 import { getLocalImage } from '../thumbnailCache'
 import { workshopMetadataId } from './installedUtils'
 
@@ -36,10 +36,16 @@ function readInstalledMeta(installed: InstalledMod[], gameId: GameId) {
         const entry = nexusEntry ?? workshopEntry
         if (!entry) continue
         initial.set(mod.id, entry.mod)
-        if (Date.now() - entry.fetchedAt < INSTALLED_META_TTL_MS) {
+        if (
+            !initialNexusVersions.has(mod.id) &&
+            Date.now() - entry.fetchedAt < INSTALLED_META_TTL_MS
+        ) {
             attempted.set(mod.id, entry.fetchedAt)
         }
         if (nexusEntry) {
+            const id = nexusFileId(mod)
+            if (id !== undefined && !nexusEntry.files.some((file) => file.fileId === id))
+                attempted.delete(mod.id)
             const state: VersionState =
                 nexusEntry.mod.version === ''
                     ? { status: 'unversioned' }
@@ -69,7 +75,14 @@ export function useModData(
     const workshop = installed.filter((mod) => workshopMetadataId(mod) !== undefined)
     const remoteVersions = useModVersions(workshop.map((mod) => Number(mod.remoteId)))
     const key = installed
-        .map((mod) => [mod.id, mod.source, mod.remoteId].join(':'))
+        .map((mod) =>
+            [
+                mod.id,
+                mod.source,
+                mod.remoteId,
+                mod.source === 'nexus' ? nexusFileId(mod) : undefined,
+            ].join(':')
+        )
         .sort()
         .join(',')
 
@@ -132,7 +145,7 @@ export function useModData(
             setClock(Date.now())
             try {
                 const workshopIds: number[] = []
-                const nexusFiles = new Map<number, NexusInstalledFile[]>()
+                const nexusFiles = new Map<number, number[]>()
                 for (const mod of installed) {
                     const id = Number(mod.remoteId)
                     if (!Number.isInteger(id) || id <= 0) continue
@@ -141,7 +154,7 @@ export function useModData(
                     if (mod.source === 'nexus') {
                         const files = nexusFiles.get(id) ?? []
                         const fileId = nexusFileId(mod)
-                        if (fileId !== undefined) files.push({ fileId, version: mod.version })
+                        if (fileId !== undefined && !files.includes(fileId)) files.push(fileId)
                         nexusFiles.set(id, files)
                     } else if (workshopMetadataId(mod) !== undefined) workshopIds.push(id)
                 }

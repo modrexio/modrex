@@ -50,19 +50,12 @@ export interface ModTag {
 }
 
 /**
- * A mod as a LIST returns it. Both browse results and the bulk installed-metadata
- * refresh produce this shape. It contains only fields the listing endpoint currently
- * guarantees; version, default download, images, banner, dependencies,
- * instructs_template and tags belong to other contracts.
- *
- * Must stay structurally identical to the generated ModSummary in bindings.ts. api.ts
- * assigns the command result to it WITHOUT a cast, so any drift is a compile error there.
- * Nullable fields are written | null rather than optional because Rust Option exports that
- * way, and loosening them to ?: breaks that check rather than fixing anything.
- *
+ * Browse and installed metadata match the generated ModSummary. A Nexus
+ * display_version is a label only. Update checks own version observations.
  * Mod adds required detail-only fields, so a summary cannot be used as a complete detail.
  */
 export interface ModSummary {
+    display_version?: string | null
     id: number
     name: string
     desc: string

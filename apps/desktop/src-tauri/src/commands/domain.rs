@@ -149,10 +149,11 @@ pub struct ModUser {
     pub avatar_has_thumb: Option<bool>,
 }
 
-/// A mod as a listing returns it. Version/default-download and the richer detail fields
-/// are deliberately absent because the listing endpoint does not guarantee them.
+/// Listing metadata. A display version never authorizes an update.
 #[derive(Debug, Clone, Serialize, specta::Type)]
 pub struct ModSummary {
+    #[specta(optional)]
+    pub display_version: Option<String>,
     pub id: i64,
     pub name: String,
     pub desc: String,
@@ -232,6 +233,7 @@ impl From<WireModSummary> for ModSummary {
             desc: w.desc,
             short_desc: w.short_desc,
             legacy_markup: w.parser_version == 1,
+            display_version: None,
             adult_content: None,
             thumbnail_blurred_url: None,
             downloads: w.downloads,
@@ -747,6 +749,7 @@ pub fn parse_mod_detail(value: serde_json::Value) -> Result<ModDetail, String> {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 struct WireNexusNode {
+    version: Option<String>,
     #[serde(rename = "modId")]
     #[serde(deserialize_with = "null_default")]
     mod_id: i64,
@@ -780,17 +783,14 @@ struct WireNexusPage {
 
 /// Nexus search results, mapped onto the same summary shape modworkshop produces.
 ///
-/// Three mappings are judgement calls rather than renames, and each loses something:
-///
 /// - endorsements becomes likes. Both count approval, but they are not the same metric.
 /// - pictureUrl becomes thumbnail.file. modworkshop stores a CDN filename there and Nexus
 ///   gives a full URL. The renderer's useThumbnail passes absolute URLs through untouched,
 ///   which is the same route locally recorded thumbnails already take.
-///
-/// Version checks use Nexus detail responses, never search summaries.
 fn nexus_node_to_summary(w: WireNexusNode) -> ModSummary {
     let summary = w.summary.unwrap_or_default();
     ModSummary {
+        display_version: w.version,
         id: w.mod_id,
         name: w.name,
         desc: summary.clone(),
@@ -979,7 +979,6 @@ struct WireNexusFileUpdate {
     rename_all_fields = "camelCase"
 )]
 pub enum NexusFileUpdate {
-    Current,
     Replaced { file_id: i64, version: String },
     Unknown,
 }
@@ -1017,18 +1016,8 @@ fn resolve_nexus_file_update(
         return Ok(nexus_replacement(file));
     }
 
-    let mut not_old = files
-        .iter()
-        .filter(|file| !matches!(file.category_id, Some(4 | 6 | 7)));
-    if let Some(file) = not_old.next() {
-        if not_old.next().is_none() && file.file_id != installed_id {
-            return Ok(nexus_replacement(file));
-        }
-    }
-    match files.iter().find(|file| file.file_id == installed_id) {
-        Some(file) if !matches!(file.category_id, Some(4 | 6 | 7)) => Ok(NexusFileUpdate::Current),
-        _ => Ok(NexusFileUpdate::Unknown),
-    }
+    // Even a single main file may be unrelated to an installed optional file.
+    Ok(NexusFileUpdate::Unknown)
 }
 
 fn nexus_replacement(file: &WireNexusFile) -> NexusFileUpdate {
@@ -1042,14 +1031,6 @@ fn nexus_replacement(file: &WireNexusFile) -> NexusFileUpdate {
     }
 }
 
-/// An installed Nexus file and the mod version recorded for it.
-#[derive(Debug, Clone, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct NexusInstalledFile {
-    pub file_id: u32,
-    pub version: String,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct NexusFileCheck {
@@ -1057,26 +1038,19 @@ pub struct NexusFileCheck {
     pub update: NexusFileUpdate,
 }
 
-/// Resolves each installed file against a files.json listing. A file recorded at the
-/// page's current version was uploaded at that version, so it is current without a chain.
+/// Only a files.json successor establishes a replacement, even at the same version.
 pub(crate) fn parse_nexus_file_checks(
     value: serde_json::Value,
-    page_version: &str,
-    installed: &[NexusInstalledFile],
+    installed: &[u32],
 ) -> Result<Vec<NexusFileCheck>, String> {
     let wire: WireNexusFiles = serde_json::from_value(value)
         .map_err(|error| format!("nexus file listing did not parse: {error}"))?;
     installed
         .iter()
-        .map(|file| {
-            let update = if file.version == page_version {
-                NexusFileUpdate::Current
-            } else {
-                resolve_nexus_file_update(&wire.files, &wire.file_updates, file.file_id.into())?
-            };
+        .map(|&file_id| {
             Ok(NexusFileCheck {
-                file_id: file.file_id,
-                update,
+                file_id,
+                update: resolve_nexus_file_update(&wire.files, &wire.file_updates, file_id.into())?,
             })
         })
         .collect()
@@ -1463,7 +1437,7 @@ mod tests {
         let page = parse_nexus_page(
             serde_json::from_str(
                 r#"{"totalCount":50,"nodes":[{"modId":900,"name":"Nexus Mod",
-                "summary":"does things","pictureUrl":"https://cdn.nexus.test/a.png",
+                "version":"3.11","summary":"does things","pictureUrl":"https://cdn.nexus.test/a.png",
                 "author":"Someone","downloads":12,"endorsements":3,
                 "updatedAt":"2026-01-01"}]}"#,
             )
@@ -1474,6 +1448,7 @@ mod tests {
         .expect("page");
         let m = &page.data[0];
         assert_eq!(m.id, 900);
+        assert_eq!(m.display_version.as_deref(), Some("3.11"));
         assert_eq!(m.user.name, "Someone");
         assert_eq!(m.likes, 3, "endorsements stand in for likes");
         assert_eq!(m.bumped_at, "2026-01-01");

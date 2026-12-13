@@ -315,3 +315,13 @@ fn browse_and_search_exclude_adult_mods_unless_enabled() {
         assert!(opted_in.get("adultContent").is_none());
     }
 }
+
+#[test]
+fn nexus_mod_uid_packs_both_unsigned_ids_without_rounding() {
+    assert_eq!(mod_uid(5717, 573), "24554328031805");
+    for (game, id) in [(6944, 7), (u32::MAX, u32::MAX)] {
+        let uid = mod_uid(game, id).parse::<u64>().unwrap();
+        assert_eq!(uid >> 32, u64::from(game));
+        assert_eq!(uid as u32, id);
+    }
+}

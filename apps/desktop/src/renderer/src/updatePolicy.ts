@@ -21,17 +21,16 @@ export function updatableMods(
         const summary = summaries.get(id)
         if (summary?.download_type === 'link' || summary?.disable_mod_managers) continue
         const present = group.filter((mod) => !mod.missing)
-        // A page version bump alone does not outdate a file that is still the newest in
-        // its Nexus update chain. Installs with no file id keep the version comparison.
+        // A Nexus chain proves a replacement even when the author reuses a version.
+        // Without a successor only the ordinary version comparison is available.
         const checks = nexusFiles.get(id)
-        if (checks) {
-            const replaced = present.find((mod) =>
-                checks.some(
-                    (check) =>
-                        check.fileId === nexusFileId(mod) && check.update.status !== 'current'
-                )
+        const replaced = present.find((mod) =>
+            checks?.some(
+                (check) => check.fileId === nexusFileId(mod) && check.update.status === 'replaced'
             )
-            if (replaced) updates.push(replaced)
+        )
+        if (replaced) {
+            updates.push(replaced)
             continue
         }
         const confirmed = present.find((mod) => mod.updateStatus === 'outdated')

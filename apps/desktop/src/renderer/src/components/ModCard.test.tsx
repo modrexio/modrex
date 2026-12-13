@@ -87,6 +87,12 @@ it('keeps the presence label for a loader with no record', () => {
     expect(screen.queryByRole('button', { name: t('common.install') })).toBeNull()
 })
 
+it('shows the Nexus page version alongside the author', () => {
+    renderCard(undefined, { ...mod, display_version: '3.11' })
+    expect(screen.getByText('3.11')).toBeTruthy()
+    expect(screen.getByText('Nadz')).toBeTruthy()
+})
+
 it('uses the blurred Nexus preview until reveal without opening the card', () => {
     const onOpen = vi.fn()
     const file = 'https://example.com/original.jpg'

@@ -32,7 +32,8 @@ export const commands = {
 	nexusSearchMods: (gameId: string, query: string, sort: string, offset: number | null, includeAdult: boolean) => __TAURI_INVOKE<ModPage>("nexus_search_mods", { gameId, query, sort, offset, includeAdult }),
 	nexusGetModDetail: (gameId: string, modId: number) => __TAURI_INVOKE<ModDetail>("nexus_get_mod_detail", { gameId, modId }),
 	nexusListModFiles: (gameId: string, modId: number) => __TAURI_INVOKE<FilePage>("nexus_list_mod_files", { gameId, modId }),
-	nexusCheckInstalled: (gameId: string, modId: number, files: NexusInstalledFile[]) => __TAURI_INVOKE<NexusInstalledCheck>("nexus_check_installed", { gameId, modId, files }),
+	nexusInstalledMods: (gameId: string, modIds: number[]) => __TAURI_INVOKE<ModSummary[]>("nexus_installed_mods", { gameId, modIds }),
+	nexusCheckInstalled: (gameId: string, modId: number, fileIds: number[]) => __TAURI_INVOKE<NexusFileCheck[]>("nexus_check_installed", { gameId, modId, fileIds }),
 	/**
 	 *  Renderer-facing wrapper for a dropped file the user is about to install manually
 	 *  (e.g. from a picker UI) rather than through install_dropped_file's own automatic
@@ -1061,11 +1062,9 @@ export type ModPage = {
 	meta: PageMeta,
 };
 
-/**
- *  A mod as a listing returns it. Version/default-download and the richer detail fields
- *  are deliberately absent because the listing endpoint does not guarantee them.
- */
+/**  Listing metadata. A display version never authorizes an update. */
 export type ModSummary = {
+	display_version?: string | null,
 	id: number,
 	name: string,
 	desc: string,
@@ -1168,7 +1167,7 @@ export type NexusFileCheck = {
 	update: NexusFileUpdate,
 };
 
-export type NexusFileUpdate = { status: "current" } | { status: "replaced"; fileId: number; version: string } | { status: "unknown" };
+export type NexusFileUpdate = { status: "replaced"; fileId: number; version: string } | { status: "unknown" };
 
 export type NexusHashMatch = {
 	modId: number,
@@ -1177,17 +1176,6 @@ export type NexusHashMatch = {
 	version: string,
 	fileName: string,
 	fileSize: number,
-};
-
-export type NexusInstalledCheck = {
-	detail: ModDetail,
-	files: NexusFileCheck[],
-};
-
-/**  An installed Nexus file and the mod version recorded for it. */
-export type NexusInstalledFile = {
-	fileId: number,
-	version: string,
 };
 
 export type NxmInstallFailure = {
@@ -1579,11 +1567,7 @@ export type UpdateChannel = "stable" | "nightly";
 /**
  *  Whether a mod's installed version can be compared against the remote one.
  * 
- *  Kept out of the version string deliberately. Sentinel values like "unknown" and
- *  "outdated" only work while no source publishes them as a real version, and they force
- *  every reader to know the full sentinel set. Per-source semantics do not fit one
- *  overloaded string either: Nexus search returns no version at all, and Steam Workshop
- *  has update timestamps rather than versions.
+ *  A source may publish a literal version named "unknown" or "outdated".
  */
 export type UpdateStatus = 
 /**  version holds a real, comparable value. */

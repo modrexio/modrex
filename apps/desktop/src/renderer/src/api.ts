@@ -20,7 +20,6 @@ import type {
     SourceInfo,
     NexusArchiveIdentity,
     NexusFileCheck,
-    NexusInstalledFile,
     NexusContentIdentifyOutcome,
     PakAsset,
     SisrLaunchIssue,
@@ -38,7 +37,6 @@ export type {
     SourceInfo,
     NexusArchiveIdentity,
     NexusFileCheck,
-    NexusInstalledFile,
     NexusHashMatch,
     NexusContentIdentifyOutcome,
     PakAsset,
@@ -607,17 +605,18 @@ export const api = {
     ): Promise<Paginated<ModSummary>> {
         return commands.nexusSearchMods(gameId, query, sort, offset, includeAdult)
     },
-    // REST v1 /mods/{id}.json, mapped onto the same Mod shape modworkshop's getMod
-    // returns. Unlike nexusSearchMods, this carries a real version.
     nexusGetModDetail(gameId: string, modId: number): Promise<Mod> {
         return commands.nexusGetModDetail(gameId, modId)
+    },
+    nexusInstalledMods(gameId: string, modIds: number[]): Promise<ModSummary[]> {
+        return commands.nexusInstalledMods(gameId, modIds)
     },
     nexusCheckInstalled(
         gameId: string,
         modId: number,
-        files: NexusInstalledFile[]
-    ): Promise<{ detail: Mod; files: NexusFileCheck[] }> {
-        return commands.nexusCheckInstalled(gameId, modId, files)
+        fileIds: number[]
+    ): Promise<NexusFileCheck[]> {
+        return commands.nexusCheckInstalled(gameId, modId, fileIds)
     },
     // REST v1 /mods/{id}/files.json. Files carry no direct download_url for a free
     // account, only a per-file link to the Nexus site's Mod Manager Download button.

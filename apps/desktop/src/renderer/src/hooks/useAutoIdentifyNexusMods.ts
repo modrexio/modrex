@@ -21,8 +21,7 @@ interface Options {
 // nexusContentMissed) - this only ever covers a mod's first appearance, same
 // precondition identify_via_nexus_content_op itself enforces server-side. Staggered and
 // yielding to foreground activity so it never competes with the user's own browsing or
-// install actions on the shared rate-limited Nexus connection, mirroring
-// nexusModCache.ts's fetchInstalledNexusModsMeta trickle.
+// install actions on the shared rate-limited Nexus connection.
 export function useAutoIdentifyNexusMods({
     installed,
     gamePath,

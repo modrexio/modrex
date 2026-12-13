@@ -1,16 +1,9 @@
 use super::*;
 use serde_json::json;
 
-fn installed(version: &str) -> Vec<NexusInstalledFile> {
-    vec![NexusInstalledFile {
-        file_id: 1,
-        version: version.into(),
-    }]
-}
-
 fn check(files: serde_json::Value, updates: serde_json::Value) -> NexusFileUpdate {
     let listing = json!({ "files": files, "file_updates": updates });
-    parse_nexus_file_checks(listing, "page", &installed("older"))
+    parse_nexus_file_checks(listing, &[1])
         .unwrap()
         .remove(0)
         .update
@@ -75,7 +68,7 @@ fn archived_chain_tail_uses_last_available_replacement() {
 }
 
 #[test]
-fn sole_non_old_file_replaces_without_a_chain() {
+fn sole_main_file_without_a_chain_is_unknown() {
     assert_eq!(
         check(
             json!([
@@ -84,15 +77,12 @@ fn sole_non_old_file_replaces_without_a_chain() {
             ]),
             json!([])
         ),
-        NexusFileUpdate::Replaced {
-            file_id: 2,
-            version: "2.0".into()
-        }
+        NexusFileUpdate::Unknown
     );
 }
 
 #[test]
-fn multiple_main_files_leave_installed_file_current() {
+fn multiple_main_files_without_a_chain_are_unknown() {
     assert_eq!(
         check(
             json!([
@@ -101,7 +91,7 @@ fn multiple_main_files_leave_installed_file_current() {
             ]),
             json!([])
         ),
-        NexusFileUpdate::Current
+        NexusFileUpdate::Unknown
     );
 }
 
@@ -113,7 +103,7 @@ fn archived_or_missing_installed_file_has_unknown_replacement() {
 }
 
 #[test]
-fn unavailable_chain_tail_falls_back_to_installed_file() {
+fn unavailable_chain_tail_is_unknown() {
     assert_eq!(
         check(
             json!([
@@ -122,7 +112,7 @@ fn unavailable_chain_tail_falls_back_to_installed_file() {
             ]),
             json!([{"old_file_id": 1, "new_file_id": 2}])
         ),
-        NexusFileUpdate::Current
+        NexusFileUpdate::Unknown
     );
 }
 
@@ -136,21 +126,26 @@ fn cyclic_update_chain_is_a_failure() {
                 {"old_file_id": 2, "new_file_id": 1}
             ]
         }),
-        "page",
-        &installed("older")
+        &[1]
     )
     .unwrap_err()
     .contains("cyclic"));
 }
 
 #[test]
-fn file_recorded_at_the_page_version_is_current_without_a_chain() {
+fn file_replaced_at_the_same_version_follows_the_chain() {
     let listing = json!({
-        "files": [{"file_id": 1, "category_id": 4}, {"file_id": 2, "category_id": 1}],
+        "files": [{"file_id": 1, "version":"1"}, {"file_id": 2, "version":"1"}],
         "file_updates": [{"old_file_id": 1, "new_file_id": 2}]
     });
-    let checks = parse_nexus_file_checks(listing, "page", &installed("page")).unwrap();
-    assert_eq!(checks[0].update, NexusFileUpdate::Current);
+    let checks = parse_nexus_file_checks(listing, &[1]).unwrap();
+    assert_eq!(
+        checks[0].update,
+        NexusFileUpdate::Replaced {
+            file_id: 2,
+            version: "1".into()
+        }
+    );
 }
 
 #[test]

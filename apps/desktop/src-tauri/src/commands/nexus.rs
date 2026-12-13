@@ -273,38 +273,64 @@ pub async fn nexus_list_mod_files(
     crate::commands::domain::parse_nexus_files(value, &domain, mod_id)
 }
 
-#[derive(Debug, Clone, serde::Serialize, specta::Type)]
-pub struct NexusInstalledCheck {
-    pub detail: crate::commands::domain::ModDetail,
-    pub files: Vec<crate::commands::domain::NexusFileCheck>,
+fn mod_uid(game: u32, id: u32) -> String {
+    ((u64::from(game) << 32) | u64::from(id)).to_string()
 }
 
-// The installed-mods update poll. files.json is only requested when an installed file's
-// recorded version differs from the page, so an up-to-date mod costs one request.
+const INSTALLED_QUERY: &str = r#"
+query ModrexInstalled($uids: [ID!]!, $count: Int!) {
+    modsByUid(uids: $uids, count: $count) {
+        nodes {
+            modId name version updatedAt author pictureUrl adultContent thumbnailBlurredUrl
+        }
+    }
+}
+"#;
+
+#[tauri::command]
+#[specta::specta]
+pub async fn nexus_installed_mods(
+    app: AppHandle,
+    game_id: String,
+    mod_ids: Vec<u32>,
+) -> Result<Vec<crate::commands::domain::ModSummary>, String> {
+    let game = sources::nexus_numeric_id(&game_id)
+        .ok_or_else(|| format!("nexus: no numeric game id for '{game_id}'"))?;
+    let uids: Vec<_> = mod_ids.iter().map(|&id| mod_uid(game, id)).collect();
+    let body = serde_json::json!({
+        "query": INSTALLED_QUERY,
+        "variables": { "uids": uids, "count": uids.len() },
+    });
+    let mut value = send_with_retry(&app, "modsByUid", |headers| {
+        let mut req = http_client().post(GRAPHQL_BASE).json(&body);
+        for (k, v) in headers {
+            req = req.header(*k, v);
+        }
+        req
+    })
+    .await?;
+    let mods = value
+        .pointer_mut("/data/modsByUid")
+        .ok_or_else(|| "nexus: missing modsByUid response".to_string())?;
+    Ok(crate::commands::domain::parse_nexus_page(mods.take(), 1, uids.len() as i64)?.data)
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn nexus_check_installed(
     app: AppHandle,
     game_id: String,
     mod_id: u32,
-    files: Vec<crate::commands::domain::NexusInstalledFile>,
-) -> Result<NexusInstalledCheck, String> {
-    let detail = crate::commands::domain::parse_nexus_detail(
-        nexus_get_mod(app.clone(), game_id.clone(), mod_id).await?,
-    )?;
-    let listing = if files.iter().all(|file| file.version == detail.version) {
-        serde_json::json!({ "files": [] })
-    } else {
-        let domain = nexus_domain(&game_id)?;
-        nexus_get(
-            &app,
-            &format!("/games/{domain}/mods/{mod_id}/files.json"),
-            vec![],
-        )
-        .await?
-    };
-    let files = crate::commands::domain::parse_nexus_file_checks(listing, &detail.version, &files)?;
-    Ok(NexusInstalledCheck { detail, files })
+    file_ids: Vec<u32>,
+) -> Result<Vec<crate::commands::domain::NexusFileCheck>, String> {
+    let domain = nexus_domain(&game_id)?;
+    let listing = nexus_get(
+        &app,
+        &format!("/games/{domain}/mods/{mod_id}/files.json"),
+        vec![],
+    )
+    .await?;
+    crate::commands::domain::parse_nexus_file_checks(listing, &file_ids)
 }
 
 // Single-file details; carries file_name, which the nxm flow needs when the
@@ -355,6 +381,7 @@ query ModrexSearch($filter: ModsFilter, $sort: [ModsSort!], $count: Int, $offset
         nodes {
             modId
             name
+            version
             summary
             adultContent
             thumbnailBlurredUrl
@@ -447,10 +474,8 @@ pub async fn nexus_search_mods(
     crate::commands::domain::parse_nexus_page(mods, page as i64, PAGE_SIZE as i64)
 }
 
-// fileHash is the archive-level lookup: the MD5 of the whole published archive as
-// uploaded, not the extracted-content SHA256 Modrex already tracks. modFile.version
-// is a real, populated version here, unlike SEARCH_QUERY's mods, which carries none
-// (see the empty-version note in domain.rs), so a hit from this path may set version.
+// Nexus hashes the published archive with MD5. The installed content SHA256
+// cannot identify it. The matched file version can differ from the page version.
 const FILE_HASHES_QUERY: &str = r#"
 query ModrexFileHashes($md5s: [String!]!) {
     fileHashes(md5s: $md5s) {
