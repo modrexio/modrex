@@ -16,6 +16,7 @@ import { ResizeHandles } from './components/ResizeHandles'
 import { SupportPromptBanner } from './components/SupportPromptBanner'
 import { NexusSessionBanner } from './components/NexusSessionBanner'
 import { NexusHandoffBanner } from './components/NexusHandoffBanner'
+import { resetNexusMembership } from './nexusMembership'
 import { UpdatedBanner } from './components/UpdatedBanner'
 import {
     api,
@@ -224,11 +225,20 @@ export default function App({ updated = null }: { updated?: UpdatedNotice | null
     useEffect(() => api.onSupportPromptEligible(() => setShowSupportPrompt(true)), [])
 
     useEffect(() => {
-        const offExpired = api.onNexusSessionExpired(() => setNexusSessionExpired(true))
+        const offExpired = api.onNexusSessionExpired(() => {
+            resetNexusMembership()
+            setNexusSessionExpired(true)
+        })
         // Signing in from anywhere resolves it, including the Settings section, so this
         // listens for the outcome rather than being wired to the banner's own button.
-        const offSignedIn = api.onNexusOAuthSignedIn(() => setNexusSessionExpired(false))
-        const offSignedOut = api.onNexusSignedOut(() => setNexusSessionExpired(false))
+        const offSignedIn = api.onNexusOAuthSignedIn(() => {
+            resetNexusMembership()
+            setNexusSessionExpired(false)
+        })
+        const offSignedOut = api.onNexusSignedOut(() => {
+            resetNexusMembership()
+            setNexusSessionExpired(false)
+        })
         return () => {
             offExpired()
             offSignedIn()

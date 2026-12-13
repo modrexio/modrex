@@ -792,6 +792,11 @@
             "interrupted": "Sign-in didn't finish. When your browser asks to open Modrex, choose Open.",
             "signOut": "Sign out",
             "signedIn": "Signed in to Nexus Mods.",
+            "membership": {
+                "premium": "Premium: downloads start in Modrex.",
+                "free": "Free account: downloads start from the Nexus Mods website.",
+                "unknown": "Membership unknown: downloads start from the Nexus Mods website."
+            },
             "failed": "Sign-in failed: {error}",
             "sessionExpired": "Your sign-in expired and was cleared. This happens when the session is revoked, the account password changes, or Modrex goes unused long enough for it to lapse.",
             "signOutConfirmTitle": "Sign out of Nexus Mods?",

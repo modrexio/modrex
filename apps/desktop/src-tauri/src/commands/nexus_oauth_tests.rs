@@ -165,3 +165,31 @@ fn parse_callback_preserves_other_oauth_errors() {
         "nexus oauth: server_error: Try again"
     );
 }
+
+#[test]
+fn membership_reads_roles_and_expiry() {
+    let now = 1_800_000_000;
+    let premium = serde_json::json!({ "membership_roles": ["member", "premium"] });
+    assert_eq!(
+        membership_from_claims(&premium, now),
+        NexusMembership::Premium
+    );
+    let lifetime = serde_json::json!({ "membership_roles": ["LifetimePremium"] });
+    assert_eq!(
+        membership_from_claims(&lifetime, now),
+        NexusMembership::Premium
+    );
+    let paid = serde_json::json!({ "membership_roles": ["member"], "premium_expiry": now + 60 });
+    assert_eq!(membership_from_claims(&paid, now), NexusMembership::Premium);
+    let lapsed = serde_json::json!({ "membership_roles": ["member"], "premium_expiry": now - 60 });
+    assert_eq!(membership_from_claims(&lapsed, now), NexusMembership::Free);
+    let supporter = serde_json::json!({ "membership_roles": ["member", "supporter"] });
+    assert_eq!(
+        membership_from_claims(&supporter, now),
+        NexusMembership::Free
+    );
+    assert_eq!(
+        membership_from_claims(&serde_json::json!({}), now),
+        NexusMembership::Free
+    );
+}

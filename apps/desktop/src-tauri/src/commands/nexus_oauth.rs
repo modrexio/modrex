@@ -442,6 +442,57 @@ pub(crate) async fn store_tokens(
     Ok(())
 }
 
+#[derive(Debug, PartialEq, Eq, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum NexusMembership {
+    Premium,
+    Free,
+}
+
+// membership_roles and premium_expiry are claims the discovery document lists. Their
+// values have not been seen on a Premium account yet, so a wrong answer is possible. It
+// costs only the website handoff, because a refused direct download falls back to it.
+pub(crate) fn membership_from_claims(claims: &serde_json::Value, now: i64) -> NexusMembership {
+    let premium_role = claims["membership_roles"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|role| role.as_str())
+        .any(|role| {
+            role.eq_ignore_ascii_case("premium") || role.eq_ignore_ascii_case("lifetimepremium")
+        });
+    let paid_until = claims["premium_expiry"]
+        .as_i64()
+        .is_some_and(|expiry| expiry > now);
+    if premium_role || paid_until {
+        return NexusMembership::Premium;
+    }
+    NexusMembership::Free
+}
+
+/// The signed-in account's membership, read from the OIDC userinfo endpoint.
+#[tauri::command]
+#[specta::specta]
+pub async fn nexus_membership(app: AppHandle) -> Result<NexusMembership, String> {
+    let token = access_token(&app).await?;
+    let res = http_client()
+        .get(format!("{OAUTH_BASE}/userinfo"))
+        .header("User-Agent", user_agent(&app))
+        .bearer_auth(token)
+        .timeout(Duration::from_secs(15))
+        .send()
+        .await
+        .map_err(|e| describe_request_error(&e))?;
+    if !res.status().is_success() {
+        return Err(format!("nexus oauth: userinfo HTTP {}", res.status()));
+    }
+    let claims: serde_json::Value = res.json().await.map_err(|e| e.to_string())?;
+    Ok(membership_from_claims(
+        &claims,
+        chrono::Utc::now().timestamp(),
+    ))
+}
+
 #[tauri::command]
 #[specta::specta]
 pub fn nexus_oauth_signed_in(app: AppHandle) -> bool {

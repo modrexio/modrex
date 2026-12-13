@@ -28,6 +28,8 @@ import {
     installLabel,
 } from '../../installState'
 import { t } from '../../i18n'
+import { describeNexusError } from '../../nexusErrors'
+import { startNexusDownload } from '../../nexusDownload'
 import { isUnsupportedFormat } from '../../formatCheck'
 import { useCrimeBossInstallTarget } from '../../hooks/useCrimeBossInstallTarget'
 import { ModworkshopMarkup } from '../MarkdownContent'
@@ -347,9 +349,9 @@ export function DownloadsTab({
     async function handleNexusDownloadClick(file: ModFile) {
         setInstallError(null)
         try {
-            await api.requestNexusDownload(activeGame, mod.id, file.url!, file.id)
+            await startNexusDownload(activeGame, mod.id, file.url!, file.id)
         } catch (error) {
-            setInstallError(String(error))
+            setInstallError(describeNexusError(error))
         }
     }
 

@@ -11,6 +11,7 @@ import {
 import { GAMES, isGameId } from '../../../shared/types'
 import type { Profiles } from '../hooks/useProfiles'
 import { t } from '../i18n'
+import { startNexusDownload } from '../nexusDownload'
 import { Dialog, DialogHeader } from './Dialog'
 import { hasSource, SOURCE_LABELS } from '../sources'
 import { formatBytes } from './modDetail/format'
@@ -580,7 +581,7 @@ function NexusQueue({ gameId, pending }: { gameId: string; pending: PendingShare
     useEffect(() => {
         if (stopped || !current || opened === current.memberKey) return
         setOpened(current.memberKey)
-        api.requestNexusDownload(gameId, current.modId, current.url, current.fileId!).catch((e) => {
+        startNexusDownload(gameId, current.modId, current.url, current.fileId!).catch((e) => {
             setError(String(e))
             setStopped(true)
         })
@@ -642,7 +643,7 @@ export function PendingSharedDialog({
     async function choose(member: PendingShareMember, fileId: number) {
         const chosen = await api.choosePendingShareFile(gameId, gamePath, member.memberKey, fileId)
         if (chosen.source === 'nexus') {
-            await api.requestNexusDownload(gameId, chosen.modId, chosen.url, fileId)
+            await startNexusDownload(gameId, chosen.modId, chosen.url, fileId)
             return
         }
         await install(chosen)
@@ -673,7 +674,7 @@ export function PendingSharedDialog({
                                 disabled={busy !== null}
                                 onNexus={() =>
                                     run(member, () =>
-                                        api.requestNexusDownload(
+                                        startNexusDownload(
                                             gameId,
                                             member.modId,
                                             member.url,

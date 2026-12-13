@@ -7,6 +7,7 @@ import { BetaBadge } from './BetaBadge'
 import NexusIcon from '../../../../assets/icons/nexusmods.svg?react'
 import { useNexusSignIn } from '../hooks/useNexusSignIn'
 import { NexusSignInStatus } from './NexusSignInStatus'
+import { NexusMembershipStatus } from './NexusMembershipStatus'
 import { TITLE_ROW_MIN_H } from './pageHeader'
 import { Button } from './ui/Button'
 import {
@@ -585,6 +586,7 @@ export function SettingsPage({
                                                 <span className="text-xs text-success-text">
                                                     {t('settings.nexusAccount.signedIn')}
                                                 </span>
+                                                <NexusMembershipStatus />
                                                 <Button
                                                     variant="secondary"
                                                     size="md"

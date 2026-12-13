@@ -24,6 +24,24 @@ pub struct NxmLink {
     pub expires: String,
 }
 
+/// One file on Nexus, as every download path names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NexusFile {
+    pub game_id: String,
+    pub mod_id: u32,
+    pub file_id: u32,
+}
+
+impl NxmLink {
+    fn file(&self) -> NexusFile {
+        NexusFile {
+            game_id: self.game_id.clone(),
+            mod_id: self.mod_id,
+            file_id: self.file_id,
+        }
+    }
+}
+
 #[derive(Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct NxmInstallFailure {
@@ -187,10 +205,10 @@ async fn download_from_mirrors(
 
 async fn resolve_file(
     app: &AppHandle,
-    link: &NxmLink,
+    file: &NexusFile,
     uri: &str,
 ) -> Result<(String, String, serde_json::Value), String> {
-    let file_info = nexus_get_file(app, &link.game_id, link.mod_id, link.file_id).await?;
+    let file_info = nexus_get_file(app, &file.game_id, file.mod_id, file.file_id).await?;
     let (name, ext) = file_info["file_name"]
         .as_str()
         .and_then(named_file)
@@ -237,60 +255,129 @@ pub fn spawn_handle_nxm_url(app: &AppHandle, url: String) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let parsed = parse_nxm_url(&url);
-        let link = parsed.as_ref().ok();
+        let file = parsed.as_ref().ok().map(NxmLink::file);
         let result = match &parsed {
             Ok(link) => handle_nxm_link(&app, link).await,
             Err(error) => Err(error.clone()),
         };
         if let Err(message) = result {
-            log::warn!("nxm handoff failed: {message}");
-            report_failure(
-                &app,
-                NxmInstallFailure {
-                    game_id: link.map(|link| link.game_id.clone()),
-                    mod_id: link.map(|link| link.mod_id),
-                    file_id: link.map(|link| link.file_id),
-                    message,
-                },
-            );
+            report_handoff_failure(&app, file.as_ref(), message);
         }
     });
 }
 
-async fn handle_nxm_link(app: &AppHandle, link: &NxmLink) -> Result<(), String> {
+fn report_handoff_failure(app: &AppHandle, file: Option<&NexusFile>, message: String) {
+    log::warn!("nxm handoff failed: {message}");
+    report_failure(
+        app,
+        NxmInstallFailure {
+            game_id: file.map(|file| file.game_id.clone()),
+            mod_id: file.map(|file| file.mod_id),
+            file_id: file.map(|file| file.file_id),
+            message,
+        },
+    );
+}
+
+fn emit_install_started(app: &AppHandle, file: &NexusFile) {
     // Fired before any network work so the card leaves its idle state the moment
     // the handoff lands, not seconds later when download bytes start flowing.
     let _ = app.emit(
         "nxm:install-started",
         serde_json::json!({
-            "gameId": link.game_id,
-            "modId": link.mod_id,
-            "fileId": link.file_id,
+            "gameId": file.game_id,
+            "modId": file.mod_id,
+            "fileId": file.file_id,
         }),
     );
+}
 
-    // Checked before any network work so a misconfigured game fails fast and
-    // never leaves an orphaned temp download.
+// Checked before any network work so a misconfigured game fails fast and never leaves an
+// orphaned temp download.
+fn configured_game_path(app: &AppHandle, game_id: &str) -> Result<String, String> {
     let settings = read_settings(app);
-    let game_path = game_settings(&settings, &link.game_id)
+    game_settings(&settings, game_id)
         .and_then(|gs| gs.game_path.clone())
-        .ok_or_else(|| format!("nxm: no game path configured for '{}'", link.game_id))?;
+        .ok_or_else(|| format!("nxm: no game path configured for '{game_id}'"))
+}
 
-    // Independent requests, and the rate limiter's burst covers both at once.
-    let (mod_info, resolved) = futures::join!(
-        nexus_get_mod(app.clone(), link.game_id.clone(), link.mod_id),
-        nexus_get_download_link(
-            app.clone(),
-            link.game_id.clone(),
-            link.mod_id,
-            link.file_id,
-            Some(link.key.clone()),
-            Some(link.expires.clone()),
-        )
-    );
-    let mod_info = mod_info?;
-    let resolved = resolved?;
+async fn handle_nxm_link(app: &AppHandle, link: &NxmLink) -> Result<(), String> {
+    let file = link.file();
+    emit_install_started(app, &file);
+    let game_path = configured_game_path(app, &file.game_id)?;
+    let resolved = nexus_get_download_link(
+        app.clone(),
+        file.game_id.clone(),
+        file.mod_id,
+        file.file_id,
+        Some(link.key.clone()),
+        Some(link.expires.clone()),
+    )
+    .await?;
+    install_resolved(app, &file, &game_path, resolved).await
+}
 
+#[derive(Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum DirectDownload {
+    Started,
+    NeedsWebsite,
+}
+
+/// Downloads a Nexus file without the website handoff, which Nexus allows only for
+/// Premium accounts. NeedsWebsite means Nexus refused the keyless link, and the caller
+/// falls back to the Mod Manager Download button. Started reports the rest of the install
+/// through the same nxm events as a website handoff.
+#[tauri::command]
+#[specta::specta]
+pub async fn nexus_install_direct(
+    app: AppHandle,
+    game_id: String,
+    mod_id: u32,
+    file_id: u32,
+) -> Result<DirectDownload, String> {
+    let file = NexusFile {
+        game_id,
+        mod_id,
+        file_id,
+    };
+    let game_path = configured_game_path(&app, &file.game_id)?;
+    let resolved = match nexus_get_download_link(
+        app.clone(),
+        file.game_id.clone(),
+        file.mod_id,
+        file.file_id,
+        None,
+        None,
+    )
+    .await
+    {
+        Ok(resolved) => resolved,
+        Err(error) if is_premium_refusal(&error) => return Ok(DirectDownload::NeedsWebsite),
+        Err(error) => return Err(error),
+    };
+    emit_install_started(&app, &file);
+    tauri::async_runtime::spawn(async move {
+        if let Err(message) = install_resolved(&app, &file, &game_path, resolved).await {
+            report_handoff_failure(&app, Some(&file), message);
+        }
+    });
+    Ok(DirectDownload::Started)
+}
+
+// nexus.rs's response_json reports every 403 with this prefix. For a keyless download link
+// it is the expected answer for a free account, not a failure.
+pub(crate) fn is_premium_refusal(error: &str) -> bool {
+    error.starts_with("nexus: 403")
+}
+
+async fn install_resolved(
+    app: &AppHandle,
+    file: &NexusFile,
+    game_path: &str,
+    resolved: serde_json::Value,
+) -> Result<(), String> {
+    let mod_info = nexus_get_mod(app.clone(), file.game_id.clone(), file.mod_id).await?;
     let mod_name = mod_info["name"]
         .as_str()
         .ok_or("nxm: mod info missing name")?
@@ -302,7 +389,7 @@ async fn handle_nxm_link(app: &AppHandle, link: &NxmLink) -> Result<(), String> 
     let uri = *uris
         .first()
         .ok_or("nxm: no download URI in resolved link")?;
-    let (source_name, ext, file_info) = resolve_file(app, link, uri).await?;
+    let (source_name, ext, file_info) = resolve_file(app, file, uri).await?;
     let mod_version = crate::commands::domain::nexus_installed_file_version(
         &file_info,
         mod_info["version"].as_str().unwrap_or(""),
@@ -310,17 +397,17 @@ async fn handle_nxm_link(app: &AppHandle, link: &NxmLink) -> Result<(), String> 
 
     // nxm-prefixed so it never collides with the app's other download-id conventions.
     // Carries the game so the renderer can scope progress to it.
-    let download_id = format!("nxm:{}:{}:{}", link.game_id, link.mod_id, link.file_id);
-    let dest = download_from_mirrors(app, &uris, &ext, &download_id, &link.game_id).await?;
+    let download_id = format!("nxm:{}:{}:{}", file.game_id, file.mod_id, file.file_id);
+    let dest = download_from_mirrors(app, &uris, &ext, &download_id, &file.game_id).await?;
 
     let outcome = install_nexus_download(
         app,
-        &link.game_id,
-        &game_path,
+        &file.game_id,
+        game_path,
         dest,
         NexusInstallMeta {
-            mod_id: link.mod_id,
-            file_id: link.file_id,
+            mod_id: file.mod_id,
+            file_id: file.file_id,
             name: mod_name.clone(),
             version: mod_version,
             author: mod_author,
@@ -335,14 +422,14 @@ async fn handle_nxm_link(app: &AppHandle, link: &NxmLink) -> Result<(), String> 
         NexusInstallOutcome::Installed => {
             log::info!(
                 "nxm install complete: mod {} file {} ({mod_name})",
-                link.mod_id,
-                link.file_id
+                file.mod_id,
+                file.file_id
             );
             return emit_install_complete(
                 app,
-                &link.game_id,
-                link.mod_id,
-                i64::from(link.file_id),
+                &file.game_id,
+                file.mod_id,
+                i64::from(file.file_id),
                 &mod_name,
             );
         }
@@ -350,17 +437,17 @@ async fn handle_nxm_link(app: &AppHandle, link: &NxmLink) -> Result<(), String> 
     };
     log::info!(
         "nxm download needs a resource review: mod {} file {} ({mod_name})",
-        link.mod_id,
-        link.file_id
+        file.mod_id,
+        file.file_id
     );
     // Nothing is installed yet. The completion is sent by whichever review command actually
     // installs something, so the handle is all the renderer needs to open the review.
     let emitted = app.emit(
         "nxm:resource-review",
         serde_json::json!({
-            "gameId": link.game_id,
-            "modId": link.mod_id,
-            "fileId": link.file_id,
+            "gameId": file.game_id,
+            "modId": file.mod_id,
+            "fileId": file.file_id,
             "reviewHandle": review_handle,
         }),
     );

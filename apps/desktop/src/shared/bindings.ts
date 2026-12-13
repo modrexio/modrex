@@ -44,11 +44,20 @@ export const commands = {
 	nexusOauthStart: () => __TAURI_INVOKE<null>("nexus_oauth_start"),
 	nexusOauthSignedIn: () => __TAURI_INVOKE<boolean>("nexus_oauth_signed_in"),
 	nexusOauthSignOut: () => __TAURI_INVOKE<void>("nexus_oauth_sign_out"),
+	/**  The signed-in account's membership, read from the OIDC userinfo endpoint. */
+	nexusMembership: () => __TAURI_INVOKE<NexusMembership>("nexus_membership"),
 	/**
 	 *  Hands the renderer the failures that happened before it listened. Call it only after
 	 *  the nxm:install-failed listener is registered; later failures arrive as that event.
 	 */
 	takeEarlyNxmFailures: () => __TAURI_INVOKE<NxmInstallFailure[]>("take_early_nxm_failures"),
+	/**
+	 *  Downloads a Nexus file without the website handoff, which Nexus allows only for
+	 *  Premium accounts. NeedsWebsite means Nexus refused the keyless link, and the caller
+	 *  falls back to the Mod Manager Download button. Started reports the rest of the install
+	 *  through the same nxm events as a website handoff.
+	 */
+	nexusInstallDirect: (gameId: string, modId: number, fileId: number) => __TAURI_INVOKE<DirectDownload>("nexus_install_direct", { gameId, modId, fileId }),
 	listTags: (gameId: number) => __TAURI_INVOKE<unknown>("list_tags", { gameId }),
 	secretStoreAvailable: () => __TAURI_INVOKE<boolean>("secret_store_available"),
 	setDiscordPresenceEnabled: (enabled: boolean) => __TAURI_INVOKE<void>("set_discord_presence_enabled", { enabled }),
@@ -420,6 +429,8 @@ export type DetectedInstall = {
 	launcher: string,
 	gamePath: string,
 };
+
+export type DirectDownload = "started" | "needsWebsite";
 
 export type ExportedProfileShare = {
 	fileText: string,
@@ -1177,6 +1188,8 @@ export type NexusHashMatch = {
 	fileName: string,
 	fileSize: number,
 };
+
+export type NexusMembership = "premium" | "free";
 
 export type NxmInstallFailure = {
 	gameId: string | null,

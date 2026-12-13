@@ -378,6 +378,12 @@ function observeInstalls(): () => void {
 
 export const api = {
     observeInstalls,
+    nexusMembership() {
+        return commands.nexusMembership()
+    },
+    nexusInstallDirect(gameId: string, modId: number, fileId: number) {
+        return commands.nexusInstallDirect(gameId, modId, fileId)
+    },
     async requestNexusDownload(
         gameId: string,
         modId: number,
