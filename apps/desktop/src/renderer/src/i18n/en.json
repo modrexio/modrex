@@ -257,6 +257,10 @@
         "modCount": "{total} mods",
         "signInRequired": "Sign in with Nexus Mods to browse mods from Nexus.",
         "sessionExpiredHint": "Your Nexus Mods sign-in has expired. Sign in again to keep browsing.",
+        "handoff": {
+            "failed": "A Nexus Mods download could not be installed: {error}",
+            "timedOut": "No download arrived from Nexus Mods. Click Mod Manager Download on the mod's Files page, then try again."
+        },
         "goToSettings": "Configure in Settings",
         "sort": {
             "lastUpdated": "Last Updated",

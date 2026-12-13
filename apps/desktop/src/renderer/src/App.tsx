@@ -15,6 +15,7 @@ import { TopBar } from './components/TopBar'
 import { ResizeHandles } from './components/ResizeHandles'
 import { SupportPromptBanner } from './components/SupportPromptBanner'
 import { NexusSessionBanner } from './components/NexusSessionBanner'
+import { NexusHandoffBanner } from './components/NexusHandoffBanner'
 import { UpdatedBanner } from './components/UpdatedBanner'
 import {
     api,
@@ -282,6 +283,7 @@ export default function App({ updated = null }: { updated?: UpdatedNotice | null
             {nexusSessionExpired && (
                 <NexusSessionBanner onDismiss={() => setNexusSessionExpired(false)} />
             )}
+            <NexusHandoffBanner />
             {showSupportPrompt && (
                 <SupportPromptBanner onClose={() => setShowSupportPrompt(false)} />
             )}

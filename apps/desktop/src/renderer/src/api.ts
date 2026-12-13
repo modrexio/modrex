@@ -61,6 +61,8 @@ import { isGameId, type GameId } from '../../shared/types'
 export type ResourceReview = Omit<BackendResourceReview, 'gameId'> & { gameId: GameId }
 import { requestResourceReview } from './resourceInstall'
 import { refreshInstalled } from './gameData'
+import { reportNexusHandoffProblem } from './nexusHandoff'
+import { t } from './i18n'
 import { error as logError } from '@tauri-apps/plugin-log'
 import {
     acceptNexusInstall,
@@ -347,12 +349,16 @@ function observeInstalls(): () => void {
             }
         ),
         onEvent<NxmInstallFailure>('nxm:install-failed', ({ gameId, modId, fileId, message }) => {
-            if (gameId === null || modId === null || fileId === null) {
-                void logError('Nexus handoff failed: ' + message)
+            const operation =
+                gameId === null || modId === null || fileId === null
+                    ? undefined
+                    : getModInstall(getInstallOperations(gameId), 'nexus', modId, fileId)
+            if (operation) {
+                updateInstall(operation.id, { phase: 'failed', error: message })
                 return
             }
-            const operation = getModInstall(getInstallOperations(gameId), 'nexus', modId, fileId)
-            if (operation) updateInstall(operation.id, { phase: 'failed', error: message })
+            void logError('Nexus handoff failed: ' + message)
+            reportNexusHandoffProblem(t('nexus.handoff.failed', { error: message }))
         }),
     ]
     return () => unsubscribe.forEach((off) => off())
@@ -369,7 +375,9 @@ export const api = {
         const operation = beginInstall({ gameId, source: 'nexus', modId, fileId }, 'awaitingNexus')
         const timer = globalThis.setTimeout(() => {
             const current = getInstallOperations(gameId).find((value) => value.id === operation.id)
-            if (current?.phase === 'awaitingNexus') finishInstall(operation.id)
+            if (current?.phase !== 'awaitingNexus') return
+            finishInstall(operation.id)
+            reportNexusHandoffProblem(t('nexus.handoff.timedOut'))
         }, 180_000)
         try {
             await commands.shellOpenExternal(url)
