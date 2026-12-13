@@ -449,19 +449,18 @@ pub fn nexus_oauth_signed_in(app: AppHandle) -> bool {
 }
 
 // RFC 7009 revocation, advertised as revocation_endpoint by the discovery document.
-// Revoking the refresh token ends the grant, so neither token stays usable at Nexus.
 // The endpoint answers 200 for a token it does not know, so any other status is a real
 // failure worth logging.
-async fn revoke_refresh_token(app: &AppHandle, refresh_token: &str) -> Result<(), String> {
+async fn revoke_token(app: &AppHandle, token: &str, hint: &str) -> Result<(), String> {
     let res = http_client()
         .post(format!("{OAUTH_BASE}/revoke"))
         .header("User-Agent", user_agent(app))
         .form(&[
-            ("token", refresh_token),
-            ("token_type_hint", "refresh_token"),
+            ("token", token),
+            ("token_type_hint", hint),
             ("client_id", CLIENT_ID),
         ])
-        .timeout(Duration::from_secs(15))
+        .timeout(REVOKE_TIMEOUT)
         .send()
         .await
         .map_err(|e| describe_request_error(&e))?;
@@ -471,37 +470,50 @@ async fn revoke_refresh_token(app: &AppHandle, refresh_token: &str) -> Result<()
     Ok(())
 }
 
+// Sign-out waits on revocation so it completes before the user can quit, but never
+// longer than this, because the user is signed out locally either way.
+const REVOKE_TIMEOUT: Duration = Duration::from_secs(5);
+
 // Not require_tokens: a sign-in whose credential-store entries are gone would end the
 // session there and raise the expired banner, which signing out must never do.
-async fn stored_refresh_token(app: &AppHandle) -> Option<String> {
-    let saved = read_settings(app).nexus_oauth?;
-    if saved.refresh_token.is_some() {
-        return saved.refresh_token;
-    }
-    match secrets::get_secret(REFRESH_TOKEN_KEY).await {
-        Ok(token) => token,
-        Err(e) => {
-            log::warn!("nexus oauth: reading the refresh token to revoke it: {e}");
-            None
+async fn stored_tokens(app: &AppHandle) -> Vec<(String, &'static str)> {
+    let Some(saved) = read_settings(app).nexus_oauth else {
+        return Vec::new();
+    };
+    let mut tokens = Vec::new();
+    for (inline, key, hint) in [
+        (saved.refresh_token, REFRESH_TOKEN_KEY, "refresh_token"),
+        (saved.access_token, ACCESS_TOKEN_KEY, "access_token"),
+    ] {
+        let token = match inline {
+            Some(token) => Some(token),
+            None => secrets::get_secret(key).await.unwrap_or_else(|e| {
+                log::warn!("nexus oauth: reading the {hint} to revoke it: {e}");
+                None
+            }),
+        };
+        if let Some(token) = token {
+            tokens.push((token, hint));
         }
     }
+    tokens
 }
 
 #[tauri::command]
 #[specta::specta]
 pub async fn nexus_oauth_sign_out(app: AppHandle) {
-    // Local tokens are cleared first so signing out never waits on Nexus. A failed revoke
-    // is logged, not shown: the user is signed out here either way, and Nexus also ends
-    // the grant when the user revokes Modrex from their account page.
-    let refresh_token = stored_refresh_token(&app).await;
+    // Held across read and clear so a refresh already in flight cannot store fresh tokens
+    // after this clears them, which would quietly sign the user back in.
+    let _guard = REFRESH_LOCK.lock().await;
+    let tokens = stored_tokens(&app).await;
     clear_stored_tokens(&app).await;
-    if let Some(refresh_token) = refresh_token {
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            if let Err(e) = revoke_refresh_token(&app, &refresh_token).await {
-                log::warn!("nexus oauth: revoking the refresh token failed ({e})");
-            }
-        });
+    drop(_guard);
+    // The refresh token goes first: revoking it ends the grant at Nexus. A failed revoke is
+    // logged, not shown, since the user is signed out here either way.
+    for (token, hint) in tokens {
+        if let Err(e) = revoke_token(&app, &token, hint).await {
+            log::warn!("nexus oauth: revoking the {hint} failed ({e})");
+        }
     }
     if let Err(e) = app.emit("nexus-oauth:signed-out", ()) {
         log::warn!("nexus oauth: signed-out event not delivered ({e})");
