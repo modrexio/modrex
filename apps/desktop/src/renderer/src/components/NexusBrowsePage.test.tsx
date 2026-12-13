@@ -11,6 +11,7 @@ vi.mock('./ScrollArea', () => ({
 }))
 vi.mock('./ModCard', () => ({ ModCard: () => null }))
 
+import { setIncludeAdultMods } from '../nexusAdultContent'
 import { api } from '../api'
 import { loadSourceRegistry } from '../sources'
 import { t } from '../i18n'
@@ -149,4 +150,22 @@ describe('Nexus browse sign-in', () => {
         expect(screen.getByText(t('nexus.sessionExpiredHint'))).toBeTruthy()
         expect(screen.getByRole('button', { name: t('nexusSession.signIn') })).toBeTruthy()
     })
+})
+
+it('replaces opted-in results when the adult setting is switched off', async () => {
+    await renderPage()
+    vi.mocked(api.isNexusSignedIn).mockResolvedValue(true)
+    vi.mocked(api.nexusSearchMods).mockImplementation(
+        async (_game, _query, _sort, _offset, includeAdult) => ({
+            data: [],
+            meta: { total: includeAdult ? 40 : 35, current_page: 1, last_page: 2, per_page: 24 },
+        })
+    )
+    act(() => vi.mocked(api.onNexusOAuthSignedIn).mock.calls[0]![0]())
+    await screen.findByText(t('nexus.modCount', { total: 35 }))
+    act(() => setIncludeAdultMods(true))
+    await screen.findByText(t('nexus.modCount', { total: 40 }))
+    act(() => setIncludeAdultMods(false))
+    expect(screen.queryByText(t('nexus.modCount', { total: 40 }))).toBeNull()
+    await screen.findByText(t('nexus.modCount', { total: 35 }))
 })

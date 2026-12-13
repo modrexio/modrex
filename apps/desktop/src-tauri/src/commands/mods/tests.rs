@@ -839,6 +839,8 @@ fn sample_nexus_detail() -> crate::commands::domain::ModDetail {
         desc: String::new(),
         short_desc: String::new(),
         legacy_markup: false,
+        adult_content: Some(false),
+        thumbnail_blurred_url: None,
         version: "1.8".to_string(),
         downloads: 0,
         likes: 0,

@@ -7,6 +7,7 @@ import type { GameId, InstalledMod, ModSummary, Paginated } from '../../../share
 import { GAMES } from '../../../shared/types'
 import { SearchClearButton } from './ui/SearchClearButton'
 import { EmptyState } from './ui/EmptyState'
+import { useIncludeAdultMods } from '../nexusAdultContent'
 import { NexusSignInPrompt } from './NexusSignInPrompt'
 import { SkeletonCard } from './SkeletonCard'
 import { ModCard } from './ModCard'
@@ -97,7 +98,13 @@ function getSavedSort(game: GameId): string {
     return SORT_VALUES.includes(saved as string) ? (saved as string) : 'updatedAt'
 }
 
-export function NexusBrowsePage({
+export function NexusBrowsePage(props: Props) {
+    const includeAdult = useIncludeAdultMods()
+    return <NexusResults key={String(includeAdult)} {...props} includeAdult={includeAdult} />
+}
+
+function NexusResults({
+    includeAdult,
     activeGame,
     isActive,
     source,
@@ -106,7 +113,7 @@ export function NexusBrowsePage({
     installed,
     onRefreshInstalled,
     onOpenDetail,
-}: Props) {
+}: Props & { includeAdult: boolean }) {
     const domain = nativeIdFor(activeGame, 'nexus')
     const [page, setPage] = useState(1)
     const [query, setQuery] = useState('')
@@ -235,7 +242,8 @@ export function NexusBrowsePage({
                         activeGame,
                         query,
                         sort,
-                        (page - 1) * PAGE_SIZE
+                        (page - 1) * PAGE_SIZE,
+                        includeAdult
                     )
                     if (fetchIdRef.current !== id) return
                     setResult(data)
@@ -252,7 +260,7 @@ export function NexusBrowsePage({
             if (debounceRef.current) clearTimeout(debounceRef.current)
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps -- result/error are fetch outputs, not fetch inputs; domain/activeGame are stable per mount via key={activeGame}
-    }, [isActive, signedIn, page, query, sort])
+    }, [isActive, signedIn, page, query, sort, includeAdult])
 
     function handleQueryChange(val: string) {
         setQuery(val)

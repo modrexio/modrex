@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import type { InstalledMod, ModSummary } from '../../../shared/types'
 
@@ -10,6 +10,7 @@ vi.mock('./Tooltip', () => ({
 vi.mock('../hooks/useThumbnail', () => ({ useThumbnail: () => null }))
 vi.mock('../../../../assets/icons/nexusmods.svg?react', () => ({ default: () => null }))
 
+import { SmallModThumbnail } from './RestrictedThumbnail'
 import { ModCard } from './ModCard'
 import { t } from '../i18n'
 
@@ -50,13 +51,13 @@ function record(overrides: Partial<InstalledMod>): InstalledMod {
     }
 }
 
-function renderCard(installed: InstalledMod | undefined) {
-    render(
+function renderCard(installed: InstalledMod | undefined, summary = mod, onOpen = vi.fn()) {
+    return render(
         <ModCard
-            mod={mod}
+            mod={summary}
             installed={installed}
             loaderInstalled
-            onOpen={() => {}}
+            onOpen={onOpen}
             onInstall={() => {}}
             onUninstall={() => {}}
             onEnable={() => {}}
@@ -84,4 +85,50 @@ it('keeps the presence label for a loader with no record', () => {
     renderCard(undefined)
     expect(screen.getByText(t('detail.deps.statusInstalled'))).toBeTruthy()
     expect(screen.queryByRole('button', { name: t('common.install') })).toBeNull()
+})
+
+it('uses the blurred Nexus preview until reveal without opening the card', () => {
+    const onOpen = vi.fn()
+    const file = 'https://example.com/original.jpg'
+    const blurred = 'https://example.com/blurred.jpg'
+    const { container } = renderCard(
+        undefined,
+        {
+            ...mod,
+            adult_content: true,
+            thumbnail_blurred_url: blurred,
+            thumbnail: { file, has_thumb: null },
+        },
+        onOpen
+    )
+    const image = container.querySelector('img')!
+    expect(image.src).toBe(blurred)
+    fireEvent.click(screen.getByRole('button', { name: t('nexus.revealImage') }))
+    expect(image.src).toBe(file)
+    expect(image.classList.contains('blur-xl')).toBe(false)
+    expect(onOpen).not.toHaveBeenCalled()
+})
+
+it('keeps an unrated saved Nexus image blurred until metadata arrives', () => {
+    const { container } = renderCard(record({ source: 'nexus' }), {
+        ...mod,
+        thumbnail: { file: 'https://example.com/saved.jpg', has_thumb: null },
+    })
+    expect(container.querySelector('img')?.classList.contains('blur-xl')).toBe(true)
+})
+
+it('keeps a reveal local to one mod even if the next row uses the same URL', () => {
+    const rated = {
+        ...mod,
+        adult_content: true,
+        thumbnail: { file: 'https://example.com/shared.jpg', has_thumb: null },
+    }
+    const { rerender } = render(<SmallModThumbnail mod={rated} source="nexus" />)
+    const reveal = { name: t('nexus.revealImage') }
+    fireEvent.click(screen.getByRole('button', reveal))
+    expect(screen.queryByRole('button', reveal)).toBeNull()
+    rerender(<SmallModThumbnail mod={{ ...rated, id: 2 }} source="nexus" />)
+    expect(screen.getByRole('button', reveal)).toBeTruthy()
+    rerender(<SmallModThumbnail mod={{ ...rated, adult_content: false }} source="nexus" />)
+    expect(screen.queryByRole('button', reveal)).toBeNull()
 })

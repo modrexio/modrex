@@ -601,9 +601,10 @@ export const api = {
         gameId: string,
         query: string,
         sort: string,
-        offset?: number
+        offset: number,
+        includeAdult: boolean
     ): Promise<Paginated<ModSummary>> {
-        return commands.nexusSearchMods(gameId, query, sort, offset ?? null)
+        return commands.nexusSearchMods(gameId, query, sort, offset, includeAdult)
     },
     // REST v1 /mods/{id}.json, mapped onto the same Mod shape modworkshop's getMod
     // returns. Unlike nexusSearchMods, this carries a real version.

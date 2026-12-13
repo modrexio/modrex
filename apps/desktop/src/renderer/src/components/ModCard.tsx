@@ -1,3 +1,4 @@
+import { restrictedImage, RestrictedThumbnail } from './RestrictedThumbnail'
 import { useState } from 'react'
 import { Download, Heart, Eye, Clock, Trash2, RotateCcw, Image as ImageIcon } from 'lucide-react'
 import { Toggle } from './Toggle'
@@ -54,7 +55,8 @@ export function ModCard({
     progress = null,
     showMeta = false,
 }: Props) {
-    const thumbSrc = useThumbnail(mod.thumbnail?.file, 'card')
+    const restricted = restrictedImage(mod)
+    const thumbSrc = useThumbnail(restricted ? null : mod.thumbnail?.file, 'card')
     // Sources known at mount stay visible. Sources resolved later fade in on decode.
     const [thumbLoaded, setThumbLoaded] = useState(() => thumbSrc !== null)
     const [installedAtMount] = useState(() => !!installed)
@@ -73,7 +75,9 @@ export function ModCard({
             onMouseEnter={onPrefetch}
         >
             <div className="cursor-pointer group relative" onClick={onOpen}>
-                {thumbSrc ? (
+                {restricted ? (
+                    <RestrictedThumbnail image={restricted} className="w-full h-36" />
+                ) : thumbSrc ? (
                     <img
                         src={thumbSrc}
                         alt={mod.name}

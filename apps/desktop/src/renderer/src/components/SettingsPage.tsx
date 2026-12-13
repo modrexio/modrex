@@ -1,3 +1,4 @@
+import { setIncludeAdultMods, useIncludeAdultMods } from '../nexusAdultContent'
 import { ScrollArea } from './ScrollArea'
 import { useState, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { error as logError } from '@tauri-apps/plugin-log'
@@ -113,6 +114,7 @@ export function SettingsPage({
     const [activeTab, setActiveTabState] = useState<SettingsTab>(() =>
         readSavedTab(hasGameSettings)
     )
+    const includeAdult = useIncludeAdultMods()
     const [nexusSignedIn, setNexusSignedIn] = useState<boolean | null>(null)
     // Signed out because the session lapsed rather than because the user asked, which
     // needs saying: the sign-in button alone gives no hint that anything was lost.
@@ -600,6 +602,14 @@ export function SettingsPage({
                                                 {t('settings.nexusAccount.signIn')}
                                             </Button>
                                         )}
+                                    </div>
+                                    <div className="flex items-center justify-between gap-3 mt-3 text-sm text-text-muted">
+                                        {t('nexus.includeAdult')}
+                                        <Toggle
+                                            checked={includeAdult}
+                                            onChange={setIncludeAdultMods}
+                                            label={t('nexus.includeAdult')}
+                                        />
                                     </div>
                                     {nexusSessionExpired && (
                                         <div className="mt-2 flex items-start gap-2 px-3 py-2 bg-warning/10 border border-warning/30 rounded text-xs text-warning">

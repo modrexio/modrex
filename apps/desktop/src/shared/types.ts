@@ -68,6 +68,8 @@ export interface ModSummary {
     desc: string
     short_desc: string
     legacy_markup: boolean
+    adult_content?: boolean | null
+    thumbnail_blurred_url?: string | null
     downloads: number
     likes: number
     views: number

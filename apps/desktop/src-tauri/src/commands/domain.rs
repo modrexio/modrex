@@ -159,6 +159,10 @@ pub struct ModSummary {
     pub short_desc: String,
     /// ModWorkshop parser_version 1, which mixes BBCode into markdown.
     pub legacy_markup: bool,
+    #[specta(optional)]
+    pub adult_content: Option<bool>,
+    #[specta(optional)]
+    pub thumbnail_blurred_url: Option<String>,
     pub downloads: i64,
     pub likes: i64,
     pub views: i64,
@@ -228,6 +232,8 @@ impl From<WireModSummary> for ModSummary {
             desc: w.desc,
             short_desc: w.short_desc,
             legacy_markup: w.parser_version == 1,
+            adult_content: None,
+            thumbnail_blurred_url: None,
             downloads: w.downloads,
             likes: w.likes,
             views: w.views,
@@ -594,6 +600,10 @@ pub struct ModDetail {
     pub desc: String,
     pub short_desc: String,
     pub legacy_markup: bool,
+    #[specta(optional)]
+    pub adult_content: Option<bool>,
+    #[specta(optional)]
+    pub thumbnail_blurred_url: Option<String>,
     pub version: String,
     pub downloads: i64,
     pub likes: i64,
@@ -695,6 +705,8 @@ impl From<WireModDetail> for ModDetail {
             desc: s.desc,
             short_desc: s.short_desc,
             legacy_markup: s.legacy_markup,
+            adult_content: s.adult_content,
+            thumbnail_blurred_url: s.thumbnail_blurred_url,
             version: w.version,
             downloads: s.downloads,
             likes: s.likes,
@@ -741,6 +753,10 @@ struct WireNexusNode {
     #[serde(deserialize_with = "null_default")]
     name: String,
     summary: Option<String>,
+    #[serde(rename = "adultContent")]
+    adult_content: Option<bool>,
+    #[serde(rename = "thumbnailBlurredUrl")]
+    thumbnail_blurred_url: Option<String>,
     #[serde(rename = "pictureUrl")]
     picture_url: Option<String>,
     author: Option<String>,
@@ -780,6 +796,8 @@ fn nexus_node_to_summary(w: WireNexusNode) -> ModSummary {
         desc: summary.clone(),
         short_desc: summary,
         legacy_markup: false,
+        adult_content: w.adult_content,
+        thumbnail_blurred_url: w.thumbnail_blurred_url,
         downloads: w.downloads,
         likes: w.endorsements,
         views: 0,
@@ -840,6 +858,7 @@ struct WireNexusDetail {
     name: String,
     summary: Option<String>,
     description: Option<String>,
+    contains_adult_content: Option<bool>,
     picture_url: Option<String>,
     #[serde(deserialize_with = "null_default")]
     mod_unique_downloads: i64,
@@ -872,6 +891,8 @@ pub fn parse_nexus_detail(value: serde_json::Value) -> Result<ModDetail, String>
         desc: w.description.unwrap_or_else(|| short_desc.clone()),
         short_desc,
         legacy_markup: false,
+        adult_content: w.contains_adult_content,
+        thumbnail_blurred_url: None,
         version: w.version,
         downloads: w.mod_unique_downloads,
         likes: w.endorsement_count,
@@ -1403,6 +1424,38 @@ mod tests {
         let tpl = detail.instructs_template.as_ref().expect("template");
         assert_eq!(tpl.instructions, "do this");
         assert_eq!(tpl.dependencies[0].mod_id, Some(49744));
+    }
+
+    #[test]
+    fn nexus_ratings_survive_search_and_direct_detail_lookups() {
+        for adult in [true, false] {
+            let page = parse_nexus_page(
+                serde_json::json!({"nodes": [{
+                    "adultContent": adult,
+                    "thumbnailBlurredUrl": "https://example.com/blur.jpg",
+                    "pictureUrl": "https://example.com/full.jpg"
+                }]}),
+                1,
+                24,
+            )
+            .unwrap();
+            let summary = &page.data[0];
+            assert_eq!(summary.adult_content, Some(adult));
+            assert_eq!(
+                summary.thumbnail_blurred_url.as_deref(),
+                Some("https://example.com/blur.jpg")
+            );
+            assert_eq!(
+                summary.thumbnail.as_ref().unwrap().file,
+                "https://example.com/full.jpg"
+            );
+            let detail = parse_nexus_detail(serde_json::json!({
+                "contains_adult_content": adult, "picture_url": "https://example.com/full.jpg"
+            }))
+            .unwrap();
+            assert_eq!(detail.adult_content, Some(adult));
+            assert!(detail.thumbnail_blurred_url.is_none());
+        }
     }
 
     #[test]

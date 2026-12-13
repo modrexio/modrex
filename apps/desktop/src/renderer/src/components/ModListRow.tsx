@@ -1,3 +1,4 @@
+import { restrictedImage, RestrictedThumbnail } from './RestrictedThumbnail'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { Button } from './ui/Button'
@@ -50,7 +51,8 @@ export function ModListRow({
     onReviewResource,
     optionsButton,
 }: Props) {
-    const thumbSrc = useThumbnail(mod.thumbnail?.file)
+    const restricted = restrictedImage(mod)
+    const thumbSrc = useThumbnail(restricted ? null : mod.thumbnail?.file)
     // Sources known at mount stay visible. Sources resolved later fade in on decode.
     const [thumbLoaded, setThumbLoaded] = useState(() => thumbSrc !== null)
     const needsResourceReview =
@@ -66,7 +68,9 @@ export function ModListRow({
                     onClick={onOpen}
                     className="relative shrink-0 w-28 h-24 bg-surface-hover cursor-pointer rounded-l-lg overflow-hidden"
                 >
-                    {thumbSrc ? (
+                    {restricted ? (
+                        <RestrictedThumbnail image={restricted} className="w-full h-full" />
+                    ) : thumbSrc ? (
                         <img
                             src={thumbSrc}
                             alt=""

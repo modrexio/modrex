@@ -1,6 +1,5 @@
 import { ScrollArea } from './ScrollArea'
 import { useState, type ReactNode } from 'react'
-import { Image as ImageIcon } from 'lucide-react'
 import { Button } from './ui/Button'
 import * as Tabs from '@radix-ui/react-tabs'
 import { Dialog, DialogHeader } from './Dialog'
@@ -14,12 +13,11 @@ import {
 import type { InstalledGroup, ModGroup } from '../hooks/installedUtils'
 import type { HealthItem, MissingDepRef } from '../hooks/healthCheck'
 import { GAMES, type GameId, type InstalledMod, type ModSummary } from '../../../shared/types'
-import { useThumbnail } from '../hooks/useThumbnail'
+import { SmallModThumbnail } from './RestrictedThumbnail'
 import { api, type LeftoverFiles } from '../api'
 import { rejectInstallPrompt } from '../installSentinels'
 import { formatBytes } from './modDetail/format'
 import { describeFailures, type ActionFailure } from '../bulkAction'
-import NexusIcon from '../../../../assets/icons/nexusmods.svg?react'
 import { MovieResourceScan } from './MovieResourceScan'
 import { RecoveryFolderButton } from './RecoveryFolderButton'
 import { getSettingsCache } from '../settingsCache'
@@ -62,7 +60,7 @@ interface Props {
 }
 
 function HealthRow({
-    thumbnailFile,
+    mod,
     source,
     name,
     secondary,
@@ -70,7 +68,7 @@ function HealthRow({
     onOpen,
     action,
 }: {
-    thumbnailFile?: string | null
+    mod?: ModSummary
     source?: InstalledMod['source']
     name: string
     secondary?: string
@@ -78,18 +76,9 @@ function HealthRow({
     onOpen?: () => void
     action?: ReactNode
 }) {
-    const thumbSrc = useThumbnail(thumbnailFile)
     return (
         <div className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-surface-hover transition-colors">
-            <div className="w-9 h-9 rounded shrink-0 bg-surface-active overflow-hidden flex items-center justify-center">
-                {thumbSrc ? (
-                    <img src={thumbSrc} alt="" className="w-full h-full object-cover" />
-                ) : source === 'nexus' ? (
-                    <NexusIcon className="w-4 h-4 text-text-subtle" />
-                ) : (
-                    <ImageIcon className="w-4 h-4 text-text-subtle" aria-hidden="true" />
-                )}
-            </div>
+            <SmallModThumbnail mod={mod} source={source} />
             <button
                 disabled={!clickable}
                 onClick={onOpen}
@@ -114,30 +103,21 @@ function UpdateRow({
     apiMod: ModSummary
     onOpenDetail: (id: number, source?: 'nexus') => void
 }) {
-    const thumbSrc = useThumbnail(apiMod.thumbnail?.file)
     const hasVersion = !!ins.version
     const versionLine = hasVersion
         ? t('installed.updatesModal.versionChange', { from: ins.version, to: version })
         : t('installed.updatesModal.versionAvailable', { version })
     return (
-        <button
-            onClick={() => onOpenDetail(...detailNavArgs(ins))}
-            className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-surface-hover transition-colors text-left"
-        >
-            <div className="w-9 h-9 rounded shrink-0 bg-surface-active overflow-hidden flex items-center justify-center">
-                {thumbSrc ? (
-                    <img src={thumbSrc} alt="" className="w-full h-full object-cover" />
-                ) : ins.source === 'nexus' ? (
-                    <NexusIcon className="w-4 h-4 text-text-subtle" />
-                ) : (
-                    <ImageIcon className="w-4 h-4 text-text-subtle" aria-hidden="true" />
-                )}
-            </div>
-            <div className="min-w-0 flex-1">
+        <div className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-surface-hover transition-colors">
+            <SmallModThumbnail mod={apiMod} source={ins.source} />
+            <button
+                onClick={() => onOpenDetail(...detailNavArgs(ins))}
+                className="min-w-0 flex-1 text-left"
+            >
                 <div className="text-sm truncate">{apiMod.name}</div>
                 <div className="text-xs text-text-subtle truncate">{versionLine}</div>
-            </div>
-        </button>
+            </button>
+        </div>
     )
 }
 
@@ -456,7 +436,7 @@ export function HealthCheckModal({
                                     return (
                                         <HealthRow
                                             key={item.uid}
-                                            thumbnailFile={modData.get(item.id)?.thumbnail?.file}
+                                            mod={modData.get(item.id)}
                                             name={item.name}
                                             secondary={
                                                 item.missingDeps?.length
@@ -510,7 +490,7 @@ export function HealthCheckModal({
                                 return (
                                     <HealthRow
                                         key={item.uid}
-                                        thumbnailFile={modData.get(item.id)?.thumbnail?.file}
+                                        mod={modData.get(item.id)}
                                         source={item.mods[0]?.source}
                                         name={item.name}
                                         secondary={
@@ -556,7 +536,7 @@ export function HealthCheckModal({
                                 return (
                                     <HealthRow
                                         key={item.uid}
-                                        thumbnailFile={modData.get(item.id)?.thumbnail?.file}
+                                        mod={modData.get(item.id)}
                                         source={item.mods[0]?.source}
                                         name={item.name}
                                         secondary={t('installed.health.brokenArchiveHint')}
@@ -598,7 +578,7 @@ export function HealthCheckModal({
                                 return (
                                     <HealthRow
                                         key={item.uid}
-                                        thumbnailFile={modData.get(item.id)?.thumbnail?.file}
+                                        mod={modData.get(item.id)}
                                         source={item.mods[0]?.source}
                                         name={item.name}
                                         secondary={t('installed.health.outdatedHint')}

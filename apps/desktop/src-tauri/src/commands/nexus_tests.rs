@@ -300,3 +300,18 @@ fn parse_hash_matches_drops_hashes_with_no_associated_mod_file() {
     let matches = parse_hash_matches(&value, 648).unwrap();
     assert!(matches.is_empty());
 }
+
+#[test]
+fn browse_and_search_exclude_adult_mods_unless_enabled() {
+    for query in ["", "hud"] {
+        let filter = search_filter("cyberpunk2077", query, false);
+        assert_eq!(filter["op"], "AND");
+        assert_eq!(
+            filter["adultContent"],
+            serde_json::json!([{ "op": "EQUALS", "value": false }])
+        );
+        assert_eq!(filter.get("name").is_some(), !query.is_empty());
+        let opted_in = search_filter("cyberpunk2077", query, true);
+        assert!(opted_in.get("adultContent").is_none());
+    }
+}

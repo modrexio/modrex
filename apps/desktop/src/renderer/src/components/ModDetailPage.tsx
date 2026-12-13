@@ -1,3 +1,4 @@
+import { restrictedImage, RestrictedThumbnail } from './RestrictedThumbnail'
 import { ScrollArea } from './ScrollArea'
 import { useState, useEffect, useCallback, type ReactNode } from 'react'
 import { Button } from './ui/Button'
@@ -335,7 +336,11 @@ export function ModDetailPage({
 
     // Full-size banner via the disk cache. The CDN sends no cache headers, so a
     // direct URL costs a download or revalidation round-trip on every page visit.
-    const bannerSrc = useThumbnail((detail?.banner ?? mod?.thumbnail)?.file, 'full')
+    const restricted = restrictedImage(mod)
+    const bannerSrc = useThumbnail(
+        restricted ? null : (detail?.banner ?? mod?.thumbnail)?.file,
+        'full'
+    )
 
     const fetchData = useCallback(() => {
         setError(null)
@@ -925,7 +930,12 @@ export function ModDetailPage({
                         so nothing shifts once data arrives. The icon marks a mod that has no
                         image at all, and waits for the detail fetch so it never flashes in
                         front of a banner that is still on its way. */}
-                    {bannerSrc ? (
+                    {restricted ? (
+                        <RestrictedThumbnail
+                            image={restricted}
+                            className="w-full aspect-[4/1] max-h-72"
+                        />
+                    ) : bannerSrc ? (
                         <img
                             src={bannerSrc}
                             alt={mod.name}

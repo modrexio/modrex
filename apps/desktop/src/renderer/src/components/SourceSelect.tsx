@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { includeAdultMods, useIncludeAdultMods } from '../nexusAdultContent'
 import { api } from '../api'
 import { SOURCE_LABELS, sourcesForGame } from '../sources'
 import { waitForForegroundClear } from '../requestPriority'
@@ -25,7 +26,8 @@ const countCache = new Map<string, number | null>()
 const inFlight = new Map<string, Promise<void>>()
 const listeners = new Set<() => void>()
 
-const cacheKey = (gameId: string, sourceId: string) => `${gameId}:${sourceId}`
+const cacheKey = (gameId: string, sourceId: string, includeAdult: boolean) =>
+    sourceId === 'nexus' && includeAdult ? `${gameId}:adult:nexus` : `${gameId}:${sourceId}`
 
 function subscribe(fn: () => void): () => void {
     listeners.add(fn)
@@ -61,13 +63,14 @@ function dropNexusCounts(): GameId[] {
     for (const key of [...countCache.keys()]) {
         if (!key.endsWith(':nexus')) continue
         countCache.delete(key)
-        games.push(key.slice(0, -':nexus'.length) as GameId)
+        games.push(key.split(':')[0] as GameId)
     }
     return games
 }
 
 function ensureCount(gameId: GameId, sourceId: string): void {
-    const key = cacheKey(gameId, sourceId)
+    const includeAdult = includeAdultMods()
+    const key = cacheKey(gameId, sourceId, includeAdult)
     if (countCache.has(key) || inFlight.has(key)) return
     inFlight.set(
         key,
@@ -75,7 +78,7 @@ function ensureCount(gameId: GameId, sourceId: string): void {
             // Yield to whatever the user is actually waiting on; these totals are
             // supplementary and share the same rate-limited connection.
             await waitForForegroundClear()
-            const total = await fetchCount(gameId, sourceId).catch(() => null)
+            const total = await fetchCount(gameId, sourceId, includeAdult).catch(() => null)
             countCache.set(key, total)
             inFlight.delete(key)
             for (const l of listeners) l()
@@ -91,10 +94,14 @@ function ensureCount(gameId: GameId, sourceId: string): void {
  * is supplementary, and the common null case is simply not being signed in to Nexus, which
  * is an expected state and not a failure. The switcher stays usable either way.
  */
-async function fetchCount(gameId: GameId, sourceId: string): Promise<number | null> {
+async function fetchCount(
+    gameId: GameId,
+    sourceId: string,
+    includeAdult: boolean
+): Promise<number | null> {
     if (sourceId === 'nexus') {
         if (!(await api.isNexusSignedIn())) return null
-        const page = await api.nexusSearchMods(gameId, '', 'downloads', 0)
+        const page = await api.nexusSearchMods(gameId, '', 'downloads', 0, includeAdult)
         return page.meta.total
     }
     const workshopId = GAMES[gameId].workshopId
@@ -106,7 +113,7 @@ async function fetchCount(gameId: GameId, sourceId: string): Promise<number | nu
 function cachedCounts(gameId: GameId): Record<string, number | null> {
     const out: Record<string, number | null> = {}
     for (const s of sourcesForGame(gameId)) {
-        const hit = countCache.get(cacheKey(gameId, s.id))
+        const hit = countCache.get(cacheKey(gameId, s.id, includeAdultMods()))
         if (hit !== undefined) out[s.id] = hit
     }
     return out
@@ -131,6 +138,7 @@ export function SourceSelect({
     value: string
     onChange: (next: string) => void
 }) {
+    const includeAdult = useIncludeAdultMods()
     const sources = sourcesForGame(activeGame)
     const [counts, setCounts] = useState<Record<string, number | null>>(() =>
         cachedCounts(activeGame)
@@ -142,7 +150,7 @@ export function SourceSelect({
         for (const s of sourcesForGame(activeGame)) ensureCount(activeGame, s.id)
         sync()
         return unsubscribe
-    }, [activeGame])
+    }, [activeGame, includeAdult])
 
     // One source is nothing to choose, so it reads as a caption to the title, not a tab.
     if (sources.length === 1) {

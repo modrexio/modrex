@@ -356,6 +356,8 @@ query ModrexSearch($filter: ModsFilter, $sort: [ModsSort!], $count: Int, $offset
             modId
             name
             summary
+            adultContent
+            thumbnailBlurredUrl
             pictureUrl
             author
             downloads
@@ -375,6 +377,20 @@ fn validate_sort_field(sort: &str) -> Result<&str, String> {
     }
 }
 
+fn search_filter(domain: &str, query: &str, include_adult: bool) -> Value {
+    let mut filter = serde_json::json!({
+        "op": "AND",
+        "gameDomainName": [{ "op": "EQUALS", "value": domain }],
+    });
+    if !include_adult {
+        filter["adultContent"] = serde_json::json!([{ "op": "EQUALS", "value": false }]);
+    }
+    if !query.trim().is_empty() {
+        filter["name"] = serde_json::json!([{ "op": "WILDCARD", "value": query.trim() }]);
+    }
+    filter
+}
+
 // One query for both browse and search: an empty query string omits the
 // name filter entirely rather than sending a WILDCARD match-everything.
 #[tauri::command]
@@ -385,17 +401,12 @@ pub async fn nexus_search_mods(
     query: String,
     sort: String,
     offset: Option<u32>,
+    include_adult: bool,
 ) -> Result<crate::commands::domain::ModPage, String> {
     let domain = nexus_domain(&game_id)?;
     let sort_field = validate_sort_field(&sort)?;
 
-    let mut filter = serde_json::json!({
-        "op": "AND",
-        "gameDomainName": [{ "op": "EQUALS", "value": domain }],
-    });
-    if !query.trim().is_empty() {
-        filter["name"] = serde_json::json!([{ "op": "WILDCARD", "value": query.trim() }]);
-    }
+    let filter = search_filter(&domain, &query, include_adult);
 
     // json! doesn't support a computed key, and the sort field name is one
     // of the four validated above, so build that one object by hand.

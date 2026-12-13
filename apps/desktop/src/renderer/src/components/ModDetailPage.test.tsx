@@ -27,6 +27,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 vi.mock('@tauri-apps/plugin-log', () => ({ error: vi.fn() }))
 vi.mock('../../../shared/bindings', () => ({
     commands: {
+        takeEarlyNxmFailures: async () => [],
         nexusOauthSignedIn: transport.isNexusSignedIn,
         installFile: transport.installFile,
         installMod: transport.installMod,
@@ -353,4 +354,20 @@ describe('Nexus detail sign-in', () => {
         await emit('nexus-oauth:signed-in', null)
         await screen.findByText('Nexus is unavailable')
     })
+})
+
+it('blurs a direct Nexus detail image without a server preview until reveal', async () => {
+    const file = 'https://example.com/detail.jpg'
+    transport.getNexusMod.mockResolvedValue({
+        ...mod,
+        adult_content: true,
+        thumbnail: { file, has_thumb: null },
+    })
+    const { container } = showPage({ source: 'nexus' })
+    const reveal = await screen.findByRole('button', { name: t('nexus.revealImage') })
+    const image = container.querySelector(`img[src="${file}"]`)!
+    expect(image.classList.contains('blur-xl')).toBe(true)
+    fireEvent.click(reveal)
+    expect(image.classList.contains('blur-xl')).toBe(false)
+    expect(screen.queryByRole('button', { name: t('nexus.revealImage') })).toBeNull()
 })

@@ -251,6 +251,8 @@
         }
     },
     "nexus": {
+        "revealImage": "Reveal image",
+        "includeAdult": "Show adult mods in Browse and search. Images stay blurred until revealed.",
         "searchPlaceholder": "Search mods...",
         "noMods": "No mods found",
         "loadFailed": "Couldn't load mods",

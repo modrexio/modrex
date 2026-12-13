@@ -100,7 +100,7 @@ export function useDragDrop({
             'position:fixed;z-index:9999;pointer-events:none;display:flex;flex-direction:column;' +
             'background:var(--color-surface-raised);border:1px solid var(--color-border);border-radius:var(--radius-lg);' +
             'box-shadow:0 4px 16px rgba(0,0,0,0.6);width:160px;overflow:hidden;'
-        if (mod.thumbnail) {
+        if (mod.thumbnail && !mod.thumbnail.file.startsWith('https://')) {
             const img = document.createElement('img')
             img.src = `${THUMBNAIL_BASE_URL}/${mod.thumbnail.file}`
             img.style.cssText = 'width:160px;height:90px;object-fit:cover;display:block;'
