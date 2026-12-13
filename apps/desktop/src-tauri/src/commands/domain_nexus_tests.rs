@@ -159,3 +159,25 @@ fn replacement_serializes_with_camel_case_fields() {
         json!({"status": "replaced", "fileId": 2, "version": "2.0"})
     );
 }
+
+#[test]
+fn nexus_changelog_keeps_release_order_and_breaks_lines() {
+    let page = serde_json::json!({
+        "data": [
+            { "version": "0.3", "entries": ["Changed folder structure", "Second line\nwrapped"] },
+            { "version": "0.2", "entries": ["Added files"] }
+        ],
+        "meta": { "page": 1, "page_size": 100, "total_count": 2 }
+    });
+    let text = parse_nexus_changelog(page).unwrap().unwrap();
+    assert_eq!(
+        text,
+        "[b]0.3[/b]<br />Changed folder structure<br />Second line<br />wrapped<br /><br />[b]0.2[/b]<br />Added files"
+    );
+}
+
+#[test]
+fn nexus_changelog_without_releases_is_none() {
+    let page = serde_json::json!({ "data": [], "meta": { "page": 1, "page_size": 100, "total_count": 0 } });
+    assert_eq!(parse_nexus_changelog(page).unwrap(), None);
+}

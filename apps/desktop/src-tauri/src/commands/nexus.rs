@@ -18,6 +18,7 @@ use crate::commands::sources;
 
 const BASE: &str = "https://api.nexusmods.com/v1";
 const GRAPHQL_BASE: &str = "https://api.nexusmods.com/v2/graphql";
+const V3_BASE: &str = "https://api.nexusmods.com/v3";
 
 // Nexus reports both daily and hourly quotas. Either can run low even
 // when requests stay within the local token bucket.
@@ -250,8 +251,40 @@ pub async fn nexus_get_mod_detail(
     game_id: String,
     mod_id: u32,
 ) -> Result<crate::commands::domain::ModDetail, String> {
-    let value = nexus_get_mod(app, game_id, mod_id).await?;
-    crate::commands::domain::parse_nexus_detail(value)
+    let game = sources::nexus_numeric_id(&game_id)
+        .ok_or_else(|| format!("nexus: no numeric game id for '{game_id}'"))?;
+    let (value, changelog) = futures::join!(
+        nexus_get_mod(app.clone(), game_id, mod_id),
+        nexus_changelog(&app, game, mod_id)
+    );
+    let mut detail = crate::commands::domain::parse_nexus_detail(value?)?;
+    // Every v3 mods operation is Experimental in Nexus's spec, so a failure here costs
+    // only the Changelog tab, never the page.
+    detail.changelog = changelog
+        .and_then(crate::commands::domain::parse_nexus_changelog)
+        .unwrap_or_else(|error| {
+            log::warn!("nexus changelog for mod {mod_id} unavailable: {error}");
+            None
+        });
+    Ok(detail)
+}
+
+// The v1 changelogs.json object loses its release order through serde_json's sorted map,
+// and v3 returns a list. 100 is v3's largest page, so a mod with more releases shows its
+// newest 100.
+async fn nexus_changelog(app: &AppHandle, game: u32, mod_id: u32) -> Result<Value, String> {
+    let url = format!(
+        "{V3_BASE}/mods/{}/changelogs?page_size=100",
+        mod_uid(game, mod_id)
+    );
+    send_with_retry(app, "changelogs", |headers| {
+        let mut req = http_client().get(&url).header("Accept", "application/json");
+        for (k, v) in headers {
+            req = req.header(*k, v);
+        }
+        req
+    })
+    .await
 }
 
 // Renderer-facing file list for the Nexus mod detail page's Downloads tab. Same

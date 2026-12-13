@@ -995,7 +995,13 @@ export function ModDetailPage({
                                     )}
                                 </Tabs.Content>
                                 <Tabs.Content value="changelog" className="py-5 focus:outline-none">
-                                    {detail && (
+                                    {detail && isNexus && (
+                                        <NexusDescription
+                                            text={detail.changelog!}
+                                            onOpenDetail={onOpenDetail}
+                                        />
+                                    )}
+                                    {detail && !isNexus && (
                                         <ChangelogTab mod={detail} onOpenDetail={onOpenDetail} />
                                     )}
                                 </Tabs.Content>

@@ -877,9 +877,41 @@ struct WireNexusUser {
     member_id: Option<i64>,
 }
 
+#[derive(Debug, Deserialize)]
+struct WireNexusChangelogPage {
+    data: Vec<WireNexusRelease>,
+}
+
+#[derive(Debug, Deserialize)]
+struct WireNexusRelease {
+    version: String,
+    entries: Vec<String>,
+}
+
+/// Renders a v3 changelog page as Nexus markup, newest release first as Nexus sends it.
+/// None when the mod has no changelog, which keeps the detail page's tab hidden.
+pub fn parse_nexus_changelog(value: serde_json::Value) -> Result<Option<String>, String> {
+    let page: WireNexusChangelogPage =
+        serde_json::from_value(value).map_err(|e| format!("nexus changelog did not parse: {e}"))?;
+    if page.data.is_empty() {
+        return Ok(None);
+    }
+    // NexusDescription collapses bare newlines like HTML does, so lines break with the br
+    // tag that Nexus's own description markup uses.
+    let releases: Vec<String> = page
+        .data
+        .iter()
+        .map(|release| {
+            let lines = release.entries.join("\n").replace('\n', "<br />");
+            format!("[b]{}[/b]<br />{lines}", release.version)
+        })
+        .collect();
+    Ok(Some(releases.join("<br /><br />")))
+}
+
 /// Parses a Nexus mod-detail response into the neutral detail shape. Nexus has no
-/// equivalent of modworkshop's images, dependencies, tags, members, changelog or license,
-/// so those come back empty or None and ModDetailPage's tabs hide themselves, degrading to
+/// equivalent of modworkshop's images, dependencies, tags, members or license, and the
+/// changelog comes from a separate request, so those come back empty or None and ModDetailPage's tabs hide themselves, degrading to
 /// a smaller but still correct page. desc is Nexus BBCode, parsed by NexusDescription.
 pub fn parse_nexus_detail(value: serde_json::Value) -> Result<ModDetail, String> {
     let w: WireNexusDetail = serde_json::from_value(value)
