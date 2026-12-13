@@ -85,3 +85,22 @@ fn named_file_keeps_only_the_last_component() {
     );
     assert_eq!(named_file("NoExtension"), None);
 }
+
+#[test]
+fn download_uris_keeps_every_mirror_in_order() {
+    let resolved = serde_json::json!([
+        { "name": "Nexus CDN", "short_name": "Nexus CDN", "URI": "https://cf-files.example/a" },
+        { "name": "Paris", "short_name": "Paris", "URI": "https://paris.example/a" },
+        { "name": "Broken", "short_name": "Broken" },
+    ]);
+    assert_eq!(
+        download_uris(&resolved),
+        vec!["https://cf-files.example/a", "https://paris.example/a"]
+    );
+}
+
+#[test]
+fn download_uris_is_empty_for_a_response_without_mirrors() {
+    assert!(download_uris(&serde_json::json!([])).is_empty());
+    assert!(download_uris(&serde_json::json!({ "error": "x" })).is_empty());
+}

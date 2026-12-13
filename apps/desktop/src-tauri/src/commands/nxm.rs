@@ -98,6 +98,41 @@ fn file_from_uri(uri: &str) -> Option<(String, String)> {
 }
 
 // The published filename decides whether a loose INI is Engine.ini. CDN names can be opaque.
+// download_link.json lists one entry per CDN mirror, the preferred one first. Every
+// entry is a working source for the same file, so one bad mirror is not a failed download.
+pub(crate) fn download_uris(resolved: &serde_json::Value) -> Vec<&str> {
+    resolved
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|mirror| mirror.get("URI").and_then(|uri| uri.as_str()))
+        .collect()
+}
+
+async fn download_from_mirrors(
+    app: &AppHandle,
+    uris: &[&str],
+    ext: &str,
+    download_id: &str,
+    game_id: &str,
+) -> Result<std::path::PathBuf, String> {
+    let mut last_error = String::from("nxm: no download URI in resolved link");
+    for (index, uri) in uris.iter().enumerate() {
+        match download_file(app, uri, ext, download_id, Some(game_id)).await {
+            Ok(dest) => return Ok(dest),
+            Err(error) => {
+                log::warn!(
+                    "nxm download from mirror {} of {} failed: {error}",
+                    index + 1,
+                    uris.len()
+                );
+                last_error = error;
+            }
+        }
+    }
+    Err(last_error)
+}
+
 async fn resolve_file(
     app: &AppHandle,
     link: &NxmLink,
@@ -213,10 +248,9 @@ async fn handle_nxm_link(app: &AppHandle, link: &NxmLink) -> Result<(), String> 
     let mod_author = mod_info["author"].as_str().map(|s| s.to_string());
     let thumbnail_url = mod_info["picture_url"].as_str().map(|s| s.to_string());
 
-    let uri = resolved
-        .get(0)
-        .and_then(|v| v.get("URI"))
-        .and_then(|v| v.as_str())
+    let uris = download_uris(&resolved);
+    let uri = *uris
+        .first()
         .ok_or("nxm: no download URI in resolved link")?;
     let (source_name, ext, file_info) = resolve_file(app, link, uri).await?;
     let mod_version = crate::commands::domain::nexus_installed_file_version(
@@ -227,7 +261,7 @@ async fn handle_nxm_link(app: &AppHandle, link: &NxmLink) -> Result<(), String> 
     // nxm-prefixed so it never collides with the app's other download-id conventions.
     // Carries the game so the renderer can scope progress to it.
     let download_id = format!("nxm:{}:{}:{}", link.game_id, link.mod_id, link.file_id);
-    let dest = download_file(app, uri, &ext, &download_id, Some(&link.game_id)).await?;
+    let dest = download_from_mirrors(app, &uris, &ext, &download_id, &link.game_id).await?;
 
     let outcome = install_nexus_download(
         app,
