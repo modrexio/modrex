@@ -105,28 +105,63 @@ fn download_uris_is_empty_for_a_response_without_mirrors() {
     assert!(download_uris(&serde_json::json!({ "error": "x" })).is_empty());
 }
 
-fn failure(message: &str) -> NxmInstallFailure {
-    NxmInstallFailure {
-        game_id: None,
-        mod_id: None,
-        file_id: None,
-        message: message.to_string(),
-    }
+#[tokio::test]
+async fn mirrors_stop_at_the_first_success() {
+    let mut attempted = Vec::new();
+    let dest = download_from_mirrors(&["first", "second", "third"], |uri| {
+        attempted.push(uri);
+        std::future::ready(match uri {
+            "first" => Err("download stalled".into()),
+            _ => Ok(uri.into()),
+        })
+    })
+    .await
+    .unwrap();
+    assert_eq!(attempted, ["first", "second"]);
+    assert_eq!(dest, std::path::Path::new("second"));
 }
 
-#[test]
-fn failures_before_the_renderer_listens_wait_for_the_take() {
+#[tokio::test]
+async fn exhausted_mirrors_report_the_last_error_with_the_link_identity() {
+    let link = parse_nxm_url("nxm://payday3/mods/12/files/34?key=abc&expires=1").unwrap();
+    let resolved = serde_json::json!([{"URI": "first"}, {"URI": "second"}]);
+    let error = download_from_mirrors(&download_uris(&resolved), |uri| async move {
+        Err(format!("{uri} failed"))
+    })
+    .await
+    .unwrap_err();
+
     let mut early = EarlyFailures {
         renderer_listening: false,
         queued: Vec::new(),
     };
-    assert!(early
-        .queue_until_listening(failure("startup link"))
-        .is_none());
-    let taken = early.take();
-    assert_eq!(taken.len(), 1);
-    assert_eq!(taken[0].message, "startup link");
-    let later = early.queue_until_listening(failure("later link"));
-    assert_eq!(later.map(|f| f.message), Some("later link".to_string()));
+    let failure = handoff_failure(Some(&link.file()), error);
+    assert!(early.queue_until_listening(failure).is_none());
+    assert_eq!(
+        serde_json::to_value(early.take()).unwrap(),
+        serde_json::json!([{
+            "gameId": "pd3", "modId": 12, "fileId": 34, "message": "second failed"
+        }])
+    );
+    assert!(early.take().is_empty());
+}
+
+#[test]
+fn malformed_links_report_immediately_after_the_renderer_listens() {
+    let mut early = EarlyFailures {
+        renderer_listening: false,
+        queued: Vec::new(),
+    };
+    early.take();
+    let error = parse_nxm_url("nxm://payday3/mods/12").unwrap_err();
+    let failure = early
+        .queue_until_listening(handoff_failure(None, error.clone()))
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(failure).unwrap(),
+        serde_json::json!({
+            "gameId": null, "modId": null, "fileId": null, "message": error
+        })
+    );
     assert!(early.take().is_empty());
 }

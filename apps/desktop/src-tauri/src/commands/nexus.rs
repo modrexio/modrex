@@ -89,14 +89,49 @@ async fn send_with_retry(
     response_json(request_with_retry(app, label, build).await?, label).await
 }
 
+#[derive(Default)]
+struct RetryState {
+    retries: u64,
+    refreshed: bool,
+}
+
+#[derive(Debug, PartialEq)]
+enum RequestAction {
+    Refresh,
+    Retry(Duration),
+    Exhausted(u16),
+    Return,
+}
+
+impl RetryState {
+    fn next(&mut self, response: Option<&reqwest::Response>) -> RequestAction {
+        let delay = match response {
+            // Nexus can retire a token before its stored expiry. Replacing it once
+            // does not spend a retry, even after the last transient failure.
+            Some(res) if res.status() == 401 && !self.refreshed => {
+                self.refreshed = true;
+                return RequestAction::Refresh;
+            }
+            Some(res) if !retryable_status(res.status()) => return RequestAction::Return,
+            Some(res) if self.retries == MAX_RETRIES => {
+                return RequestAction::Exhausted(res.status().as_u16());
+            }
+            Some(res) => retry_delay(res.headers(), self.retries),
+            None if self.retries == MAX_RETRIES => return RequestAction::Return,
+            None => retry_delay(&HeaderMap::new(), self.retries),
+        };
+        self.retries += 1;
+        RequestAction::Retry(delay)
+    }
+}
+
 async fn request_with_retry(
     app: &AppHandle,
     label: &str,
     build: impl Fn(&[(&'static str, String)]) -> reqwest::RequestBuilder,
 ) -> Result<reqwest::Response, String> {
     let mut token = nexus_oauth::access_token(app).await?;
-    let mut refreshed = false;
-    let mut retries = 0;
+    let mut state = RetryState::default();
 
     loop {
         let wait = rate_limiter()
@@ -118,46 +153,29 @@ async fn request_with_retry(
             .await
             // Download URLs can contain the key from an nxm link.
             .map_err(reqwest::Error::without_url);
-        let res = match response {
-            Ok(res) => res,
-            Err(error) if retries < MAX_RETRIES => {
-                log::warn!(
-                    "Nexus request failed, retrying: {}",
-                    describe_request_error(&error)
-                );
-                tokio::time::sleep(retry_delay(&HeaderMap::new(), retries)).await;
-                retries += 1;
-                continue;
-            }
-            Err(error) => return Err(describe_request_error(&error)),
-        };
-
-        if let Some(remaining) = parse_nexus_remaining(res.headers()) {
+        let res = response.as_ref().ok();
+        if let Some(remaining) = res.and_then(|r| parse_nexus_remaining(r.headers())) {
             RATE_REMAINING.store(remaining, Ordering::Relaxed);
         }
-
-        // Nexus can retire an access token before the expiry Modrex stored for it, so the
-        // expiry-driven refresh in nexus_oauth never fires and every later request fails
-        // the same way. One forced refresh per request turns that permanent rejection into
-        // a single retry; a second 401 means the new token is genuinely unauthorized.
-        if res.status() == 401 && !refreshed {
-            refreshed = true;
-            token = nexus_oauth::force_refresh(app, &token).await?;
-            continue;
+        match state.next(res) {
+            RequestAction::Refresh => {
+                token = nexus_oauth::force_refresh(app, &token).await?;
+            }
+            RequestAction::Retry(delay) => {
+                if let Err(error) = &response {
+                    log::warn!(
+                        "Nexus request failed, retrying: {}",
+                        describe_request_error(error)
+                    );
+                }
+                drop(response);
+                tokio::time::sleep(delay).await;
+            }
+            RequestAction::Exhausted(status) => return Err(format!("nexus API {status}: {label}")),
+            RequestAction::Return => {
+                return response.map_err(|error| describe_request_error(&error))
+            }
         }
-
-        let status = res.status();
-        if !retryable_status(status) {
-            return Ok(res);
-        }
-        if retries == MAX_RETRIES {
-            return Err(format!("nexus API {}: {label}", status.as_u16()));
-        }
-
-        let delay = retry_delay(res.headers(), retries);
-        drop(res);
-        tokio::time::sleep(delay).await;
-        retries += 1;
     }
 }
 

@@ -179,16 +179,16 @@ pub(crate) fn download_uris(resolved: &serde_json::Value) -> Vec<&str> {
         .collect()
 }
 
-async fn download_from_mirrors(
-    app: &AppHandle,
-    uris: &[&str],
-    ext: &str,
-    download_id: &str,
-    game_id: &str,
-) -> Result<std::path::PathBuf, String> {
+async fn download_from_mirrors<'a, F>(
+    uris: &[&'a str],
+    mut download: impl FnMut(&'a str) -> F,
+) -> Result<std::path::PathBuf, String>
+where
+    F: std::future::Future<Output = Result<std::path::PathBuf, String>>,
+{
     let mut last_error = String::from("nxm: no download URI in resolved link");
     for (index, uri) in uris.iter().enumerate() {
-        match download_file(app, uri, ext, download_id, Some(game_id)).await {
+        match download(uri).await {
             Ok(dest) => return Ok(dest),
             Err(error) => {
                 log::warn!(
@@ -266,17 +266,18 @@ pub fn spawn_handle_nxm_url(app: &AppHandle, url: String) {
     });
 }
 
+fn handoff_failure(file: Option<&NexusFile>, message: String) -> NxmInstallFailure {
+    NxmInstallFailure {
+        game_id: file.map(|file| file.game_id.clone()),
+        mod_id: file.map(|file| file.mod_id),
+        file_id: file.map(|file| file.file_id),
+        message,
+    }
+}
+
 fn report_handoff_failure(app: &AppHandle, file: Option<&NexusFile>, message: String) {
     log::warn!("nxm handoff failed: {message}");
-    report_failure(
-        app,
-        NxmInstallFailure {
-            game_id: file.map(|file| file.game_id.clone()),
-            mod_id: file.map(|file| file.mod_id),
-            file_id: file.map(|file| file.file_id),
-            message,
-        },
-    );
+    report_failure(app, handoff_failure(file, message));
 }
 
 fn emit_install_started(app: &AppHandle, file: &NexusFile) {
@@ -399,7 +400,10 @@ async fn install_resolved(
     // nxm-prefixed so it never collides with the app's other download-id conventions.
     // Carries the game so the renderer can scope progress to it.
     let download_id = format!("nxm:{}:{}:{}", file.game_id, file.mod_id, file.file_id);
-    let dest = download_from_mirrors(app, &uris, &ext, &download_id, &file.game_id).await?;
+    let dest = download_from_mirrors(&uris, |uri| {
+        download_file(app, uri, &ext, &download_id, Some(&file.game_id))
+    })
+    .await?;
 
     let outcome = install_nexus_download(
         app,

@@ -325,3 +325,75 @@ fn nexus_mod_uid_packs_both_unsigned_ids_without_rounding() {
         assert_eq!(uid as u32, id);
     }
 }
+
+fn response(status: u16) -> reqwest::Response {
+    tauri::http::Response::builder()
+        .status(status)
+        .header("Retry-After", "7")
+        .header("X-RL-Hourly-Remaining", "9")
+        .header("X-RL-Daily-Remaining", "3")
+        .body("")
+        .unwrap()
+        .into()
+}
+
+#[test]
+fn transient_statuses_honor_retry_after_and_exhaust_the_budget() {
+    for status in [408, 429, 500, 503, 599] {
+        let mut state = RetryState::default();
+        let res = response(status);
+        assert_eq!(parse_nexus_remaining(res.headers()), Some(3));
+        for _ in 0..MAX_RETRIES {
+            assert_eq!(
+                state.next(Some(&res)),
+                RequestAction::Retry(Duration::from_secs(7))
+            );
+        }
+        assert_eq!(state.next(Some(&res)), RequestAction::Exhausted(status));
+    }
+}
+
+#[test]
+fn transport_errors_and_http_failures_share_the_budget() {
+    let mut state = RetryState::default();
+    let RequestAction::Retry(delay) = state.next(None) else {
+        panic!("expected transport retry")
+    };
+    assert_eq!(delay.as_secs(), 1);
+    assert_eq!(
+        state.next(Some(&response(429))),
+        RequestAction::Retry(Duration::from_secs(7))
+    );
+    assert_eq!(state.next(None), RequestAction::Return);
+    assert_eq!(
+        state.next(Some(&response(503))),
+        RequestAction::Exhausted(503)
+    );
+}
+
+#[test]
+fn only_the_first_unauthorized_response_refreshes_even_at_the_retry_limit() {
+    for before in 0..=MAX_RETRIES {
+        let mut state = RetryState::default();
+        for _ in 0..before {
+            assert!(matches!(state.next(None), RequestAction::Retry(_)));
+        }
+        assert_eq!(state.next(Some(&response(401))), RequestAction::Refresh);
+        for _ in before..MAX_RETRIES {
+            assert!(matches!(state.next(None), RequestAction::Retry(_)));
+        }
+        assert_eq!(state.next(None), RequestAction::Return);
+        assert_eq!(state.next(Some(&response(401))), RequestAction::Return);
+        assert_eq!(state.next(Some(&response(200))), RequestAction::Return);
+    }
+}
+
+#[test]
+fn ordinary_responses_pass_through_without_a_retry() {
+    for status in [200, 304, 400, 403, 404] {
+        assert_eq!(
+            RetryState::default().next(Some(&response(status))),
+            RequestAction::Return
+        );
+    }
+}
