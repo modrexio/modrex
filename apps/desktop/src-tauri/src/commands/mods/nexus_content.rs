@@ -54,9 +54,10 @@ pub enum NexusContentIdentifyOutcome {
 }
 
 /// Attempts to identify one already-installed, unidentified mod against Nexus's content
-/// index. Callers must gate this behind an explicit user action, never the get_installed
-/// hot path, and must persist m afterward regardless of outcome, since a miss is recorded
-/// on m itself via nexus_content_missed so it is asked at most once.
+/// index. It never runs on the get_installed hot path: callers are the manual Identify
+/// action and the staggered, signed-in-only background pass in useAutoIdentifyNexusMods.
+/// Callers must persist m afterward regardless of outcome, since a miss is recorded on m
+/// itself via nexus_content_missed so it is asked at most once.
 pub(crate) async fn identify_via_nexus_content_op(
     app: &AppHandle,
     game_id: &str,

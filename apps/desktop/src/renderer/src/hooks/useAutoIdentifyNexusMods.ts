@@ -56,6 +56,13 @@ export function useAutoIdentifyNexusMods({
         let cancelled = false
 
         void (async () => {
+            // Signed out, every attempt fails with "sign in required". Asking first keeps
+            // the pass from spending a request per mod on that answer; signing in bumps
+            // the auth epoch, which runs this effect again.
+            if (!(await api.isNexusSignedIn())) {
+                running.current = false
+                return
+            }
             for (const mod of candidates) {
                 if (cancelled) break
                 attempted.current.add(mod.uid)
