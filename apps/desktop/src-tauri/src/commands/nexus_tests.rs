@@ -1,23 +1,38 @@
 use super::*;
 
 #[test]
-fn parses_present_header() {
+fn uses_the_lower_nexus_quota() {
     let mut headers = HeaderMap::new();
     headers.insert("x-rl-hourly-remaining", "42".parse().unwrap());
-    assert_eq!(parse_hourly_remaining(&headers), Some(42));
+    assert_eq!(parse_nexus_remaining(&headers), Some(42));
+    headers.insert("x-rl-daily-remaining", "0".parse().unwrap());
+    assert_eq!(parse_nexus_remaining(&headers), Some(0));
+    headers.insert("x-rl-daily-remaining", "500".parse().unwrap());
+    assert_eq!(parse_nexus_remaining(&headers), Some(42));
+}
+
+#[test]
+fn daily_quota_works_without_a_valid_hourly_quota() {
+    let mut headers = HeaderMap::new();
+    headers.insert("x-rl-daily-remaining", "5".parse().unwrap());
+    assert_eq!(parse_nexus_remaining(&headers), Some(5));
+    for hourly in ["invalid", "-1"] {
+        headers.insert("x-rl-hourly-remaining", hourly.parse().unwrap());
+        assert_eq!(parse_nexus_remaining(&headers), Some(5));
+    }
 }
 
 #[test]
 fn returns_none_when_absent() {
     let headers = HeaderMap::new();
-    assert_eq!(parse_hourly_remaining(&headers), None);
+    assert_eq!(parse_nexus_remaining(&headers), None);
 }
 
 #[test]
 fn returns_none_when_malformed() {
     let mut headers = HeaderMap::new();
     headers.insert("x-rl-hourly-remaining", "not-a-number".parse().unwrap());
-    assert_eq!(parse_hourly_remaining(&headers), None);
+    assert_eq!(parse_nexus_remaining(&headers), None);
 }
 
 #[test]

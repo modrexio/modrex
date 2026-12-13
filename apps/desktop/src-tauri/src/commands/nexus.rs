@@ -9,17 +9,18 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 use tauri::AppHandle;
 
-use crate::commands::api::{http_client, parse_remaining_header, user_agent, TokenBucket};
+use crate::commands::api::{
+    describe_request_error, http_client, parse_remaining_header, retry_delay, retryable_status,
+    user_agent, TokenBucket, MAX_RETRIES,
+};
 use crate::commands::nexus_oauth;
 use crate::commands::sources;
 
 const BASE: &str = "https://api.nexusmods.com/v1";
 const GRAPHQL_BASE: &str = "https://api.nexusmods.com/v2/graphql";
 
-// Nexus reports quota per-request via X-RL-Hourly-Remaining, undocumented
-// but observed live. No confirmed steady rate exists ahead of time, so this
-// bucket starts conservative and the low-remaining pause below is what
-// actually protects the budget once real headers come back.
+// Nexus reports both daily and hourly quotas. Either can run low even
+// when requests stay within the local token bucket.
 const RATE_BURST: f64 = 2.0;
 const RATE_PER_SEC: f64 = 0.5;
 
@@ -27,8 +28,12 @@ static RATE_REMAINING: AtomicI64 = AtomicI64::new(-1);
 const LOW_REMAINING_THRESHOLD: i64 = 5;
 const LOW_REMAINING_PAUSE: Duration = Duration::from_secs(5);
 
-fn parse_hourly_remaining(headers: &HeaderMap) -> Option<i64> {
-    parse_remaining_header(headers, "x-rl-hourly-remaining")
+fn parse_nexus_remaining(headers: &HeaderMap) -> Option<i64> {
+    ["x-rl-hourly-remaining", "x-rl-daily-remaining"]
+        .into_iter()
+        .filter_map(|name| parse_remaining_header(headers, name))
+        .filter(|&remaining| remaining >= 0)
+        .min()
 }
 
 static RATE_LIMITER: OnceLock<Mutex<TokenBucket>> = OnceLock::new();
@@ -90,12 +95,9 @@ async fn request_with_retry(
 ) -> Result<reqwest::Response, String> {
     let mut token = nexus_oauth::access_token(app).await?;
     let mut refreshed = false;
-    // Counted rather than looped over, because only a rate-limit retry spends the budget:
-    // the single token refresh below is a different failure with its own one-shot guard,
-    // and letting it consume an attempt would report a 429 that never happened.
-    let mut attempt = 0u64;
+    let mut retries = 0;
 
-    while attempt < 3 {
+    loop {
         let wait = rate_limiter()
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -109,21 +111,28 @@ async fn request_with_retry(
             tokio::time::sleep(LOW_REMAINING_PAUSE).await;
         }
 
-        let res = build(&nexus_headers(app, &token))
+        let response = build(&nexus_headers(app, &token))
             .timeout(Duration::from_secs(15))
             .send()
             .await
-            .map_err(|e| crate::commands::api::describe_request_error(&e))?;
+            // Download URLs can contain the key from an nxm link.
+            .map_err(reqwest::Error::without_url);
+        let res = match response {
+            Ok(res) => res,
+            Err(error) if retries < MAX_RETRIES => {
+                log::warn!(
+                    "Nexus request failed, retrying: {}",
+                    describe_request_error(&error)
+                );
+                tokio::time::sleep(retry_delay(&HeaderMap::new(), retries)).await;
+                retries += 1;
+                continue;
+            }
+            Err(error) => return Err(describe_request_error(&error)),
+        };
 
-        if let Some(remaining) = parse_hourly_remaining(res.headers()) {
+        if let Some(remaining) = parse_nexus_remaining(res.headers()) {
             RATE_REMAINING.store(remaining, Ordering::Relaxed);
-        }
-
-        if res.status() == 429 {
-            let base_ms = 1000u64 << attempt.min(3);
-            attempt += 1;
-            tokio::time::sleep(Duration::from_millis(base_ms)).await;
-            continue;
         }
 
         // Nexus can retire an access token before the expiry Modrex stored for it, so the
@@ -136,10 +145,19 @@ async fn request_with_retry(
             continue;
         }
 
-        return Ok(res);
-    }
+        let status = res.status();
+        if !retryable_status(status) {
+            return Ok(res);
+        }
+        if retries == MAX_RETRIES {
+            return Err(format!("nexus API {}: {label}", status.as_u16()));
+        }
 
-    Err(format!("nexus API 429: {label}"))
+        let delay = retry_delay(res.headers(), retries);
+        drop(res);
+        tokio::time::sleep(delay).await;
+        retries += 1;
+    }
 }
 
 async fn response_json(res: reqwest::Response, label: &str) -> Result<Value, String> {

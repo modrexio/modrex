@@ -74,10 +74,20 @@ fn retries_only_transient_http_statuses() {
 }
 
 #[test]
-fn retry_after_is_bounded() {
+fn retry_after_overrides_backoff_up_to_one_minute() {
     let mut headers = HeaderMap::new();
-    headers.insert("retry-after", "3600".parse().unwrap());
-    assert_eq!(retry_delay(&headers, 0), Duration::from_secs(60));
+    for (value, seconds) in [("0", 0), ("12", 12), ("120", 60)] {
+        headers.insert("retry-after", value.parse().unwrap());
+        assert_eq!(retry_delay(&headers, 1), Duration::from_secs(seconds));
+    }
+}
+
+#[test]
+fn missing_or_invalid_retry_after_uses_jittered_backoff() {
+    let mut headers = HeaderMap::new();
+    assert!((1000..2000).contains(&retry_delay(&headers, 0).as_millis()));
+    headers.insert("retry-after", "invalid".parse().unwrap());
+    assert!((2000..3000).contains(&retry_delay(&headers, 1).as_millis()));
 }
 
 #[test]
