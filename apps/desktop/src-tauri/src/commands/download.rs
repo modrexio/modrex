@@ -13,8 +13,9 @@ use tokio::sync::Notify;
 use uuid::Uuid;
 
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
-// The shared client has no read timeout, so a CDN that stops sending without closing the
-// connection would leave the install busy forever and never reach the next mirror.
+// The shared client has no request or read timeout, so a CDN that stops answering without
+// closing the connection would leave the install busy forever and never reach the next
+// mirror. It bounds the wait for headers and for each body chunk.
 const STALL_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Serialize)]
@@ -134,15 +135,17 @@ pub async fn download_file(
     };
     let dest = temp.path.clone();
 
-    let res = crate::commands::api::http_client()
+    let request = crate::commands::api::http_client()
         .get(url)
         .header("User-Agent", crate::commands::api::user_agent(app))
-        .send()
+        .send();
+    // Signed download URLs carry their credentials in the query, so no error names the URL.
+    let res = tokio::time::timeout(STALL_TIMEOUT, request)
         .await
-        .map_err(|e| crate::commands::api::describe_request_error(&e))?;
+        .map_err(|_| stalled_error(STALL_TIMEOUT))?
+        .map_err(|e| crate::commands::api::describe_request_error(&e.without_url()))?;
 
     if !res.status().is_success() {
-        // Signed download URLs carry their credentials in the query.
         let without_query = url.split('?').next().unwrap_or(url);
         return Err(format!("download failed {}: {without_query}", res.status()));
     }
@@ -183,6 +186,13 @@ pub async fn download_file(
     Ok(dest)
 }
 
+fn stalled_error(timeout: Duration) -> String {
+    format!(
+        "download stalled: no data for {} seconds",
+        timeout.as_secs()
+    )
+}
+
 fn take_progress_update(last_update: &mut Instant, now: Instant) -> bool {
     if now.duration_since(*last_update) < PROGRESS_INTERVAL {
         return false;
@@ -206,12 +216,7 @@ async fn write_download(
     loop {
         let next = tokio::time::timeout(stall_timeout, stream.next())
             .await
-            .map_err(|_| {
-                format!(
-                    "download stalled: no data for {} seconds",
-                    stall_timeout.as_secs()
-                )
-            })?;
+            .map_err(|_| stalled_error(stall_timeout))?;
         let Some(chunk) = next else { break };
         let chunk = chunk.map_err(|e| e.to_string())?;
         file.write_all(&chunk).await.map_err(|e| e.to_string())?;

@@ -286,7 +286,7 @@ async fn write_download_fails_when_the_server_stops_sending() {
     let server = std::thread::spawn(move || {
         let (mut socket, _) = listener.accept().unwrap();
         let mut buffer = [0; 1024];
-        let _ = socket.read(&mut buffer).unwrap();
+        assert_ne!(socket.read(&mut buffer).unwrap(), 0);
         socket
             .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc")
             .unwrap();
