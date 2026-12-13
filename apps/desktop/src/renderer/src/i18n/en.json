@@ -265,6 +265,7 @@
             "forbidden": "Nexus Mods refused this request. Sign in again, or check whether this download needs Premium.",
             "signInRequired": "Sign in with Nexus Mods in Settings to continue.",
             "sessionExpired": "Your Nexus Mods sign-in has expired. Sign in again in Settings.",
+            "signInInterrupted": "The sign-in did not finish. Start it again from Settings.",
             "noGamePath": "Set this game's folder in Settings before installing from Nexus Mods.",
             "unexpectedResponse": "Nexus Mods sent a response Modrex could not read. Try again later."
         },

@@ -11,6 +11,7 @@ import { api, type InstallOutcome } from '../api'
 import { runBulkAction } from '../bulkAction'
 import { getCachedModFiles, refreshModDetail } from '../modCache'
 import { defaultFileIsUnambiguous } from '../updatePolicy'
+import { describeNexusError } from '../nexusErrors'
 
 export type IdentifyNexusResult = { kind: 'done' | 'error'; message: string }
 
@@ -157,7 +158,7 @@ export function useModActions(
         } catch (e) {
             showIdentifyNexusResult({
                 kind: 'error',
-                message: t('installed.identifyNexus.error', { error: String(e) }),
+                message: t('installed.identifyNexus.error', { error: describeNexusError(e) }),
             })
         } finally {
             setLoadingMod(null)

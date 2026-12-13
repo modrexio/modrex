@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { api } from '../api'
+import { describeNexusError } from '../nexusErrors'
 
 export type NexusSignInStatus = 'idle' | 'awaiting' | 'finishing' | 'interrupted'
 
@@ -32,7 +33,9 @@ function subscribe(listener: () => void) {
         const offCallbackReceived = api.onNexusOAuthCallbackReceived(() => {
             update('finishing', snapshot.error)
         })
-        const offFailed = api.onNexusOAuthFailed((message) => update('idle', message))
+        const offFailed = api.onNexusOAuthFailed((message) =>
+            update('idle', describeNexusError(message))
+        )
         const offSignedIn = api.onNexusOAuthSignedIn(() => update('idle'))
         window.addEventListener('focus', onFocus)
         stopListening = () => {
@@ -57,7 +60,7 @@ async function signIn() {
     try {
         await api.nexusOAuthStart()
     } catch (error) {
-        update('idle', String(error))
+        update('idle', describeNexusError(error))
     }
 }
 
