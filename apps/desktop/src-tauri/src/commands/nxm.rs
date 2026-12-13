@@ -3,6 +3,7 @@
 // Shape: nxm://<domain>/mods/<mod_id>/files/<file_id>?key=...&expires=...
 
 use serde::Serialize;
+use std::sync::Mutex;
 use tauri::{AppHandle, Emitter};
 
 use crate::commands::download::download_file;
@@ -23,13 +24,64 @@ pub struct NxmLink {
     pub expires: String,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
-struct NxmInstallFailure {
+pub struct NxmInstallFailure {
     game_id: Option<String>,
     mod_id: Option<u32>,
     file_id: Option<u32>,
     message: String,
+}
+
+// Tauri delivers an event only to listeners already registered, and a link that launched
+// Modrex can fail before the renderer has registered one. Failures wait here until the
+// renderer, listening by then, takes them. The flag flips under the same lock, so a
+// failure is either queued before the take or emitted after it, never lost between.
+struct EarlyFailures {
+    renderer_listening: bool,
+    queued: Vec<NxmInstallFailure>,
+}
+
+static EARLY_FAILURES: Mutex<EarlyFailures> = Mutex::new(EarlyFailures {
+    renderer_listening: false,
+    queued: Vec::new(),
+});
+
+/// Hands the renderer the failures that happened before it listened. Call it only after
+/// the nxm:install-failed listener is registered; later failures arrive as that event.
+#[tauri::command]
+#[specta::specta]
+pub fn take_early_nxm_failures() -> Vec<NxmInstallFailure> {
+    EARLY_FAILURES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
+}
+
+impl EarlyFailures {
+    /// The failure back when the renderer is listening and it must be emitted.
+    fn queue_until_listening(&mut self, failure: NxmInstallFailure) -> Option<NxmInstallFailure> {
+        if self.renderer_listening {
+            return Some(failure);
+        }
+        self.queued.push(failure);
+        None
+    }
+
+    fn take(&mut self) -> Vec<NxmInstallFailure> {
+        self.renderer_listening = true;
+        std::mem::take(&mut self.queued)
+    }
+}
+
+fn report_failure(app: &AppHandle, failure: NxmInstallFailure) {
+    let mut early = EARLY_FAILURES.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(failure) = early.queue_until_listening(failure) else {
+        return;
+    };
+    if let Err(error) = app.emit("nxm:install-failed", failure) {
+        log::warn!("nxm failure notification failed: {error}");
+    }
 }
 
 pub fn parse_nxm_url(url: &str) -> Result<NxmLink, String> {
@@ -192,17 +244,15 @@ pub fn spawn_handle_nxm_url(app: &AppHandle, url: String) {
         };
         if let Err(message) = result {
             log::warn!("nxm handoff failed: {message}");
-            if let Err(error) = app.emit(
-                "nxm:install-failed",
+            report_failure(
+                &app,
                 NxmInstallFailure {
                     game_id: link.map(|link| link.game_id.clone()),
                     mod_id: link.map(|link| link.mod_id),
                     file_id: link.map(|link| link.file_id),
                     message,
                 },
-            ) {
-                log::warn!("nxm failure notification failed: {error}");
-            }
+            );
         }
     });
 }

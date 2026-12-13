@@ -43,6 +43,11 @@ export const commands = {
 	nexusOauthStart: () => __TAURI_INVOKE<null>("nexus_oauth_start"),
 	nexusOauthSignedIn: () => __TAURI_INVOKE<boolean>("nexus_oauth_signed_in"),
 	nexusOauthSignOut: () => __TAURI_INVOKE<void>("nexus_oauth_sign_out"),
+	/**
+	 *  Hands the renderer the failures that happened before it listened. Call it only after
+	 *  the nxm:install-failed listener is registered; later failures arrive as that event.
+	 */
+	takeEarlyNxmFailures: () => __TAURI_INVOKE<NxmInstallFailure[]>("take_early_nxm_failures"),
 	listTags: (gameId: number) => __TAURI_INVOKE<unknown>("list_tags", { gameId }),
 	secretStoreAvailable: () => __TAURI_INVOKE<boolean>("secret_store_available"),
 	setDiscordPresenceEnabled: (enabled: boolean) => __TAURI_INVOKE<void>("set_discord_presence_enabled", { enabled }),
@@ -1179,6 +1184,13 @@ export type NexusInstalledCheck = {
 export type NexusInstalledFile = {
 	fileId: number,
 	version: string,
+};
+
+export type NxmInstallFailure = {
+	gameId: string | null,
+	modId: number | null,
+	fileId: number | null,
+	message: string,
 };
 
 export type PageMeta = {

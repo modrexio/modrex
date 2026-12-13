@@ -11,6 +11,7 @@ import {
     type ThumbnailSize,
 } from '../../shared/bindings'
 import type {
+    NxmInstallFailure,
     DetectedInstall,
     LeftoverFiles,
     LoaderInfo,
@@ -254,12 +255,20 @@ async function completeArchiveInstall(
     }
 }
 
-function onEvent<T>(eventName: string, callback: (payload: T) => void): () => void {
+function onEvent<T>(
+    eventName: string,
+    callback: (payload: T) => void,
+    onListening?: () => void
+): () => void {
     let unlistenFn: (() => void) | null = null
     let cancelled = false
     listen<T>(eventName, (event) => callback(event.payload)).then((fn) => {
-        if (cancelled) fn()
-        else unlistenFn = fn
+        if (cancelled) {
+            fn()
+            return
+        }
+        unlistenFn = fn
+        onListening?.()
     })
     return () => {
         cancelled = true
@@ -267,11 +276,22 @@ function onEvent<T>(eventName: string, callback: (payload: T) => void): () => vo
     }
 }
 
-type NxmInstallFailure = {
-    gameId: string | null
-    modId: number | null
-    fileId: number | null
-    message: string
+function handleNxmFailure({ gameId, modId, fileId, message }: NxmInstallFailure): void {
+    const operation =
+        gameId === null || modId === null || fileId === null
+            ? undefined
+            : getModInstall(getInstallOperations(gameId), 'nexus', modId, fileId)
+    if (operation) {
+        updateInstall(operation.id, { phase: 'failed', error: message })
+        return
+    }
+    void logError('Nexus handoff failed: ' + message)
+    reportNexusHandoffProblem(t('nexus.handoff.failed', { error: message }))
+}
+
+async function handleEarlyNxmFailures(): Promise<void> {
+    const failures = await commands.takeEarlyNxmFailures()
+    failures.forEach(handleNxmFailure)
 }
 
 function observeInstalls(): () => void {
@@ -348,17 +368,10 @@ function observeInstalls(): () => void {
                 if (operation) finishInstall(operation.id)
             }
         ),
-        onEvent<NxmInstallFailure>('nxm:install-failed', ({ gameId, modId, fileId, message }) => {
-            const operation =
-                gameId === null || modId === null || fileId === null
-                    ? undefined
-                    : getModInstall(getInstallOperations(gameId), 'nexus', modId, fileId)
-            if (operation) {
-                updateInstall(operation.id, { phase: 'failed', error: message })
-                return
-            }
-            void logError('Nexus handoff failed: ' + message)
-            reportNexusHandoffProblem(t('nexus.handoff.failed', { error: message }))
+        // A link that launched Modrex can fail before this listener exists. Rust holds
+        // those failures until they are taken, which must happen after registration.
+        onEvent<NxmInstallFailure>('nxm:install-failed', handleNxmFailure, () => {
+            void handleEarlyNxmFailures()
         }),
     ]
     return () => unsubscribe.forEach((off) => off())

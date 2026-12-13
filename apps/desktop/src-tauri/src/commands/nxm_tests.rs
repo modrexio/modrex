@@ -104,3 +104,29 @@ fn download_uris_is_empty_for_a_response_without_mirrors() {
     assert!(download_uris(&serde_json::json!([])).is_empty());
     assert!(download_uris(&serde_json::json!({ "error": "x" })).is_empty());
 }
+
+fn failure(message: &str) -> NxmInstallFailure {
+    NxmInstallFailure {
+        game_id: None,
+        mod_id: None,
+        file_id: None,
+        message: message.to_string(),
+    }
+}
+
+#[test]
+fn failures_before_the_renderer_listens_wait_for_the_take() {
+    let mut early = EarlyFailures {
+        renderer_listening: false,
+        queued: Vec::new(),
+    };
+    assert!(early
+        .queue_until_listening(failure("startup link"))
+        .is_none());
+    let taken = early.take();
+    assert_eq!(taken.len(), 1);
+    assert_eq!(taken[0].message, "startup link");
+    let later = early.queue_until_listening(failure("later link"));
+    assert_eq!(later.map(|f| f.message), Some("later link".to_string()));
+    assert!(early.take().is_empty());
+}
