@@ -11,6 +11,8 @@ import {
 import { GAMES, isGameId } from '../../../shared/types'
 import type { Profiles } from '../hooks/useProfiles'
 import { t } from '../i18n'
+import { useModInstallError } from '../installState'
+import { describeNexusError } from '../nexusErrors'
 import { startNexusDownload } from '../nexusDownload'
 import { Dialog, DialogHeader } from './Dialog'
 import { hasSource, SOURCE_LABELS } from '../sources'
@@ -577,17 +579,22 @@ function NexusQueue({ gameId, pending }: { gameId: string; pending: PendingShare
     const [opened, setOpened] = useState<number | null>(null)
     const [error, setError] = useState<string | null>(null)
     const current = queue[0]
+    // A download can fail after it started, which the start promise never reports. The
+    // queue would otherwise wait on it forever.
+    const installFailure = useModInstallError(gameId, 'nexus', current?.modId ?? 0)
+    const currentFailure = current && opened === current.memberKey ? installFailure : undefined
 
     useEffect(() => {
         if (stopped || !current || opened === current.memberKey) return
         setOpened(current.memberKey)
         startNexusDownload(gameId, current.modId, current.url, current.fileId!).catch((e) => {
-            setError(String(e))
+            setError(describeNexusError(e))
             setStopped(true)
         })
     }, [stopped, current, opened, gameId])
 
-    if (error) return <div className={errorBox}>{error}</div>
+    const shownError = error ?? currentFailure
+    if (shownError) return <div className={errorBox}>{shownError}</div>
     if (stopped || !current) return null
     return (
         <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-surface-hover text-sm">
@@ -629,7 +636,7 @@ export function PendingSharedDialog({
             await action()
             await profiles.refresh()
         } catch (e) {
-            setError(String(e))
+            setError(describeNexusError(e))
         } finally {
             setBusy(null)
         }

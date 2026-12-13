@@ -280,11 +280,11 @@ function handleNxmFailure({ gameId, modId, fileId, message }: NxmInstallFailure)
         gameId === null || modId === null || fileId === null
             ? undefined
             : getModInstall(getInstallOperations(gameId), 'nexus', modId, fileId)
+    void logError('Nexus handoff failed: ' + message)
     if (operation) {
-        updateInstall(operation.id, { phase: 'failed', error: message })
+        updateInstall(operation.id, { phase: 'failed', error: describeNexusError(message) })
         return
     }
-    void logError('Nexus handoff failed: ' + message)
     reportNexusHandoffProblem(t('nexus.handoff.failed', { error: describeNexusError(message) }))
 }
 

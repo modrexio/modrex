@@ -255,7 +255,8 @@ describe('mod detail installation feedback', () => {
             fileId: 13,
             message: 'Nexus download failed',
         })
-        expect(screen.getAllByText('Nexus download failed')).toHaveLength(2)
+        // The page banner shows it once, and the Downloads tab leaves it to the banner.
+        expect(screen.getAllByText('Nexus download failed')).toHaveLength(1)
         expect(screen.queryByText('1%')).toBeNull()
         expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Install' }).disabled).toBe(
             false
@@ -265,6 +266,24 @@ describe('mod detail installation feedback', () => {
                 .getAllByRole<HTMLButtonElement>('button', { name: 'Download via Nexus' })
                 .every((button) => !button.disabled)
         ).toBe(true)
+    })
+
+    it('explains a Nexus failure that arrives after the download started', async () => {
+        showPage({ source: 'nexus' })
+        downloads()
+        await emit('nxm:install-started', { gameId: 'ron', modId: mod.id, fileId: 13 })
+        await emit('nxm:install-failed', {
+            gameId: 'ron',
+            modId: mod.id,
+            fileId: 13,
+            message: 'nexus API 429 Too Many Requests: /games/readyornot/mods/340.json',
+        })
+        expect(
+            screen.getAllByText(
+                'Nexus Mods is limiting requests right now. Try again in a few minutes.'
+            )
+        ).toHaveLength(1)
+        expect(screen.queryByText(/nexus API 429/)).toBeNull()
     })
 
     it('shows ModWorkshop file installation in the header and permits retry after failure', async () => {

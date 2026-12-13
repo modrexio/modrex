@@ -20,13 +20,7 @@ import type {
 import { THUMBNAIL_BASE_URL, GAMES } from '../../../../shared/types'
 import { api } from '../../api'
 import { requestInstallChoice } from '../../installChoices'
-import {
-    useModInstall,
-    useModInstallBusy,
-    useModInstallError,
-    isInstallBusy,
-    installLabel,
-} from '../../installState'
+import { useModInstall, useModInstallBusy, isInstallBusy, installLabel } from '../../installState'
 import { t } from '../../i18n'
 import { describeNexusError } from '../../nexusErrors'
 import { startNexusDownload } from '../../nexusDownload'
@@ -313,10 +307,13 @@ export function DownloadsTab({
     onOpenDetail,
     nexusUrl,
     isNexus = false,
+    loadError = null,
 }: {
     files: ModFile[]
     links: ModLink[]
     loading: boolean
+    // Why the file list could not be fetched, so a failure never reads as a mod without files.
+    loadError?: string | null
     modVersion: string | undefined
     mod: ModSummary
     images: ModImage[]
@@ -344,7 +341,6 @@ export function DownloadsTab({
     )
     const source = isNexus ? 'nexus' : 'modworkshop'
     const modBusy = useModInstallBusy(activeGame, source, mod.id)
-    const operationError = useModInstallError(activeGame, source, mod.id)
 
     async function handleNexusDownloadClick(file: ModFile) {
         setInstallError(null)
@@ -431,6 +427,7 @@ export function DownloadsTab({
         if (nexusUrl) {
             return (
                 <div className="flex flex-col items-start gap-2">
+                    {loadError && <p className="text-sm text-danger-text">{loadError}</p>}
                     <p className="text-sm text-text-subtle">{t('detail.downloads.onNexus')}</p>
                     <Button
                         variant="accent"
@@ -444,6 +441,7 @@ export function DownloadsTab({
                 </div>
             )
         }
+        if (loadError) return <p className="text-sm text-danger-text">{loadError}</p>
         return <p className="text-sm text-text-subtle">{t('detail.downloads.none')}</p>
     }
 
@@ -477,9 +475,11 @@ export function DownloadsTab({
                     onCancel={() => setFormatWarningFile(null)}
                 />
             )}
-            {(installError ?? operationError) && (
+            {/* The install operation's own failure shows in ModDetailPage's banner, which
+                sits above this tab and can dismiss it. */}
+            {installError && (
                 <div className="px-4 py-3 rounded-lg bg-danger/30 border border-danger-hover text-sm text-danger-text">
-                    {installError ?? operationError}
+                    {installError}
                 </div>
             )}
             {isNexus

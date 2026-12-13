@@ -53,6 +53,7 @@ import {
 } from '../nexusModCache'
 import { nativeIdFor } from '../sources'
 import { NexusDescription } from './NexusDescription'
+import { error as logError } from '@tauri-apps/plugin-log'
 import { NexusSignInPrompt } from './NexusSignInPrompt'
 import { DepsWarningModal } from './DepsWarningModal'
 import { FileSelectModal } from './FileSelectModal'
@@ -285,6 +286,7 @@ export function ModDetailPage({
         () => !(isNexus ? getNexusFilesCacheEntry(activeGame, modId) : getFilesCacheEntry(modId))
     )
     const [error, setError] = useState<string | null>(null)
+    const [filesError, setFilesError] = useState<string | null>(null)
     const [actionLoading, setActionLoading] = useState(false)
     const [installError, setInstallError] = useState<string | null>(null)
     const [lightboxIndex, setLightboxIndex] = useState<number | null>(null)
@@ -345,6 +347,7 @@ export function ModDetailPage({
 
     const fetchData = useCallback(() => {
         setError(null)
+        setFilesError(null)
         markForegroundActivity()
 
         // Mod and files/links fetch in parallel; each resolves independently so
@@ -360,11 +363,16 @@ export function ModDetailPage({
                 markForegroundActivity()
             })
 
+        function reportFilesError(error: unknown) {
+            void logError('Mod files failed to load: ' + String(error))
+            setFilesError(isNexus ? describeNexusError(error) : String(error))
+        }
+
         // Nexus has no links concept, so only files are fetched there; links stays [].
         if (isNexus) {
             getCachedNexusModFiles(activeGame, modId)
                 .then(setFiles)
-                .catch(() => {})
+                .catch(reportFilesError)
                 .finally(() => {
                     setFilesLoading(false)
                     markForegroundActivity()
@@ -376,7 +384,7 @@ export function ModDetailPage({
                 setFiles(filesData)
                 setLinks(linksData)
             })
-            .catch(() => {})
+            .catch(reportFilesError)
             .finally(() => {
                 setFilesLoading(false)
                 markForegroundActivity()
@@ -1027,6 +1035,7 @@ export function ModDetailPage({
                                         files={files}
                                         links={links}
                                         loading={filesLoading}
+                                        loadError={filesError}
                                         mod={mod}
                                         images={images}
                                         gamePath={gamePath}

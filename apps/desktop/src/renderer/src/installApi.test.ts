@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
         shellOpenExternal: vi.fn(),
         recordSuccessfulInstall: vi.fn(),
         getInstalled: vi.fn(),
+        takeEarlyNxmFailures: vi.fn(async () => []),
     },
     logError: vi.fn(),
 }))
