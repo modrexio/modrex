@@ -3,9 +3,9 @@ import { beginInstall, finishInstall } from './installState'
 import { nexusMembership } from './nexusMembership'
 
 /**
- * Starts a Nexus download of one chosen file. Premium accounts download inside Modrex;
- * every other account, and any Premium download Nexus refuses, goes through the website's
- * Mod Manager Download button as before.
+ * Starts a Nexus download of one chosen file. Premium accounts download inside Modrex.
+ * Every other account, and any Premium download Nexus refuses, goes through the website's
+ * Mod Manager Download button.
  */
 export async function startNexusDownload(
     gameId: string,

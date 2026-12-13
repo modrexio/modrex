@@ -66,7 +66,7 @@ static EARLY_FAILURES: Mutex<EarlyFailures> = Mutex::new(EarlyFailures {
 });
 
 /// Hands the renderer the failures that happened before it listened. Call it only after
-/// the nxm:install-failed listener is registered; later failures arrive as that event.
+/// the nxm:install-failed listener is registered. Later failures arrive as that event.
 #[tauri::command]
 #[specta::specta]
 pub fn take_early_nxm_failures() -> Vec<NxmInstallFailure> {

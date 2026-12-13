@@ -60,7 +60,7 @@ export function useAutoIdentifyNexusMods({
                 await waitForForegroundClear()
                 if (cancelled) break
                 // Asked before every mod, since the user can sign out mid-pass. Signed out,
-                // each attempt would only fail with "sign in required"; signing in bumps the
+                // each attempt would only fail with "sign in required". Signing in bumps the
                 // auth epoch, which runs this effect again.
                 if (!(await api.isNexusSignedIn())) break
                 attempted.current.add(mod.uid)
