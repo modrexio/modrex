@@ -401,7 +401,8 @@ export const api = {
             await commands.shellOpenExternal(url)
         } catch (error) {
             globalThis.clearTimeout(timer)
-            updateInstall(operation.id, { phase: 'failed', error: String(error) })
+            // Every caller shows the rejection itself, so a failed row would repeat it.
+            finishInstall(operation.id)
             throw error
         }
     },

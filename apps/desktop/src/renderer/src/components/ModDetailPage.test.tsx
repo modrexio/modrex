@@ -268,6 +268,16 @@ describe('mod detail installation feedback', () => {
         ).toBe(true)
     })
 
+    it('shows a failed browser launch once', async () => {
+        transport.shellOpenExternal.mockRejectedValueOnce(new Error('no browser configured'))
+        showPage({ source: 'nexus' })
+        downloads()
+        fireEvent.click(screen.getAllByRole('button', { name: 'Download via Nexus' })[0]!)
+        await waitFor(() => expect(screen.getByText('no browser configured')).toBeTruthy())
+        expect(screen.getAllByText('no browser configured')).toHaveLength(1)
+        expect(getInstallOperations('ron')).toHaveLength(0)
+    })
+
     it('explains a Nexus failure that arrives after the download started', async () => {
         showPage({ source: 'nexus' })
         downloads()
