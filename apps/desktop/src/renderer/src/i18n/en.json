@@ -362,8 +362,8 @@
                 "loaders": "Also installs: {names}",
                 "loadersPresent": "Already installed: {names}",
                 "size": "{size} to download",
-                "includeNexus": "Include Nexus mods ({count}, one click each on nexusmods.com)",
-                "includeNexusSingle": "Include Nexus mods ({count}, one click on nexusmods.com)",
+                "includeNexus": "Include Nexus mods ({count}, one click each on nexusmods.com without Premium)",
+                "includeNexusSingle": "Include Nexus mods ({count}, one click on nexusmods.com without Premium)",
                 "download": "Download all mods",
                 "installing": "Installing {done} of {total}",
                 "doneTitle": "{name} imported",
@@ -373,7 +373,7 @@
                 "newerSingle": "{count} of these mods has a newer version than the shared one. Use Review updates on the Installed page to get it.",
                 "loaderViaMod": "{name} is not installed automatically. Install it from its mod page.",
                 "loaderFailed": "{name} could not be installed: {error}",
-                "nexusWaiting": "Waiting for {name}. Click Mod Manager Download on nexusmods.com.",
+                "nexusWaiting": "Waiting for {name}. Without Premium, click Mod Manager Download on nexusmods.com.",
                 "nexusStop": "Stop",
                 "done": "Done",
                 "failed": "Could not import the profile: {error}"
@@ -786,7 +786,7 @@
         },
         "nexusAccount": {
             "title": "Nexus Mods Account",
-            "description": "Sign in with your Nexus Mods account in your browser. Tokens are stored locally and never leave this device.",
+            "description": "Sign in with your Nexus Mods account in your browser. Modrex keeps the sign-in on this device and sends it only to Nexus Mods.",
             "signIn": "Sign in with Nexus Mods",
             "awaitingBrowser": "Continue in your browser. If it asks to open Modrex, choose Open.",
             "finishing": "Finishing sign-in...",
@@ -803,6 +803,7 @@
             "signOutConfirmTitle": "Sign out of Nexus Mods?",
             "signOutConfirmBody": "You'll need to sign in again in your browser to browse and install Nexus Mods.",
             "signOutConfirm": "Sign out",
+            "signOutFailed": "You are still signed in, because sign-out failed: {error}",
             "insecureStorage": "Your Nexus Mods sign-in is stored less securely because no OS credential store is available. On Linux, install and enable a Secret Service provider such as gnome-keyring or KWallet, then restart Modrex to fix this."
         },
         "folders": {

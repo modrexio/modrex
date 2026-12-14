@@ -14,14 +14,14 @@ describe('describeNexusError', () => {
         expect(describeNexusError(new Error('nexus oauth: sign in required'))).toBe(
             t('nexus.errors.signInRequired')
         )
-        for (const interrupted of [
-            'nexus oauth: state mismatch',
-            'nexus oauth: missing code param',
-            'nexus oauth: invalid callback: relative URL without a base',
-            'nexus oauth: no sign-in in progress',
-        ]) {
-            expect(describeNexusError(interrupted)).toBe(t('nexus.errors.signInInterrupted'))
-        }
+        expect(describeNexusError('nexus oauth: missing code param')).toBe(
+            t('nexus.errors.signInInterrupted')
+        )
+        // The backend drops a callback that matches no sign-in without reporting it, so any
+        // such message that does arrive is shown as it is.
+        expect(describeNexusError('nexus oauth: state mismatch')).toBe(
+            'nexus oauth: state mismatch'
+        )
         expect(describeNexusError('nexus oauth: token exchange failed (400 Bad Request)')).toBe(
             'nexus oauth: token exchange failed (400 Bad Request)'
         )

@@ -434,3 +434,16 @@ fn recover_legacy_analytics_consent_noop_when_key_absent() {
     recover_legacy_analytics_consent(&mut s, json);
     assert!(!s.analytics_consent_asked);
 }
+
+#[test]
+fn a_saved_nexus_sign_in_is_read_strictly() {
+    assert_eq!(
+        sign_in_in_settings(r#"{"nexusOauth":{"expiresAt":1}}"#),
+        Ok(true)
+    );
+    assert_eq!(sign_in_in_settings(r#"{"nexusOauth":null}"#), Ok(false));
+    assert_eq!(sign_in_in_settings("{}"), Ok(false));
+    // read_settings reads these as defaults, which hold no sign-in.
+    assert!(sign_in_in_settings("").is_err());
+    assert!(sign_in_in_settings("{\"nexusOauth\":").is_err());
+}

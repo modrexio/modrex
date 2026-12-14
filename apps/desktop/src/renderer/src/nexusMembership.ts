@@ -10,6 +10,9 @@ export type Membership = 'premium' | 'free' | 'unknown'
 // handoff, since a refused direct download falls back to it.
 let pending: Promise<Membership> | null = null
 let known: Membership | null = null
+// Bumped on every reset. A lookup that began under an earlier session belongs to an
+// account that may have signed out since, so its answer is dropped.
+let session = 0
 const listeners = new Set<() => void>()
 
 function publish(next: Membership | null) {
@@ -27,7 +30,10 @@ async function lookup(): Promise<Membership> {
 }
 
 export function nexusMembership(): Promise<Membership> {
-    pending ??= lookup().then((membership) => {
+    if (pending) return pending
+    const askedIn = session
+    pending = lookup().then((membership) => {
+        if (askedIn !== session) return nexusMembership()
         // A failed lookup is asked again next time rather than remembered.
         if (membership === 'unknown') pending = null
         publish(membership)
@@ -38,6 +44,7 @@ export function nexusMembership(): Promise<Membership> {
 
 /** Forgets the answer when a session starts or ends, since it can be another account. */
 export function resetNexusMembership(): void {
+    session++
     pending = null
     publish(null)
 }

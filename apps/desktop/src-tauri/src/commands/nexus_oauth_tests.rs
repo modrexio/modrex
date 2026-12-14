@@ -50,10 +50,9 @@ fn authorize_url_carries_all_oauth_params() {
 
 #[test]
 fn parse_callback_extracts_code_and_state() {
-    let (code, state) =
-        parse_callback_url("modrex://oauth/callback?code=abc123&state=xyz").unwrap();
-    assert_eq!(code, "abc123");
-    assert_eq!(state, "xyz");
+    let callback = parse_callback_url("modrex://oauth/callback?code=abc123&state=xyz").unwrap();
+    assert_eq!(callback.outcome.unwrap(), "abc123");
+    assert_eq!(callback.state, "xyz");
 }
 
 #[test]
@@ -65,7 +64,12 @@ fn parse_callback_rejects_other_schemes_and_paths() {
 
 #[test]
 fn parse_callback_requires_code_and_state() {
-    assert!(parse_callback_url("modrex://oauth/callback?state=b").is_err());
+    let without_code = parse_callback_url("modrex://oauth/callback?state=b").unwrap();
+    assert_eq!(without_code.state, "b");
+    assert_eq!(
+        without_code.outcome.unwrap_err(),
+        "nexus oauth: missing code param"
+    );
     assert!(parse_callback_url("modrex://oauth/callback?code=a").is_err());
 }
 
@@ -144,13 +148,13 @@ fn token_response_tolerates_a_missing_refresh_token() {
 
 #[test]
 fn parse_callback_surfaces_oauth_error() {
-    let err = parse_callback_url(
-        "modrex://oauth/callback?error=access_denied&error_description=User+denied",
+    let callback = parse_callback_url(
+        "modrex://oauth/callback?error=access_denied&error_description=User+denied&state=s",
     )
-    .unwrap_err();
-    assert_eq!(err, "access was declined on Nexus Mods");
+    .unwrap();
+    assert_eq!(callback.state, "s");
     assert_eq!(
-        parse_callback_url("modrex://oauth/callback?error=access_denied").unwrap_err(),
+        callback.outcome.unwrap_err(),
         "access was declined on Nexus Mods"
     );
 }
@@ -159,10 +163,72 @@ fn parse_callback_surfaces_oauth_error() {
 fn parse_callback_preserves_other_oauth_errors() {
     assert_eq!(
         parse_callback_url(
-            "modrex://oauth/callback?error=server_error&error_description=Try+again"
+            "modrex://oauth/callback?error=server_error&error_description=Try+again&state=s"
         )
+        .unwrap()
+        .outcome
         .unwrap_err(),
         "nexus oauth: server_error: Try again"
+    );
+}
+
+#[test]
+fn parse_callback_ignores_an_error_without_state() {
+    let error =
+        parse_callback_url("modrex://oauth/callback?error=server_error&error_description=Anything")
+            .err()
+            .unwrap();
+    assert_eq!(error, "nexus oauth: missing state param");
+}
+
+// One test, since every step shares the process-wide login state.
+#[test]
+fn pending_logins_follow_callbacks_and_sign_outs() {
+    let pending = |state: &str| {
+        begin_login(PendingLogin {
+            verifier: format!("verifier-{state}"),
+            state: state.to_string(),
+        })
+    };
+
+    pending("current");
+    let stale = take_pending_login("abandoned").err().unwrap();
+    assert_eq!(stale, "nexus oauth: state mismatch");
+    let (login, generation) = take_pending_login("current").unwrap();
+    assert_eq!(login.verifier, "verifier-current");
+    assert!(sign_in_still_current(generation));
+    assert_eq!(
+        take_pending_login("current").err().unwrap(),
+        "nexus oauth: no sign-in in progress"
+    );
+
+    end_pending_logins();
+    assert!(!sign_in_still_current(generation));
+
+    pending("first");
+    let (_, first) = take_pending_login("first").unwrap();
+    pending("second");
+    assert!(!sign_in_still_current(first));
+    let (_, second) = take_pending_login("second").unwrap();
+    assert!(sign_in_still_current(second));
+
+    pending("late");
+    end_pending_logins();
+    assert_eq!(
+        take_pending_login("late").err().unwrap(),
+        "nexus oauth: no sign-in in progress"
+    );
+
+    // The first click's browser failed to open after a second click began its own attempt.
+    pending("failed");
+    pending("newer");
+    abandon_login("failed");
+    assert!(take_pending_login("newer").is_ok());
+    pending("failed");
+    abandon_login("failed");
+    assert_eq!(
+        take_pending_login("failed").err().unwrap(),
+        "nexus oauth: no sign-in in progress"
     );
 }
 

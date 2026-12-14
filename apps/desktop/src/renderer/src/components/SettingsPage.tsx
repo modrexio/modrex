@@ -126,6 +126,7 @@ export function SettingsPage({
     } = useNexusSignIn()
     const [secretStoreAvailable, setSecretStoreAvailable] = useState<boolean | null>(null)
     const [confirmNexusSignOut, setConfirmNexusSignOut] = useState(false)
+    const [nexusSignOutError, setNexusSignOutError] = useState<string | null>(null)
     const accentColor = useAccentColor()
     const accentColorOptions = useMemo(
         () =>
@@ -181,16 +182,25 @@ export function SettingsPage({
         const offSignedIn = api.onNexusOAuthSignedIn(() => {
             setNexusSignedIn(true)
             setNexusSessionExpired(false)
+            setNexusSignOutError(null)
+        })
+        // A sign-out says so before it finishes revoking, and a new sign-in can land in
+        // that wait, so the section follows the events rather than the sign-out call.
+        const offSignedOut = api.onNexusSignedOut(() => {
+            setNexusSignedIn(false)
+            setNexusSessionExpired(false)
         })
         // The backend already cleared the stored sign-in, so this section has to follow it
         // down rather than keep offering a Sign out button for credentials that are gone.
         const offExpired = api.onNexusSessionExpired(() => {
             setNexusSignedIn(false)
             setNexusSessionExpired(true)
+            setNexusSignOutError(null)
         })
         return () => {
             cancelled = true
             offSignedIn()
+            offSignedOut()
             offExpired()
         }
     }, [])
@@ -223,9 +233,12 @@ export function SettingsPage({
 
     async function handleNexusSignOut() {
         setConfirmNexusSignOut(false)
-        await api.nexusSignOut()
-        setNexusSignedIn(false)
-        setNexusSessionExpired(false)
+        setNexusSignOutError(null)
+        try {
+            await api.nexusSignOut()
+        } catch (error) {
+            setNexusSignOutError(String(error))
+        }
     }
 
     const visibleTabs = game ? navItems : navItems.filter((item) => item.id !== 'game')
@@ -627,6 +640,13 @@ export function SettingsPage({
                                         <p className="text-xs text-danger-text">
                                             {t('settings.nexusAccount.failed', {
                                                 error: nexusSignInError,
+                                            })}
+                                        </p>
+                                    )}
+                                    {nexusSignOutError !== null && (
+                                        <p className="text-xs text-danger-text">
+                                            {t('settings.nexusAccount.signOutFailed', {
+                                                error: nexusSignOutError,
                                             })}
                                         </p>
                                     )}

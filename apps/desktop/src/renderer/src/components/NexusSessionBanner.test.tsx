@@ -22,12 +22,15 @@ afterEach(() => {
     vi.resetAllMocks()
 })
 
-it('replaces the expired message with sign-in progress, then with an error', () => {
+it('replaces the expired message with sign-in progress, then with an error', async () => {
     const dismiss = vi.fn()
     render(<NexusSessionBanner onDismiss={dismiss} />)
     expect(screen.getByText(t('nexusSession.expired'))).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: t('nexusSession.signIn') }))
+    // The start call settles before Nexus can answer, since it returns once the browser opens.
+    await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: t('nexusSession.signIn') }))
+    })
     expect(screen.getByText(t('settings.nexusAccount.awaitingBrowser'))).toBeTruthy()
     expect(screen.queryByText(t('nexusSession.expired'))).toBeNull()
 

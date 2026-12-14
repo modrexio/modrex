@@ -175,30 +175,56 @@ struct PendingLogin {
     state: String,
 }
 
-// One login attempt at a time. A new "sign in" click replaces any stale
-// attempt whose browser tab the user abandoned.
-static PENDING_LOGIN: Mutex<Option<PendingLogin>> = Mutex::new(None);
+// One login attempt at a time. A new "sign in" click replaces any stale attempt whose
+// browser tab the user abandoned. generation moves on every new attempt and every
+// sign-out, under the same lock as pending, so an attempt that is still exchanging its
+// code learns it was replaced and neither stores its tokens nor reports its failure.
+struct Logins {
+    pending: Option<PendingLogin>,
+    generation: u64,
+}
+
+static LOGINS: Mutex<Logins> = Mutex::new(Logins {
+    pending: None,
+    generation: 0,
+});
+
+fn logins() -> std::sync::MutexGuard<'static, Logins> {
+    LOGINS.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 #[tauri::command]
 #[specta::specta]
-pub fn nexus_oauth_start() -> Result<(), String> {
+pub async fn nexus_oauth_start() -> Result<(), String> {
     let pkce = generate_pkce();
     let state = uuid::Uuid::new_v4().to_string();
     let url = authorize_url(&pkce.challenge, &state);
-    *PENDING_LOGIN.lock().unwrap_or_else(|e| e.into_inner()) = Some(PendingLogin {
+    // An older attempt stores its tokens and reports its failure under this lock, so it
+    // either finishes before this attempt begins or sees that it was replaced.
+    let guard = REFRESH_LOCK.lock().await;
+    begin_login(PendingLogin {
         verifier: pkce.verifier,
-        state,
+        state: state.clone(),
     });
+    drop(guard);
     if let Err(error) = try_shell_open_external(&url) {
-        *PENDING_LOGIN.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        abandon_login(&state);
         return Err(format!("could not open your browser ({error})"));
     }
     Ok(())
 }
 
+/// A sign-in callback, matched to its attempt by state. Its outcome is the authorization
+/// code, or the reason Nexus gave for not issuing one.
+pub(crate) struct Callback {
+    pub state: String,
+    pub outcome: Result<String, String>,
+}
+
 // Callback shape: modrex://oauth/callback?code=...&state=..., or an
-// error/error_description pair when the user denies the request.
-pub(crate) fn parse_callback_url(url: &str) -> Result<(String, String), String> {
+// error/error_description pair when the user denies the request. Nexus returns the state
+// on both, and it is required on both, so only the attempt in progress can be ended by one.
+pub(crate) fn parse_callback_url(url: &str) -> Result<Callback, String> {
     let parsed =
         reqwest::Url::parse(url).map_err(|e| format!("nexus oauth: invalid callback: {e}"))?;
     let full = format!(
@@ -212,48 +238,107 @@ pub(crate) fn parse_callback_url(url: &str) -> Result<(String, String), String> 
     }
 
     let pairs: std::collections::HashMap<_, _> = parsed.query_pairs().into_owned().collect();
+    let state = pairs
+        .get("state")
+        .cloned()
+        .ok_or("nexus oauth: missing state param")?;
     if let Some(error) = pairs.get("error") {
         if error == "access_denied" {
-            return Err("access was declined on Nexus Mods".to_string());
+            return Ok(Callback {
+                state,
+                outcome: Err("access was declined on Nexus Mods".to_string()),
+            });
         }
         let description = pairs
             .get("error_description")
             .map(|d| format!(": {d}"))
             .unwrap_or_default();
-        return Err(format!("nexus oauth: {error}{description}"));
+        return Ok(Callback {
+            state,
+            outcome: Err(format!("nexus oauth: {error}{description}")),
+        });
     }
-    let code = pairs
+    let outcome = pairs
         .get("code")
         .cloned()
-        .ok_or("nexus oauth: missing code param")?;
-    let state = pairs
-        .get("state")
-        .cloned()
-        .ok_or("nexus oauth: missing state param")?;
-    Ok((code, state))
+        .ok_or_else(|| "nexus oauth: missing code param".to_string());
+    Ok(Callback { state, outcome })
+}
+
+// A late callback from an abandoned attempt carries a different state and must leave the
+// attempt in progress untouched, or that attempt's own callback finds nothing to finish.
+// The generation comes back with the attempt, for sign_in_still_current.
+fn take_pending_login(state: &str) -> Result<(PendingLogin, u64), String> {
+    let mut logins = logins();
+    if let Some(login) = logins.pending.take_if(|login| login.state == state) {
+        return Ok((login, logins.generation));
+    }
+    if logins.pending.is_some() {
+        return Err("nexus oauth: state mismatch".to_string());
+    }
+    Err("nexus oauth: no sign-in in progress".to_string())
+}
+
+fn begin_login(login: PendingLogin) {
+    let mut logins = logins();
+    logins.generation += 1;
+    logins.pending = Some(login);
+}
+
+// A newer click may already have replaced this attempt, and that one stays.
+fn abandon_login(state: &str) {
+    logins().pending.take_if(|login| login.state == state);
+}
+
+fn end_pending_logins() {
+    let mut logins = logins();
+    logins.generation += 1;
+    logins.pending = None;
+}
+
+fn sign_in_still_current(generation: u64) -> bool {
+    logins().generation == generation
 }
 
 pub fn spawn_handle_oauth_callback(app: &AppHandle, url: String) {
     let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        if let Err(e) = handle_oauth_callback(&app, &url).await {
-            log::warn!("nexus oauth sign-in failed: {e}");
-            let _ = app.emit("nexus-oauth:failed", e);
-        }
-    });
+    tauri::async_runtime::spawn(async move { handle_oauth_callback(&app, &url).await });
 }
 
-async fn handle_oauth_callback(app: &AppHandle, url: &str) -> Result<(), String> {
-    let (code, state) = parse_callback_url(url)?;
-    let pending = PENDING_LOGIN
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .take()
-        .ok_or("nexus oauth: no sign-in in progress")?;
-    if pending.state != state {
-        return Err("nexus oauth: state mismatch".to_string());
+async fn handle_oauth_callback(app: &AppHandle, url: &str) {
+    // A callback that belongs to no attempt in progress is logged and dropped. Reporting it
+    // would end the attempt the user is actually waiting on in the UI.
+    let matched = parse_callback_url(url)
+        .and_then(|callback| take_pending_login(&callback.state).map(|taken| (callback, taken)));
+    let (callback, (pending, generation)) = match matched {
+        Ok(matched) => matched,
+        Err(error) => {
+            log::warn!("nexus oauth: ignored a callback ({error})");
+            return;
+        }
+    };
+    let Err(error) = finish_sign_in(app, callback, pending, generation).await else {
+        return;
+    };
+    log::warn!("nexus oauth sign-in failed: {error}");
+    // A newer attempt or a sign-out owns the UI now, and this failure is not about it.
+    // Both begin under the lock, so neither can slip in between this check and the event.
+    let _guard = REFRESH_LOCK.lock().await;
+    if !sign_in_still_current(generation) {
+        return;
     }
+    if let Err(e) = app.emit("nexus-oauth:failed", error) {
+        log::warn!("nexus oauth: failed event not delivered ({e})");
+    }
+}
 
+async fn finish_sign_in(
+    app: &AppHandle,
+    callback: Callback,
+    pending: PendingLogin,
+    generation: u64,
+) -> Result<(), String> {
+    let code = callback.outcome?;
     // Only a progress hint for the UI. The pending login is already consumed, so failing
     // the exchange over an undelivered hint would throw away a valid sign-in.
     if let Err(e) = app.emit("nexus-oauth:callback-received", ()) {
@@ -268,6 +353,14 @@ async fn handle_oauth_callback(app: &AppHandle, url: &str) -> Result<(), String>
         .refresh_token
         .clone()
         .ok_or("nexus oauth: sign-in response carried no refresh token")?;
+    // Sign-out and a newer sign-in take the same lock, so either they come after these
+    // tokens are stored or this sees the new generation and stores nothing. Events are
+    // sent under the lock too, so they arrive in the order these happened.
+    let _guard = REFRESH_LOCK.lock().await;
+    if !sign_in_still_current(generation) {
+        log::info!("nexus oauth: sign-in discarded, a sign-out or newer sign-in replaced it");
+        return Ok(());
+    }
     store_tokens(app, &tokens, &refresh_token).await?;
     log::info!("nexus oauth: signed in");
     app.emit("nexus-oauth:signed-in", ())
@@ -290,6 +383,8 @@ struct LoadedTokens {
     access_token: String,
     refresh_token: String,
     expires_at: i64,
+    // Read from settings.json because the credential store was unavailable when saved.
+    inline: bool,
 }
 
 pub(crate) const SIGN_IN_REQUIRED: &str = "nexus oauth: sign in required";
@@ -318,6 +413,7 @@ async fn require_tokens(app: &AppHandle) -> Result<LoadedTokens, String> {
             access_token,
             refresh_token,
             expires_at: saved.expires_at,
+            inline: true,
         });
     }
     // A read failure here is the store being unreadable right now, which is transient and
@@ -332,11 +428,62 @@ async fn require_tokens(app: &AppHandle) -> Result<LoadedTokens, String> {
         access_token,
         refresh_token,
         expires_at: saved.expires_at,
+        inline: false,
     })
+}
+
+// Set once a launch has checked whether inline tokens can move, matching the credential
+// store probe, which is also answered once per launch.
+static INLINE_TOKENS_CHECKED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+// Tokens saved in settings.json while the credential store was unavailable move into it
+// once it is. Callers hold REFRESH_LOCK, so a refresh cannot store newer tokens that this
+// would then overwrite with the older ones it read. A failure leaves them inline, where
+// they still work, and the next launch tries again.
+async fn move_inline_tokens(app: &AppHandle) {
+    if secrets::store_status().await != secrets::SecretStoreStatus::Available {
+        return;
+    }
+    let Some(saved) = read_settings(app).nexus_oauth else {
+        return;
+    };
+    let (Some(access_token), Some(refresh_token)) = (saved.access_token, saved.refresh_token)
+    else {
+        return;
+    };
+    let stored = match secrets::store_secret(ACCESS_TOKEN_KEY, access_token).await {
+        Ok(()) => secrets::store_secret(REFRESH_TOKEN_KEY, refresh_token).await,
+        Err(e) => Err(e),
+    };
+    if let Err(e) = stored {
+        log::warn!("nexus oauth: moving the sign-in into the credential store failed ({e})");
+        return;
+    }
+    update_settings(app, |s| {
+        s.nexus_oauth = Some(NexusOAuthTokens {
+            access_token: None,
+            refresh_token: None,
+            expires_at: saved.expires_at,
+        })
+    });
+    // update_settings only logs a failed write, which leaves the tokens inline too.
+    let moved = read_settings(app)
+        .nexus_oauth
+        .is_some_and(|record| record.access_token.is_none());
+    if !moved {
+        log::warn!("nexus oauth: the sign-in stays in settings.json, it could not be rewritten");
+        return;
+    }
+    log::info!("nexus oauth: moved the sign-in into the credential store");
 }
 
 pub(crate) async fn access_token(app: &AppHandle) -> Result<String, String> {
     let tokens = require_tokens(app).await?;
+    if tokens.inline && !INLINE_TOKENS_CHECKED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        let _guard = REFRESH_LOCK.lock().await;
+        move_inline_tokens(app).await;
+    }
     if !needs_refresh(tokens.expires_at, chrono::Utc::now().timestamp()) {
         return Ok(tokens.access_token);
     }
@@ -396,22 +543,41 @@ async fn refresh_and_store(app: &AppHandle, refresh_token: &str) -> Result<Strin
 
 async fn end_session(app: &AppHandle, reason: &str) {
     log::warn!("nexus oauth: session ended ({reason})");
-    clear_stored_tokens(app).await;
+    // The tokens are already dead, so a record left behind only fails its next use and
+    // ends the session again.
+    if let Err(e) = clear_stored_tokens(app).await {
+        log::warn!("nexus oauth: {e}");
+    }
     let _ = app.emit(EXPIRED_EVENT, ());
 }
 
-async fn clear_stored_tokens(app: &AppHandle) {
+// The settings.json record is what says signed in, so it goes first. Until it is gone
+// the credential store keeps the tokens it points to, and a sign-out that could not
+// remove it leaves a working sign-in rather than one that expires at its next use.
+async fn clear_stored_tokens(app: &AppHandle) -> Result<(), String> {
+    // update_settings writes defaults over a file it cannot read, which would take every
+    // other setting with the sign-in, so an unreadable file stops the sign-out first.
+    saved_sign_in(app)?;
+    update_settings(app, |s| s.nexus_oauth = None);
+    // update_settings only logs a failed write.
+    if saved_sign_in(app)? {
+        return Err("could not remove the sign-in from settings.json".to_string());
+    }
     // Attempted unconditionally: a sign-in stored under the settings.json fallback
     // never touched the credential store, so these are no-ops for it (delete_secret
-    // treats a missing entry as success), and a sign-in stored securely is fully
-    // cleared either way.
+    // treats a missing entry as success).
     if let Err(e) = secrets::delete_secret(ACCESS_TOKEN_KEY).await {
         log::warn!("nexus oauth: clearing stored access token: {e}");
     }
     if let Err(e) = secrets::delete_secret(REFRESH_TOKEN_KEY).await {
         log::warn!("nexus oauth: clearing stored refresh token: {e}");
     }
-    update_settings(app, |s| s.nexus_oauth = None);
+    Ok(())
+}
+
+fn saved_sign_in(app: &AppHandle) -> Result<bool, String> {
+    crate::commands::settings::nexus_sign_in_saved(app)
+        .map_err(|e| format!("could not read settings.json ({e})"))
 }
 
 /// refresh_token is passed separately from tokens because a refresh response may omit it
@@ -543,23 +709,32 @@ async fn stored_tokens(app: &AppHandle) -> Vec<(String, &'static str)> {
 
 #[tauri::command]
 #[specta::specta]
-pub async fn nexus_oauth_sign_out(app: AppHandle) {
-    // Held across read and clear so a refresh already in flight cannot store fresh tokens
-    // after this clears them, which would quietly sign the user back in.
-    let _guard = REFRESH_LOCK.lock().await;
+pub async fn nexus_oauth_sign_out(app: AppHandle) -> Result<(), String> {
+    // Held across read and clear so a refresh or sign-in already in flight cannot store
+    // fresh tokens after this clears them, which would quietly sign the user back in.
+    let guard = REFRESH_LOCK.lock().await;
+    end_pending_logins();
     let tokens = stored_tokens(&app).await;
-    clear_stored_tokens(&app).await;
-    drop(_guard);
-    // The refresh token goes first: revoking it ends the grant at Nexus. A failed revoke is
-    // logged, not shown, since the user is signed out here either way.
-    for (token, hint) in tokens {
-        if let Err(e) = revoke_token(&app, &token, hint).await {
-            log::warn!("nexus oauth: revoking the {hint} failed ({e})");
-        }
-    }
+    // Still signed in, so nothing is announced or revoked.
+    clear_stored_tokens(&app)
+        .await
+        .map_err(|e| format!("nexus oauth: sign-out failed, {e}"))?;
+    // Sent before revoking, since the user is signed out locally from here on and the UI
+    // must not wait on Nexus to say so.
     if let Err(e) = app.emit("nexus-oauth:signed-out", ()) {
         log::warn!("nexus oauth: signed-out event not delivered ({e})");
     }
+    drop(guard);
+    // Both revocations run at once, so REVOKE_TIMEOUT bounds the whole wait. A failed
+    // revoke is logged, not shown, since the user is signed out here either way.
+    let app = &app;
+    let revocations = tokens.iter().map(|(token, hint)| async move {
+        if let Err(e) = revoke_token(app, token, hint).await {
+            log::warn!("nexus oauth: revoking the {hint} failed ({e})");
+        }
+    });
+    futures::future::join_all(revocations).await;
+    Ok(())
 }
 
 #[cfg(test)]
