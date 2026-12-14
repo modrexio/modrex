@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ProfileList, ProfileSharePreview } from '../api'
 import type { Profiles } from '../hooks/useProfiles'
 
@@ -14,6 +14,7 @@ vi.mock('../sources', () => ({
 
 import { api } from '../api'
 import { ImportProfileDialog, PendingSharedDialog, ShareProfileDialog } from './ProfileShareDialogs'
+import { beginInstall, finishInstall, getInstallOperations, updateInstall } from '../installState'
 import { TooltipProvider } from './Tooltip'
 
 const list: ProfileList = {
@@ -215,7 +216,9 @@ describe('ImportProfileDialog', () => {
         expect(screen.getAllByText('Choose a file').length).toBeGreaterThan(0)
         expect(screen.getByText('The mod is missing or hidden')).toBeTruthy()
         expect(
-            screen.getByLabelText('Include Nexus mods (1, one click on nexusmods.com)')
+            screen.getByLabelText(
+                'Include Nexus mods (1, one click on nexusmods.com without Premium)'
+            )
         ).toBeTruthy()
     })
 
@@ -276,7 +279,86 @@ describe('ImportProfileDialog', () => {
     })
 })
 
+describe('the import Nexus queue', () => {
+    async function importAndWait() {
+        // Opens the website wait as the real request does.
+        vi.mocked(api.requestNexusDownload).mockImplementation(
+            async (gameId, modId, _url, fileId) => {
+                beginInstall({ gameId, source: 'nexus', modId, fileId }, 'awaitingNexus')
+            }
+        )
+        vi.mocked(api.parseProfileShare).mockResolvedValue({ gameId: 'pd3', members: [] } as never)
+        vi.mocked(api.previewProfileShare).mockResolvedValue(preview)
+        vi.mocked(api.importProfileShare).mockResolvedValue({
+            profileId: 'p9',
+            members: [{ memberKey: 2, outcome: { status: 'pending', reason: 'Waiting' } }],
+            loaders: {},
+            newerVersions: 0,
+        })
+        wrap(
+            <ImportProfileDialog
+                gameId="pd3"
+                gamePath="C:/game"
+                profiles={profiles()}
+                onClose={vi.fn()}
+            />
+        )
+        fireEvent.change(screen.getByLabelText('Profile code'), { target: { value: 'MRX:abc' } })
+        fireEvent.click(screen.getByRole('button', { name: 'Check mods' }))
+        fireEvent.change(await screen.findByLabelText('New profile name'), {
+            target: { value: 'Friend' },
+        })
+        fireEvent.click(screen.getByRole('button', { name: 'Download all mods' }))
+        await waitFor(() => expect(api.requestNexusDownload).toHaveBeenCalled())
+        await screen.findByText(/Waiting for Nexus HUD.pak/)
+        return getInstallOperations('pd3').find((op) => op.target.modId === 27)!
+    }
+
+    it('stops once the website wait times out', async () => {
+        const operation = await importAndWait()
+        act(() => finishInstall(operation.id))
+        expect(screen.queryByText(/Waiting for Nexus HUD.pak/)).toBeNull()
+    })
+
+    it('keeps waiting for the list after a download that started', async () => {
+        const operation = await importAndWait()
+        act(() => updateInstall(operation.id, { phase: 'preparing' }))
+        act(() => finishInstall(operation.id))
+        expect(screen.getByText(/Waiting for Nexus HUD.pak/)).toBeTruthy()
+    })
+    it('ignores a failed download of another file of the same mod', async () => {
+        const operation = await importAndWait()
+        // This file installed, and the list has not refreshed yet.
+        act(() => updateInstall(operation.id, { phase: 'preparing' }))
+        act(() => finishInstall(operation.id))
+        const other = beginInstall({ gameId: 'pd3', source: 'nexus', modId: 27, fileId: 77 })
+        act(() => updateInstall(other.id, { phase: 'failed', error: 'Archive is damaged' }))
+        expect(screen.queryByText('Archive is damaged')).toBeNull()
+        expect(screen.getByText(/Waiting for Nexus HUD.pak/)).toBeTruthy()
+        act(() => finishInstall(other.id))
+    })
+})
+
 describe('PendingSharedDialog', () => {
+    it('shows a Nexus download that failed after it started on its row', async () => {
+        vi.mocked(api.pendingShareMemberFiles).mockResolvedValue([file(91, 'Main')])
+        // The same mod again, waiting for a file choice, has no download of its own.
+        const unpinned = { ...list.pending[3]!, memberKey: 6, modId: 27 }
+        wrap(
+            <PendingSharedDialog
+                gameId="pd3"
+                gamePath="C:/game"
+                profiles={profiles({ list: { ...list, pending: [...list.pending, unpinned] } })}
+                onOpenMod={vi.fn()}
+                onClose={vi.fn()}
+            />
+        )
+        const operation = beginInstall({ gameId: 'pd3', source: 'nexus', modId: 27, fileId: 89 })
+        act(() => updateInstall(operation.id, { phase: 'failed', error: 'Archive is damaged' }))
+        expect(await screen.findAllByText('Archive is damaged')).toHaveLength(1)
+        act(() => finishInstall(operation.id))
+    })
+
     it('offers each waiting mod the action it needs', async () => {
         vi.mocked(api.installPendingShareMember).mockResolvedValue({
             status: 'installed',

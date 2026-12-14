@@ -393,3 +393,28 @@ fn import_accepts_only_choices_among_a_rows_candidates() {
         .unwrap_err()
         .contains("unknown profile member"));
 }
+
+#[test]
+fn only_an_unanswered_lookup_keeps_the_shared_nexus_file() {
+    let keeps = |pin: Result<Option<PreviewFile>, LookupIssue>, choices: Files| {
+        let catalog = Catalog {
+            nexus_pins: HashMap::from([((12, 3), pin)]),
+            nexus_choices: HashMap::from([(12, choices)]),
+            ..Catalog::default()
+        };
+        let share =
+            super::super::parse(&share(vec![nexus_member(Some(3), "A")]).to_string()).unwrap();
+        let cfg = super::super::engine_for_game(&share.game_id).unwrap();
+        let rows = resolve(&share, cfg, &catalog, vec![]).rows;
+        super::super::import::keeps_shared_pin(&rows[0])
+    };
+    let failed = || LookupIssue::Failed("request timed out".into());
+    assert!(keeps(Err(failed()), Ok(vec![])));
+    assert!(keeps(
+        Err(LookupIssue::NexusSignInRequired),
+        Err(LookupIssue::NexusSignInRequired)
+    ));
+    // Nexus said the file is gone, and only the list of other files failed to load.
+    assert!(!keeps(Ok(None), Err(failed())));
+    assert!(!keeps(Ok(None), Ok(vec![])));
+}

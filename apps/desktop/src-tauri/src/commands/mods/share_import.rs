@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, Emitter};
 
-use super::preview::{self, ProfileSharePreview, ShareResolution};
+use super::preview::{self, ProfileSharePreview, SharePreviewRow, ShareResolution};
 use super::{ProfileShare, ShareChild, ShareFile, ShareMember};
 use crate::commands::loaders::{self, InstallStrategy};
 use crate::commands::mods::{
@@ -110,6 +110,17 @@ fn newer_version(current: Option<&str>, shared: Option<&str>) -> bool {
     }
 }
 
+// Only a lookup that got no answer keeps the shared Nexus file, since that file may still
+// download. A file Nexus reported gone, or one the user must replace with a choice, would
+// send the download queue after a file that cannot be had.
+pub(super) fn keeps_shared_pin(row: &SharePreviewRow) -> bool {
+    !row.shared_file_gone
+        && matches!(
+            row.resolution,
+            ShareResolution::LookupFailed { .. } | ShareResolution::NexusSignInRequired
+        )
+}
+
 pub(super) fn resolve_rows(
     share: &ProfileShare,
     preview: ProfileSharePreview,
@@ -119,6 +130,7 @@ pub(super) fn resolve_rows(
     for (row, member) in preview.rows.into_iter().zip(&share.members) {
         let choice = choices.remove(&row.member_key.to_string());
         let lookup_failed = matches!(row.resolution, ShareResolution::LookupFailed { .. });
+        let keeps_pin = keeps_shared_pin(&row);
         let (file, reason) = match (row.resolution, choice) {
             (ShareResolution::NeedsChoice { candidates }, Some(id)) => {
                 let file = candidates.into_iter().find(|f| f.id == id).ok_or_else(|| {
@@ -157,7 +169,11 @@ pub(super) fn resolve_rows(
                 None,
                 "The import stopped before this mod was installed",
             ),
-            ShareFile::Nexus { file_id: pin, .. } => (None, pin, "Waiting for a Nexus download"),
+            ShareFile::Nexus { file_id: pin, .. } => (
+                None,
+                pin.filter(|_| keeps_pin),
+                "Waiting for a Nexus download",
+            ),
         };
         rows.push(ImportRow {
             pending: PendingReference {
