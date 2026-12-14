@@ -135,12 +135,13 @@ async fn exhausted_mirrors_report_the_last_error_with_the_link_identity() {
         renderer_listening: false,
         queued: Vec::new(),
     };
-    let failure = handoff_failure(Some(&link.file()), error);
+    let failure = handoff_failure(Some(&link.file()), false, error);
     assert!(early.queue_until_listening(failure).is_none());
     assert_eq!(
         serde_json::to_value(early.take()).unwrap(),
         serde_json::json!([{
-            "gameId": "pd3", "modId": 12, "fileId": 34, "message": "second failed"
+            "gameId": "pd3", "modId": 12, "fileId": 34, "message": "second failed",
+            "linkRejected": false
         }])
     );
     assert!(early.take().is_empty());
@@ -155,13 +156,77 @@ fn malformed_links_report_immediately_after_the_renderer_listens() {
     early.take();
     let error = parse_nxm_url("nxm://payday3/mods/12").unwrap_err();
     let failure = early
-        .queue_until_listening(handoff_failure(None, error.clone()))
+        .queue_until_listening(handoff_failure(None, true, error.clone()))
         .unwrap();
     assert_eq!(
         serde_json::to_value(failure).unwrap(),
         serde_json::json!({
-            "gameId": null, "modId": null, "fileId": null, "message": error
+            "gameId": null, "modId": null, "fileId": null, "message": error,
+            "linkRejected": true
         })
     );
     assert!(early.take().is_empty());
+}
+
+#[test]
+fn a_link_missing_its_key_still_names_its_file() {
+    for url in [
+        "nxm://payday3/mods/12/files/34?expires=1",
+        "nxm://payday3/mods/12/files/34?key=abc",
+    ] {
+        let failure = serde_json::to_value(read_link(url).unwrap_err()).unwrap();
+        assert_eq!(failure["gameId"], "pd3");
+        assert_eq!(failure["modId"], 12);
+        assert_eq!(failure["fileId"], 34);
+        assert_eq!(failure["linkRejected"], true);
+    }
+    let failure = serde_json::to_value(read_link("nxm://payday3/mods/12").unwrap_err()).unwrap();
+    assert_eq!(failure["gameId"], serde_json::Value::Null);
+    assert_eq!(failure["linkRejected"], true);
+    assert!(read_link("nxm://payday3/mods/12/files/34?key=abc&expires=1").is_ok());
+}
+
+#[test]
+fn the_file_name_can_come_from_a_later_mirror() {
+    let info = serde_json::json!({ "file_name": null });
+    let uris = [
+        "https://cdn.nexusmods.com/opaque/5f2a?md5=x",
+        "https://mirror.nexusmods.com/1/2/SomeMod-12-1-0.zip?md5=x",
+    ];
+    assert_eq!(
+        published_name(&info, &uris),
+        Some(("SomeMod-12-1-0.zip".to_string(), "zip".to_string()))
+    );
+}
+
+#[test]
+fn the_published_file_name_wins_over_mirrors() {
+    let info = serde_json::json!({ "file_name": "Engine.ini" });
+    let uris = ["https://mirror.nexusmods.com/1/2/other.zip?md5=x"];
+    assert_eq!(
+        published_name(&info, &uris),
+        Some(("Engine.ini".to_string(), "ini".to_string()))
+    );
+}
+
+#[test]
+fn reviews_staged_before_the_renderer_listens_wait_for_it() {
+    let mut early = EarlyFailures {
+        renderer_listening: false,
+        queued: Vec::new(),
+    };
+    let review = || NxmResourceReview {
+        game_id: "pd3".to_string(),
+        mod_id: 12,
+        file_id: 34,
+        review_handle: "review-1".to_string(),
+    };
+    assert!(early.queue_until_listening(review()).is_none());
+    assert_eq!(
+        serde_json::to_value(early.take()).unwrap(),
+        serde_json::json!([{
+            "gameId": "pd3", "modId": 12, "fileId": 34, "reviewHandle": "review-1"
+        }])
+    );
+    assert!(early.queue_until_listening(review()).is_some());
 }

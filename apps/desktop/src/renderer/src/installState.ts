@@ -15,6 +15,9 @@ interface InstallOperationBase {
     error?: string
     archiveHandle?: string
     reviewHandle?: string
+    // Set when a website link started the install with no request from Modrex, so no
+    // install row on screen is waiting for it.
+    unrequested?: true
 }
 
 type InstallPhase = 'awaitingNexus' | 'preparing' | 'installing' | 'review' | 'failed'
@@ -271,7 +274,12 @@ export function acceptNexusInstall(target: InstallTarget): InstallOperation {
         updateInstall(awaiting.id, { target, phase: 'preparing' })
         return { ...awaiting, target, phase: 'preparing' }
     }
-    const operation: InstallOperation = { id: ++nextId, target, phase: 'preparing' }
+    const operation: InstallOperation = {
+        id: ++nextId,
+        target,
+        phase: 'preparing',
+        unrequested: true,
+    }
     publish(target.gameId, [
         ...current.filter(
             (value) =>

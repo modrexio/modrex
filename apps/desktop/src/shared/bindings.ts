@@ -43,7 +43,7 @@ export const commands = {
 	identifyDroppedArchive: (gameId: string, path: string) => __TAURI_INVOKE<NexusArchiveIdentity>("identify_dropped_archive", { gameId, path }),
 	nexusOauthStart: () => __TAURI_INVOKE<null>("nexus_oauth_start"),
 	nexusOauthSignedIn: () => __TAURI_INVOKE<boolean>("nexus_oauth_signed_in"),
-	nexusOauthSignOut: () => __TAURI_INVOKE<void>("nexus_oauth_sign_out"),
+	nexusOauthSignOut: () => __TAURI_INVOKE<null>("nexus_oauth_sign_out"),
 	/**  The signed-in account's membership, read from the OIDC userinfo endpoint. */
 	nexusMembership: () => __TAURI_INVOKE<NexusMembership>("nexus_membership"),
 	/**
@@ -51,6 +51,11 @@ export const commands = {
 	 *  the nxm:install-failed listener is registered. Later failures arrive as that event.
 	 */
 	takeEarlyNxmFailures: () => __TAURI_INVOKE<NxmInstallFailure[]>("take_early_nxm_failures"),
+	/**
+	 *  Hands the renderer the reviews that were staged before it listened. Call it only after
+	 *  the nxm:resource-review listener is registered. Later reviews arrive as that event.
+	 */
+	takeEarlyNxmReviews: () => __TAURI_INVOKE<NxmResourceReview[]>("take_early_nxm_reviews"),
 	/**
 	 *  Downloads a Nexus file without the website handoff, which Nexus allows only for
 	 *  Premium accounts. NeedsWebsite means Nexus refused the keyless link, and the caller
@@ -1178,7 +1183,9 @@ export type NexusFileCheck = {
 	update: NexusFileUpdate,
 };
 
-export type NexusFileUpdate = { status: "replaced"; fileId: number; version: string } | { status: "unknown" };
+export type NexusFileUpdate = 
+/**  Still listed as an optional, update or miscellaneous file, with no successor. */
+{ status: "current" } | { status: "replaced"; fileId: number; version: string } | { status: "unknown" };
 
 export type NexusHashMatch = {
 	modId: number,
@@ -1196,6 +1203,15 @@ export type NxmInstallFailure = {
 	modId: number | null,
 	fileId: number | null,
 	message: string,
+	linkRejected: boolean,
+};
+
+/**  A Nexus download staged for a resource review, which installs nothing until reviewed. */
+export type NxmResourceReview = {
+	gameId: string,
+	modId: number,
+	fileId: number,
+	reviewHandle: string,
 };
 
 export type PageMeta = {

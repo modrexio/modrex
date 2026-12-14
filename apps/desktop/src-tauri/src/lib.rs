@@ -52,6 +52,7 @@ fn ipc_builder() -> tauri_specta::Builder<tauri::Wry> {
             commands::nexus_oauth::nexus_oauth_sign_out,
             commands::nexus_oauth::nexus_membership,
             commands::nxm::take_early_nxm_failures,
+            commands::nxm::take_early_nxm_reviews,
             commands::nxm::nexus_install_direct,
             commands::api::list_tags,
             // secrets (OS credential store; not Nexus-specific)

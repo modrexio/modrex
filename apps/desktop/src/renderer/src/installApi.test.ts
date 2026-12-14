@@ -11,13 +11,16 @@ const mocks = vi.hoisted(() => ({
         shellOpenExternal: vi.fn(),
         recordSuccessfulInstall: vi.fn(),
         getInstalled: vi.fn(),
-        takeEarlyNxmFailures: vi.fn(async () => []),
+        takeEarlyNxmFailures: vi.fn(async (): Promise<unknown[]> => []),
+        takeEarlyNxmReviews: vi.fn(async (): Promise<unknown[]> => []),
     },
     logError: vi.fn(),
+    reportProblem: vi.fn(),
 }))
 
 vi.mock('../../shared/bindings', () => ({ commands: mocks.commands }))
 vi.mock('@tauri-apps/plugin-log', () => ({ error: mocks.logError }))
+vi.mock('./nexusHandoff', () => ({ reportNexusHandoffProblem: mocks.reportProblem }))
 vi.mock('@tauri-apps/api/event', () => ({
     listen: vi.fn(async (name: string, callback: (event: { payload: unknown }) => void) => {
         mocks.events.set(name, callback)
@@ -77,6 +80,8 @@ test('Nexus byte progress and failures cannot change another game with matching 
     const { api } = await import('./api')
     const state = await import('./installState')
     api.observeInstalls()
+    await api.requestNexusDownload('ron', 12, 'https://example.com/12', 34)
+    await api.requestNexusDownload('pd3', 12, 'https://example.com/12', 34)
     emit('nxm:install-started', { gameId: 'ron', modId: 12, fileId: 34 })
     emit('nxm:install-started', { gameId: 'pd3', modId: 12, fileId: 34 })
     emit('download:progress', {
@@ -93,6 +98,70 @@ test('Nexus byte progress and failures cannot change another game with matching 
     emit('nxm:install-failed', { gameId: null, modId: null, fileId: null, message: 'Invalid URL' })
     expect(state.getInstallOperations('pd3')[0]!.phase).toBe('preparing')
     expect(mocks.logError).toHaveBeenCalledWith('Nexus handoff failed: Invalid URL')
+})
+
+test('a failed install that a website link started is reported on the app banner', async () => {
+    const { api } = await import('./api')
+    const state = await import('./installState')
+    api.observeInstalls()
+    emit('nxm:install-started', { gameId: 'pd3', modId: 12, fileId: 34 })
+    emit('nxm:install-failed', { gameId: 'pd3', modId: 12, fileId: 34, message: 'Archive broken' })
+    expect(state.getInstallOperations('pd3')).toEqual([])
+    expect(mocks.reportProblem).toHaveBeenCalledWith(
+        'A Nexus Mods download could not be installed: Archive broken'
+    )
+})
+
+test('a failed install the user requested is shown on its row only', async () => {
+    const { api } = await import('./api')
+    const state = await import('./installState')
+    api.observeInstalls()
+    await api.requestNexusDownload('pd3', 12, 'https://example.com/12', 34)
+    emit('nxm:install-started', { gameId: 'pd3', modId: 12, fileId: 34 })
+    emit('nxm:install-failed', { gameId: 'pd3', modId: 12, fileId: 34, message: 'Archive broken' })
+    expect(state.getInstallOperations('pd3')[0]!.error).toBe('Archive broken')
+    expect(mocks.reportProblem).not.toHaveBeenCalled()
+})
+
+test('a rejected link fails only a row still waiting for the website', async () => {
+    const { api } = await import('./api')
+    const state = await import('./installState')
+    api.observeInstalls()
+    await api.requestNexusDownload('pd3', 12, 'https://example.com/12', 34)
+    emit('nxm:install-started', { gameId: 'pd3', modId: 12, fileId: 34 })
+    const rejected = { gameId: 'pd3', modId: 12, fileId: 34, linkRejected: true }
+    emit('nxm:install-failed', { ...rejected, message: 'nxm: missing key param' })
+    expect(state.getInstallOperations('pd3')[0]!.phase).toBe('preparing')
+    expect(mocks.reportProblem).toHaveBeenCalledWith(
+        'A Nexus Mods download could not be installed: nxm: missing key param'
+    )
+
+    await api.requestNexusDownload('pd3', 13, 'https://example.com/13', 35)
+    emit('nxm:install-failed', { ...rejected, modId: 13, fileId: 35, message: 'nxm: bad link' })
+    const waiting = state.getInstallOperations('pd3').find((op) => op.target.modId === 13)
+    expect(waiting!.error).toBe('nxm: bad link')
+})
+
+test('reviews staged before the renderer listened open once it listens', async () => {
+    const review = { gameId: 'pd3', modId: 12, fileId: 34, reviewHandle: 'review-1' }
+    mocks.commands.takeEarlyNxmReviews.mockResolvedValueOnce([review])
+    const { api } = await import('./api')
+    const opened = vi.fn()
+    api.onNxmResourceReview(opened)
+    await vi.waitFor(() => expect(opened).toHaveBeenCalledWith(review))
+})
+
+test('failures from before the renderer listened are reported once it listens', async () => {
+    mocks.commands.takeEarlyNxmFailures.mockResolvedValueOnce([
+        { gameId: null, modId: null, fileId: null, message: 'nxm: unexpected path shape' },
+    ])
+    const { api } = await import('./api')
+    api.observeInstalls()
+    await vi.waitFor(() =>
+        expect(mocks.reportProblem).toHaveBeenCalledWith(
+            'A Nexus Mods download could not be installed: nxm: unexpected path shape'
+        )
+    )
 })
 
 test('selected files of one ModWorkshop mod keep independent progress and completion', async () => {

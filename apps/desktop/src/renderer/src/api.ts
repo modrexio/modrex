@@ -12,6 +12,7 @@ import {
 } from '../../shared/bindings'
 import type {
     NxmInstallFailure,
+    NxmResourceReview,
     DetectedInstall,
     LeftoverFiles,
     LoaderInfo,
@@ -275,16 +276,26 @@ function onEvent<T>(
     }
 }
 
-function handleNxmFailure({ gameId, modId, fileId, message }: NxmInstallFailure): void {
-    const operation =
+function handleNxmFailure({
+    gameId,
+    modId,
+    fileId,
+    message,
+    linkRejected,
+}: NxmInstallFailure): void {
+    const found =
         gameId === null || modId === null || fileId === null
             ? undefined
             : getModInstall(getInstallOperations(gameId), 'nexus', modId, fileId)
+    const operation = linkRejected && found?.phase !== 'awaitingNexus' ? undefined : found
     void logError('Nexus handoff failed: ' + message)
-    if (operation) {
+    if (operation && !operation.unrequested) {
         updateInstall(operation.id, { phase: 'failed', error: describeNexusError(message) })
         return
     }
+    // A link opened outside Modrex has no row the user is watching, so it is reported on
+    // the app banner wherever the user is.
+    if (operation) finishInstall(operation.id)
     reportNexusHandoffProblem(t('nexus.handoff.failed', { error: describeNexusError(message) }))
 }
 
@@ -591,8 +602,8 @@ export const api = {
     isNexusSignedIn(): Promise<boolean> {
         return commands.nexusOauthSignedIn()
     },
-    nexusSignOut(): Promise<void> {
-        return commands.nexusOauthSignOut()
+    async nexusSignOut(): Promise<void> {
+        await commands.nexusOauthSignOut()
     },
     // Whether the OS credential store (Windows Credential Manager / Linux Secret
     // Service) is currently usable. Not Nexus-specific, but Nexus sign-in is the one
@@ -1151,18 +1162,15 @@ export const api = {
     },
     // An nxm download carrying movies or Engine.ini presets installs nothing until reviewed.
     // nxm:install-complete follows only once something from the review is actually installed.
-    onNxmResourceReview(
-        callback: (info: {
-            gameId: string
-            modId: number
-            fileId: number
-            reviewHandle: string
-        }) => void
-    ): () => void {
-        return onEvent<{ gameId: string; modId: number; fileId: number; reviewHandle: string }>(
-            'nxm:resource-review',
-            callback
-        )
+    onNxmResourceReview(callback: (info: NxmResourceReview) => void): () => void {
+        // A link that launched Modrex can reach its review before this listener exists.
+        // Rust holds those reviews until they are taken, which must happen after registration.
+        return onEvent<NxmResourceReview>('nxm:resource-review', callback, () => {
+            commands.takeEarlyNxmReviews().then(
+                (reviews) => reviews.forEach((review) => callback(review)),
+                (error) => logError('Early Nexus reviews could not be read: ' + String(error))
+            )
+        })
     },
     onUpdateAvailable(
         callback: (info: {

@@ -49,21 +49,50 @@ pub struct NxmInstallFailure {
     mod_id: Option<u32>,
     file_id: Option<u32>,
     message: String,
+    // The link itself was unusable, so no download began. Only a row still waiting for
+    // the website can own this failure, never an install of the same file already running.
+    link_rejected: bool,
+}
+
+/// A Nexus download staged for a resource review, which installs nothing until reviewed.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct NxmResourceReview {
+    game_id: String,
+    mod_id: u32,
+    file_id: u32,
+    review_handle: String,
 }
 
 // Tauri delivers an event only to listeners already registered, and a link that launched
-// Modrex can fail before the renderer has registered one. Failures wait here until the
-// renderer, listening by then, takes them. The flag flips under the same lock, so a
-// failure is either queued before the take or emitted after it, never lost between.
-struct EarlyFailures {
+// Modrex can fail or reach its review before the renderer has registered one. Events wait
+// here until the renderer, listening by then, takes them. The flag flips under the same
+// lock, so an event is either queued before the take or emitted after it, never lost.
+struct EarlyFailures<T = NxmInstallFailure> {
     renderer_listening: bool,
-    queued: Vec<NxmInstallFailure>,
+    queued: Vec<T>,
 }
 
 static EARLY_FAILURES: Mutex<EarlyFailures> = Mutex::new(EarlyFailures {
     renderer_listening: false,
     queued: Vec::new(),
 });
+
+static EARLY_REVIEWS: Mutex<EarlyFailures<NxmResourceReview>> = Mutex::new(EarlyFailures {
+    renderer_listening: false,
+    queued: Vec::new(),
+});
+
+/// Hands the renderer the reviews that were staged before it listened. Call it only after
+/// the nxm:resource-review listener is registered. Later reviews arrive as that event.
+#[tauri::command]
+#[specta::specta]
+pub fn take_early_nxm_reviews() -> Vec<NxmResourceReview> {
+    EARLY_REVIEWS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
+}
 
 /// Hands the renderer the failures that happened before it listened. Call it only after
 /// the nxm:install-failed listener is registered. Later failures arrive as that event.
@@ -76,17 +105,17 @@ pub fn take_early_nxm_failures() -> Vec<NxmInstallFailure> {
         .take()
 }
 
-impl EarlyFailures {
-    /// The failure back when the renderer is listening and it must be emitted.
-    fn queue_until_listening(&mut self, failure: NxmInstallFailure) -> Option<NxmInstallFailure> {
+impl<T> EarlyFailures<T> {
+    /// The event back when the renderer is listening and it must be emitted.
+    fn queue_until_listening(&mut self, event: T) -> Option<T> {
         if self.renderer_listening {
-            return Some(failure);
+            return Some(event);
         }
-        self.queued.push(failure);
+        self.queued.push(event);
         None
     }
 
-    fn take(&mut self) -> Vec<NxmInstallFailure> {
+    fn take(&mut self) -> Vec<T> {
         self.renderer_listening = true;
         std::mem::take(&mut self.queued)
     }
@@ -103,6 +132,26 @@ fn report_failure(app: &AppHandle, failure: NxmInstallFailure) {
 }
 
 pub fn parse_nxm_url(url: &str) -> Result<NxmLink, String> {
+    let (file, parsed) = parse_nxm_target(url)?;
+    let pairs: std::collections::HashMap<_, _> = parsed.query_pairs().into_owned().collect();
+    let key = pairs.get("key").cloned().ok_or("nxm: missing key param")?;
+    let expires = pairs
+        .get("expires")
+        .cloned()
+        .ok_or("nxm: missing expires param")?;
+
+    Ok(NxmLink {
+        game_id: file.game_id,
+        mod_id: file.mod_id,
+        file_id: file.file_id,
+        key,
+        expires,
+    })
+}
+
+// The file a link names, read apart from its key so a link that fails only on its key
+// still reaches the install row that is waiting for that file.
+fn parse_nxm_target(url: &str) -> Result<(NexusFile, reqwest::Url), String> {
     let parsed = reqwest::Url::parse(url).map_err(|e| format!("nxm: invalid url: {e}"))?;
     if parsed.scheme() != "nxm" {
         return Err(format!("nxm: unexpected scheme '{}'", parsed.scheme()));
@@ -127,21 +176,12 @@ pub fn parse_nxm_url(url: &str) -> Result<NxmLink, String> {
     let file_id: u32 = file_id
         .parse()
         .map_err(|_| format!("nxm: bad file id '{file_id}'"))?;
-
-    let pairs: std::collections::HashMap<_, _> = parsed.query_pairs().into_owned().collect();
-    let key = pairs.get("key").cloned().ok_or("nxm: missing key param")?;
-    let expires = pairs
-        .get("expires")
-        .cloned()
-        .ok_or("nxm: missing expires param")?;
-
-    Ok(NxmLink {
+    let file = NexusFile {
         game_id,
         mod_id,
         file_id,
-        key,
-        expires,
-    })
+    };
+    Ok((file, parsed))
 }
 
 fn extension_from_name(name: &str) -> Option<String> {
@@ -167,7 +207,6 @@ fn file_from_uri(uri: &str) -> Option<(String, String)> {
     )
 }
 
-// The published filename decides whether a loose INI is Engine.ini. CDN names can be opaque.
 // download_link.json lists one entry per CDN mirror, the preferred one first. Every
 // entry is a working source for the same file, so one bad mirror is not a failed download.
 pub(crate) fn download_uris(resolved: &serde_json::Value) -> Vec<&str> {
@@ -203,16 +242,25 @@ where
     Err(last_error)
 }
 
+// The published filename decides whether a loose INI is Engine.ini. CDN names can be
+// opaque, and any mirror can be the one whose path carries the real name.
+pub(crate) fn published_name(
+    file_info: &serde_json::Value,
+    uris: &[&str],
+) -> Option<(String, String)> {
+    file_info["file_name"]
+        .as_str()
+        .and_then(named_file)
+        .or_else(|| uris.iter().find_map(|uri| file_from_uri(uri)))
+}
+
 async fn resolve_file(
     app: &AppHandle,
     file: &NexusFile,
-    uri: &str,
+    uris: &[&str],
 ) -> Result<(String, String, serde_json::Value), String> {
     let file_info = nexus_get_file(app, &file.game_id, file.mod_id, file.file_id).await?;
-    let (name, ext) = file_info["file_name"]
-        .as_str()
-        .and_then(named_file)
-        .or_else(|| file_from_uri(uri))
+    let (name, ext) = published_name(&file_info, uris)
         .ok_or_else(|| "nxm: could not determine file type from URI or file details".to_string())?;
     Ok((name, ext, file_info))
 }
@@ -254,43 +302,66 @@ pub(crate) fn emit_review_closed(
 pub fn spawn_handle_nxm_url(app: &AppHandle, url: String) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let parsed = parse_nxm_url(&url);
-        let file = parsed.as_ref().ok().map(NxmLink::file);
-        let result = match &parsed {
-            Ok(link) => handle_nxm_link(&app, link).await,
-            Err(error) => Err(error.clone()),
+        let link = match read_link(&url) {
+            Ok(link) => link,
+            Err(failure) => {
+                log::warn!("nxm handoff failed: {}", failure.message);
+                report_failure(&app, failure);
+                return;
+            }
         };
-        if let Err(message) = result {
-            report_handoff_failure(&app, file.as_ref(), message);
+        if let Err(message) = handle_nxm_link(&app, &link).await {
+            report_handoff_failure(&app, Some(&link.file()), false, message);
         }
     });
 }
 
-fn handoff_failure(file: Option<&NexusFile>, message: String) -> NxmInstallFailure {
+// A link that does not parse never starts a download. Its failure still names the file
+// when the path does, so the row waiting for that file shows it.
+fn read_link(url: &str) -> Result<NxmLink, NxmInstallFailure> {
+    parse_nxm_url(url).map_err(|message| {
+        let file = parse_nxm_target(url).ok().map(|(file, _)| file);
+        handoff_failure(file.as_ref(), true, message)
+    })
+}
+
+fn handoff_failure(
+    file: Option<&NexusFile>,
+    link_rejected: bool,
+    message: String,
+) -> NxmInstallFailure {
     NxmInstallFailure {
         game_id: file.map(|file| file.game_id.clone()),
         mod_id: file.map(|file| file.mod_id),
         file_id: file.map(|file| file.file_id),
         message,
+        link_rejected,
     }
 }
 
-fn report_handoff_failure(app: &AppHandle, file: Option<&NexusFile>, message: String) {
+fn report_handoff_failure(
+    app: &AppHandle,
+    file: Option<&NexusFile>,
+    link_rejected: bool,
+    message: String,
+) {
     log::warn!("nxm handoff failed: {message}");
-    report_failure(app, handoff_failure(file, message));
+    report_failure(app, handoff_failure(file, link_rejected, message));
 }
 
 fn emit_install_started(app: &AppHandle, file: &NexusFile) {
     // Fired before any network work so the card leaves its idle state the moment
     // the handoff lands, not seconds later when download bytes start flowing.
-    let _ = app.emit(
+    if let Err(error) = app.emit(
         "nxm:install-started",
         serde_json::json!({
             "gameId": file.game_id,
             "modId": file.mod_id,
             "fileId": file.file_id,
         }),
-    );
+    ) {
+        log::warn!("nxm install-started notification failed: {error}");
+    }
 }
 
 // Checked before any network work so a misconfigured game fails fast and never leaves an
@@ -360,7 +431,7 @@ pub async fn nexus_install_direct(
     emit_install_started(&app, &file);
     tauri::async_runtime::spawn(async move {
         if let Err(message) = install_resolved(&app, &file, &game_path, resolved).await {
-            report_handoff_failure(&app, Some(&file), message);
+            report_handoff_failure(&app, Some(&file), false, message);
         }
     });
     Ok(DirectDownload::Started)
@@ -388,10 +459,10 @@ async fn install_resolved(
     let thumbnail_url = mod_info["picture_url"].as_str().map(|s| s.to_string());
 
     let uris = download_uris(&resolved);
-    let uri = *uris
-        .first()
-        .ok_or("nxm: no download URI in resolved link")?;
-    let (source_name, ext, file_info) = resolve_file(app, file, uri).await?;
+    if uris.is_empty() {
+        return Err("nxm: no download URI in resolved link".to_string());
+    }
+    let (source_name, ext, file_info) = resolve_file(app, file, &uris).await?;
     let mod_version = crate::commands::domain::nexus_installed_file_version(
         &file_info,
         mod_info["version"].as_str().unwrap_or(""),
@@ -447,15 +518,18 @@ async fn install_resolved(
     );
     // Nothing is installed yet. The completion is sent by whichever review command actually
     // installs something, so the handle is all the renderer needs to open the review.
-    let emitted = app.emit(
-        "nxm:resource-review",
-        serde_json::json!({
-            "gameId": file.game_id,
-            "modId": file.mod_id,
-            "fileId": file.file_id,
-            "reviewHandle": review_handle,
-        }),
-    );
+    let review = NxmResourceReview {
+        game_id: file.game_id.clone(),
+        mod_id: file.mod_id,
+        file_id: file.file_id,
+        review_handle: review_handle.clone(),
+    };
+    let mut early = EARLY_REVIEWS.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(review) = early.queue_until_listening(review) else {
+        return Ok(());
+    };
+    let emitted = app.emit("nxm:resource-review", review);
+    drop(early);
     if let Err(e) = emitted {
         cancel_resource_review(app.clone(), review_handle);
         return Err(e.to_string());
