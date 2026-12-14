@@ -1011,7 +1011,12 @@ struct WireNexusFileUpdate {
     rename_all_fields = "camelCase"
 )]
 pub enum NexusFileUpdate {
-    Replaced { file_id: i64, version: String },
+    /// Still listed as an optional, update or miscellaneous file, with no successor.
+    Current,
+    Replaced {
+        file_id: i64,
+        version: String,
+    },
     Unknown,
 }
 
@@ -1048,7 +1053,14 @@ fn resolve_nexus_file_update(
         return Ok(nexus_replacement(file));
     }
 
-    // Even a single main file may be unrelated to an installed optional file.
+    // A page version moves with the main file, so it says nothing about a listed optional,
+    // update or miscellaneous file. A listed main file stays unknown, since authors often
+    // keep the old one beside the new one and only the page version shows it superseded.
+    // No main file replaces an installed optional file without a chain.
+    let listed = files.iter().find(|file| file.file_id == installed_id);
+    if chain.is_empty() && listed.is_some_and(|file| matches!(file.category_id, Some(2 | 3 | 5))) {
+        return Ok(NexusFileUpdate::Current);
+    }
     Ok(NexusFileUpdate::Unknown)
 }
 

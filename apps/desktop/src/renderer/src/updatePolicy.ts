@@ -22,13 +22,17 @@ export function updatableMods(
         if (summary?.download_type === 'link' || summary?.disable_mod_managers) continue
         const present = group.filter((mod) => !mod.missing)
         // A Nexus chain proves a replacement even when the author reuses a version.
-        // Without a successor only the ordinary version comparison is available.
+        // Without a successor only the ordinary version comparison is available, unless
+        // Nexus lists the file as one the page version does not describe.
         const checks = nexusFiles.get(id)
-        const replaced = present.find((mod) =>
-            checks?.some(
-                (check) => check.fileId === nexusFileId(mod) && check.update.status === 'replaced'
-            )
-        )
+        const statusOf = (mod: InstalledMod) =>
+            checks?.find((check) => check.fileId === nexusFileId(mod))?.update
+        const installedFiles = new Set(present.map(nexusFileId))
+        const replaced = present.find((mod) => {
+            const update = statusOf(mod)
+            // A replacement the user already installed beside the old file is no update.
+            return update?.status === 'replaced' && !installedFiles.has(update.fileId)
+        })
         if (replaced) {
             updates.push(replaced)
             continue
@@ -38,7 +42,13 @@ export function updatableMods(
             updates.push(confirmed)
             continue
         }
-        const comparable = present.filter((mod) => mod.updateStatus !== 'unknown' && mod.version)
+        const comparable = present.filter(
+            (mod) =>
+                mod.updateStatus !== 'unknown' &&
+                mod.version &&
+                statusOf(mod)?.status !== 'current' &&
+                statusOf(mod)?.status !== 'replaced'
+        )
         if (
             comparable.length &&
             comparable.every(
@@ -70,6 +80,15 @@ export function isNoNewerVersion(candidate: string, installed: string): boolean 
 function dottedVersion(version: string): number[] | undefined {
     const match = /^v?(\d+(?:\.\d+)*)$/i.exec(version.trim())
     return match?.[1]!.split('.').map(Number)
+}
+
+/** The file a Nexus chain says replaces this installed one, if any. */
+export function nexusReplacement(
+    mod: InstalledMod,
+    checks: readonly NexusFileCheck[] | undefined
+): { fileId: number; version: string } | undefined {
+    const update = checks?.find((check) => check.fileId === nexusFileId(mod))?.update
+    return update?.status === 'replaced' ? update : undefined
 }
 
 export function nexusFileId(mod: InstalledMod): number | undefined {

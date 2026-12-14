@@ -294,4 +294,16 @@ describe('Nexus file update chains', () => {
         expect(result.current.updatable).toEqual([])
         expect(mockNexusGetModDetail).not.toHaveBeenCalled()
     })
+
+    it('reports the replacement file and its own version for an update', async () => {
+        const installed = [{ ...makeNexusInstall(-812, '812', '1.0'), fileRemoteId: '84' }]
+        mockInstalledMods.mockResolvedValue([
+            { ...makeNexusDetail(812, '3.0'), display_version: '3.0', bumped_at: '2026-01-01' },
+        ])
+        mockFileUpdate.mockReturnValue({ status: 'replaced', fileId: 85, version: '1.1' })
+        const { result } = renderHook(() => useModData(installed, 853, 'pd3'))
+        await waitFor(() => expect(result.current.updatable).toEqual(installed))
+        expect(result.current.updateVersions.get(-812)).toBe('1.1')
+        expect(result.current.nexusUpdateFiles.get(-812)).toBe(85)
+    })
 })

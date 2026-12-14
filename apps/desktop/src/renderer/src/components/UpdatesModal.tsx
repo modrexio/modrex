@@ -6,6 +6,7 @@ import { Dialog, DialogHeader } from './Dialog'
 import { t } from '../i18n'
 import type { GameId, InstalledMod, Mod, ModFile, ModSummary } from '../../../shared/types'
 import { api } from '../api'
+import { startNexusDownload } from '../nexusDownload'
 import { SmallModThumbnail } from './RestrictedThumbnail'
 import type { InstallOutcome } from '../api'
 import { computeAutoUpdateSelection, installZipPickerEntries } from './ZipPickerModal'
@@ -21,6 +22,8 @@ import { UpdateFileModal } from './UpdateFileModal'
 
 interface Props {
     updateVersions: ReadonlyMap<number, string>
+    // The exact Nexus file to install per record, when a replacement chain names one.
+    nexusUpdateFiles: ReadonlyMap<number, number>
     updatable: InstalledMod[]
     modData: Map<number, ModSummary>
     installed: InstalledMod[]
@@ -117,6 +120,7 @@ function UpdateModalRow({
 
 export function UpdatesModal({
     updateVersions,
+    nexusUpdateFiles,
     updatable,
     modData,
     installed,
@@ -225,7 +229,7 @@ export function UpdatesModal({
         setUpdateError(null)
         try {
             if (nexusUrl) {
-                await api.requestNexusDownload(gameId, remoteId, nexusUrl)
+                await startNexusUpdate(ins, remoteId, nexusUrl)
                 return
             }
             const outcome = await installUpdate(ins, gamePath)
@@ -240,6 +244,14 @@ export function UpdatesModal({
         } finally {
             setLoadingMod(null)
         }
+    }
+
+    // A known replacement starts that file, in Modrex with Premium and through its own
+    // Mod Manager Download link otherwise. Without one the user picks on the Files page.
+    function startNexusUpdate(ins: InstalledMod, remoteId: number, filesUrl: string) {
+        const fileId = nexusUpdateFiles.get(ins.id)
+        if (fileId === undefined) return api.requestNexusDownload(gameId, remoteId, filesUrl)
+        return startNexusDownload(gameId, remoteId, `${filesUrl}&file_id=${fileId}&nmm=1`, fileId)
     }
 
     function reportFailure(error: unknown) {
@@ -260,7 +272,7 @@ export function UpdatesModal({
             if (!Number.isFinite(remoteId) || remoteId <= 0) continue
             try {
                 if (nexusUrl) {
-                    await api.requestNexusDownload(gameId, remoteId, nexusUrl)
+                    await startNexusUpdate(ins, remoteId, nexusUrl)
                     setUpdateProgress((prev) => prev && { done: prev.done + 1, total: prev.total })
                     continue
                 }

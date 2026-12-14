@@ -9,7 +9,7 @@ import {
 } from '../nexusModCache'
 import { useModVersions } from './useModVersions'
 import type { VersionState } from '../modVersions'
-import { nexusFileId, updatableMods } from '../updatePolicy'
+import { nexusFileId, nexusReplacement, updatableMods } from '../updatePolicy'
 import type { NexusFileCheck } from '../api'
 import { getLocalImage } from '../thumbnailCache'
 import { workshopMetadataId } from './installedUtils'
@@ -169,8 +169,11 @@ export function useModData(
                           ),
                     !nexusFiles.size
                         ? Promise.resolve()
-                        : fetchInstalledNexusModsMeta(gameId, nexusFiles, (id, mod, files) =>
-                              accept('nexus', id, mod, mod?.version, files)
+                        : fetchInstalledNexusModsMeta(
+                              gameId,
+                              nexusFiles,
+                              (id, mod, files) => accept('nexus', id, mod, mod?.version, files),
+                              () => cancelled
                           ),
                 ])
             } finally {
@@ -209,9 +212,16 @@ export function useModData(
     }
     const updatable = updatableMods(installed, versions, modData, nexusFiles)
     const updateVersions = new Map<number, string>()
+    // The exact Nexus file each update installs, known only from a replacement chain.
+    const nexusUpdateFiles = new Map<number, number>()
     for (const mod of updatable) {
         const state = versions.get(mod.id)
-        if (state?.status === 'known') updateVersions.set(mod.id, state.version)
+        const replacement = nexusReplacement(mod, nexusFiles.get(mod.id))
+        if (replacement) nexusUpdateFiles.set(mod.id, replacement.fileId)
+        // The page version describes the mod's main file, which a replaced optional file
+        // may not be, so the replacement's own version wins when it has one.
+        const version = replacement?.version || (state?.status === 'known' ? state.version : '')
+        if (version) updateVersions.set(mod.id, version)
     }
-    return { modData, failedIds, versions, updateVersions, updatable }
+    return { modData, failedIds, versions, updateVersions, nexusUpdateFiles, updatable }
 }

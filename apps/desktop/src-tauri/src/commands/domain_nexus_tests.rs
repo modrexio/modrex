@@ -181,3 +181,34 @@ fn nexus_changelog_without_releases_is_none() {
     let page = serde_json::json!({ "data": [], "meta": { "page": 1, "page_size": 100, "total_count": 0 } });
     assert_eq!(parse_nexus_changelog(page).unwrap(), None);
 }
+
+#[test]
+fn a_listed_optional_file_without_a_successor_is_current() {
+    for category in [2, 3, 5] {
+        assert_eq!(
+            check(
+                json!([
+                    {"file_id": 1, "category_id": category},
+                    {"file_id": 2, "category_id": 1, "version": "2.0"}
+                ]),
+                json!([])
+            ),
+            NexusFileUpdate::Current
+        );
+    }
+    // A successor Nexus does not list leaves the file unknown, not current.
+    assert_eq!(
+        check(
+            json!([
+                {"file_id": 1, "category_id": 3},
+                {"file_id": 2, "category_id": 6}
+            ]),
+            json!([{"old_file_id": 1, "new_file_id": 2}])
+        ),
+        NexusFileUpdate::Unknown
+    );
+    assert_eq!(
+        serde_json::to_value(NexusFileUpdate::Current).unwrap(),
+        json!({"status": "current"})
+    );
+}

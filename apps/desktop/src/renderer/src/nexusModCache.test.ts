@@ -40,6 +40,7 @@ function makeMod(id: number): Mod {
 
 let mockNexusGetModDetail: ReturnType<typeof vi.fn>
 let mockNexusCheckInstalled: ReturnType<typeof vi.fn>
+let mockNexusListModFiles: ReturnType<typeof vi.fn>
 
 vi.mock('@tauri-apps/plugin-log', () => ({ warn: vi.fn() }))
 const batch = vi.fn()
@@ -59,11 +60,13 @@ beforeEach(async () => {
     batch.mockReset()
     mockNexusGetModDetail = vi.fn()
     mockNexusCheckInstalled = vi.fn()
+    mockNexusListModFiles = vi.fn()
     vi.doMock('./api', () => ({
         api: {
             nexusInstalledMods: batch,
             nexusGetModDetail: mockNexusGetModDetail,
             nexusCheckInstalled: mockNexusCheckInstalled,
+            nexusListModFiles: mockNexusListModFiles,
             // Subscribed to at module load to track Nexus sign-ins.
             onNexusOAuthSignedIn: () => () => {},
         },
@@ -95,6 +98,23 @@ describe('getCachedNexusMod', () => {
         expect(mockNexusGetModDetail).toHaveBeenCalledTimes(2)
         expect(cache.getNexusModCacheEntry('pd3', 1)!.mod.name).toBe('Mod 1')
         expect(cache.getNexusModCacheEntry('cb', 1)!.mod.name).toBe('Crime Boss version')
+    })
+
+    it('keeps the newer answer when an older request finishes last', async () => {
+        const answers: ((value: unknown) => void)[] = []
+        const pending = () => new Promise((resolve) => answers.push(resolve))
+        mockNexusGetModDetail.mockImplementation(pending)
+        mockNexusListModFiles.mockImplementation(pending)
+        const older = [cache.getCachedNexusMod('pd3', 1), cache.getCachedNexusModFiles('pd3', 1)]
+        const newer = [cache.getCachedNexusMod('pd3', 1), cache.getCachedNexusModFiles('pd3', 1)]
+        answers[2]!({ ...makeMod(1), name: 'Newer' })
+        answers[3]!({ data: [{ id: 2 }] })
+        await Promise.all(newer)
+        answers[0]!({ ...makeMod(1), name: 'Older' })
+        answers[1]!({ data: [{ id: 1 }] })
+        await Promise.all(older)
+        expect(cache.getNexusModCacheEntry('pd3', 1)!.mod.name).toBe('Newer')
+        expect(cache.getNexusFilesCacheEntry('pd3', 1)!.files).toEqual([{ id: 2 }])
     })
 })
 
@@ -134,12 +154,12 @@ describe('fetchInstalledNexusModsMeta', () => {
             cache.fetchInstalledNexusModsMeta(game, new Map([[1, [id]]]))
         batch.mockResolvedValue([page(1)])
         await refresh()
-        vi.advanceTimersByTime(1800000)
+        vi.advanceTimersByTime(1740000)
         await refresh()
         expect(mockNexusCheckInstalled).toHaveBeenCalledExactlyOnceWith('pd3', 1, [7])
         expect(cache.getNexusInstalledMetaEntry('pd3', 1)).toMatchObject({
             files,
-            fetchedAt: 1800000,
+            fetchedAt: 1740000,
         })
         batch.mockResolvedValue([page(1, '1', '2026-01-02')])
         await refresh()
@@ -153,8 +173,24 @@ describe('fetchInstalledNexusModsMeta', () => {
         expect(mockNexusCheckInstalled).toHaveBeenLastCalledWith('pd3', 1, [8])
     })
 
-    it('falls back to v1 on batch failure and isolates individual failures', async () => {
-        batch.mockRejectedValue(new Error('schema changed'))
+    it('fails a whole batch without asking for each mod in it', async () => {
+        batch.mockRejectedValue(new Error('429'))
+        const onResult = vi.fn()
+        const { mods, failedIds } = await cache.fetchInstalledNexusModsMeta(
+            'pd3',
+            installedIds(1, 2),
+            onResult
+        )
+        expect(failedIds).toEqual([1, 2])
+        expect(mods.size).toBe(0)
+        expect(onResult).toHaveBeenCalledWith(1, null, [])
+        expect(onResult).toHaveBeenCalledWith(2, null, [])
+        expect(mockNexusGetModDetail).not.toHaveBeenCalled()
+        expect(mockNexusCheckInstalled).not.toHaveBeenCalled()
+    })
+
+    it('isolates the failure of a mod the batch left out', async () => {
+        batch.mockResolvedValue([])
         mockNexusGetModDetail
             .mockRejectedValueOnce(new Error('429'))
             .mockResolvedValueOnce(makeMod(2))
@@ -172,5 +208,70 @@ describe('fetchInstalledNexusModsMeta', () => {
         expect(onResult).toHaveBeenCalledWith(1, null, [])
         expect(mods.get(2)?.version).toBe('1.0')
         expect(mockNexusCheckInstalled).toHaveBeenCalledExactlyOnceWith('pd3', 2, [7])
+    })
+
+    it('asks Nexus about reused files again once their check is old', async () => {
+        mockNexusCheckInstalled.mockResolvedValue([{ fileId: 7, update: { status: 'unknown' } }])
+        batch.mockResolvedValue([page(1)])
+        const refresh = () => cache.fetchInstalledNexusModsMeta('pd3', new Map([[1, [7]]]))
+        await refresh()
+        vi.advanceTimersByTime(20 * 60 * 1000)
+        await refresh()
+        expect(mockNexusCheckInstalled).toHaveBeenCalledTimes(1)
+        vi.advanceTimersByTime(20 * 60 * 1000)
+        await refresh()
+        expect(mockNexusCheckInstalled).toHaveBeenCalledTimes(2)
+    })
+
+    it('stops asking and caching once the pass is cancelled', async () => {
+        batch.mockResolvedValue([])
+        let stop = false
+        mockNexusGetModDetail.mockImplementation(async (_game: string, id: number) => {
+            stop = true
+            return makeMod(id)
+        })
+        await cache.fetchInstalledNexusModsMeta('pd3', installedIds(1, 2), undefined, () => stop)
+        expect(mockNexusGetModDetail).toHaveBeenCalledTimes(1)
+        expect(cache.getNexusInstalledMetaEntry('pd3', 1)).toBeUndefined()
+    })
+
+    it('sends no request a pass cancelled while it waited', async () => {
+        let asked = 0
+        // Cancelled once the pass has started its batch and is waiting its turn.
+        const cancelled = () => asked++ > 0
+        const onResult = vi.fn()
+        await cache.fetchInstalledNexusModsMeta('pd3', installedIds(1), onResult, cancelled)
+        expect(batch).not.toHaveBeenCalled()
+        expect(onResult).not.toHaveBeenCalled()
+    })
+
+    it('checks no files of a mod whose detail arrived after cancelling', async () => {
+        batch.mockResolvedValue([])
+        let stop = false
+        mockNexusGetModDetail.mockImplementation(async (_game: string, id: number) => {
+            stop = true
+            return makeMod(id)
+        })
+        const onResult = vi.fn()
+        await cache.fetchInstalledNexusModsMeta('pd3', new Map([[1, [7]]]), onResult, () => stop)
+        expect(mockNexusCheckInstalled).not.toHaveBeenCalled()
+        expect(onResult).not.toHaveBeenCalled()
+    })
+
+    it('reports nothing for a batch that failed after cancelling', async () => {
+        let stop = false
+        batch.mockImplementation(async () => {
+            stop = true
+            throw new Error('429')
+        })
+        const onResult = vi.fn()
+        const { failedIds } = await cache.fetchInstalledNexusModsMeta(
+            'pd3',
+            installedIds(1),
+            onResult,
+            () => stop
+        )
+        expect(failedIds).toEqual([])
+        expect(onResult).not.toHaveBeenCalled()
     })
 })

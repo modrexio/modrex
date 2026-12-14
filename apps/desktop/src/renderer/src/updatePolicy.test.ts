@@ -224,3 +224,27 @@ it('skips mods whose installed version is already current', () => {
         'unchanged'
     )
 })
+
+it('skips a replacement that is already installed and a file Nexus lists as current', () => {
+    const nexus = { ...installed, source: 'nexus', fileRemoteId: '10', fileId: undefined }
+    const newer = { ...nexus, uid: 'two', fileRemoteId: '11', version: 'second' }
+    const versions = new Map<number, VersionState>([[1, { status: 'known', version: 'second' }]])
+    const replaced = new Map([
+        [
+            1,
+            [
+                {
+                    fileId: 10,
+                    update: { status: 'replaced' as const, fileId: 11, version: 'second' },
+                },
+            ],
+        ],
+    ])
+    expect(updatableMods([nexus, newer], versions, noSummaries, replaced)).toEqual([])
+    // A page newer than both files updates the installed replacement, not the old file.
+    const third = new Map<number, VersionState>([[1, { status: 'known', version: 'third' }]])
+    expect(updatableMods([nexus, newer], third, noSummaries, replaced)).toEqual([newer])
+    expect(updatableMods([nexus], versions, noSummaries, replaced)).toEqual([nexus])
+    const current = new Map([[1, [{ fileId: 10, update: { status: 'current' as const } }]]])
+    expect(updatableMods([nexus], versions, noSummaries, current)).toEqual([])
+})
