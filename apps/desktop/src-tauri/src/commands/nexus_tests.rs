@@ -397,3 +397,100 @@ fn ordinary_responses_pass_through_without_a_retry() {
         );
     }
 }
+
+fn streamed(status: u16, chunks: Vec<std::io::Result<&'static str>>) -> reqwest::Response {
+    let body = reqwest::Body::wrap_stream(futures::stream::iter(chunks));
+    tauri::http::Response::builder()
+        .status(status)
+        .body(body)
+        .unwrap()
+        .into()
+}
+
+fn broken_body() -> reqwest::Response {
+    streamed(
+        200,
+        vec![
+            Ok("{\"a\":"),
+            Err(std::io::Error::new(
+                std::io::ErrorKind::ConnectionReset,
+                "reset",
+            )),
+        ],
+    )
+}
+
+// Runs the production send loop against canned responses and counts the sends.
+async fn read_until_done(
+    mut respond: impl FnMut(usize, &mut RetryState) -> reqwest::Response,
+) -> (Result<Value, String>, usize) {
+    let mut sent = 0;
+    let result = json_with_retry("test", |mut state| {
+        sent += 1;
+        assert!(sent <= 5, "sends were not bounded by the retry budget");
+        let response = respond(sent, &mut state);
+        async move { (state, Ok(response)) }
+    })
+    .await;
+    (result, sent)
+}
+
+#[tokio::test]
+async fn an_interrupted_body_is_sent_again() {
+    let (value, sent) = read_until_done(|sent, _| {
+        if sent == 1 {
+            return broken_body();
+        }
+        streamed(200, vec![Ok("{\"a\":1}")])
+    })
+    .await;
+    assert_eq!(value.unwrap()["a"], 1);
+    assert_eq!(sent, 2);
+}
+
+#[tokio::test]
+async fn interrupted_bodies_stop_after_the_retry_budget() {
+    let (error, sent) = read_until_done(|_, _| broken_body()).await;
+    let error = error.unwrap_err();
+    assert_eq!(sent as u64, MAX_RETRIES + 1);
+    assert!(!error.contains("http"), "{error}");
+}
+
+#[tokio::test]
+async fn body_retries_share_the_request_budget() {
+    // Each send first spends a retry on a transient status while any are left, as the
+    // request loop would.
+    let (error, sent) = read_until_done(|_, state| {
+        if state.retries < MAX_RETRIES {
+            state.retries += 1;
+        }
+        broken_body()
+    })
+    .await;
+    assert!(error.is_err());
+    assert_eq!(sent as u64, MAX_RETRIES);
+}
+
+#[tokio::test]
+async fn a_malformed_body_is_not_sent_again() {
+    let (error, sent) = read_until_done(|_, _| streamed(200, vec![Ok("not json")])).await;
+    let error = error.unwrap_err();
+    assert_eq!(sent, 1);
+    assert!(
+        error.starts_with("nexus: malformed response for test"),
+        "{error}"
+    );
+}
+
+#[test]
+fn an_installed_batch_with_errors_fails_whole() {
+    let partial = serde_json::json!({
+        "errors": [{ "message": "internal error" }],
+        "data": { "modsByUid": { "nodes": [null] } },
+    });
+    let error = parse_installed_mods(partial, 2).unwrap_err();
+    assert!(error.starts_with("nexus graphql error"), "{error}");
+
+    let answered = serde_json::json!({ "data": { "modsByUid": { "nodes": [] } } });
+    assert_eq!(parse_installed_mods(answered, 2).unwrap().len(), 0);
+}

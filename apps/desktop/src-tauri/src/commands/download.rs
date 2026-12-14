@@ -139,7 +139,7 @@ pub async fn download_file(
         .get(url)
         .header("User-Agent", crate::commands::api::user_agent(app))
         .send();
-    // Signed download URLs carry their credentials in the query, so no error names the URL.
+    // Signed download URLs carry their credentials in the query, so no error carries it.
     let res = tokio::time::timeout(STALL_TIMEOUT, request)
         .await
         .map_err(|_| stalled_error(STALL_TIMEOUT))?
