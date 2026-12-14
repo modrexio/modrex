@@ -74,4 +74,52 @@ describe('useAutoIdentifyNexusMods', () => {
             expect(identifyModViaNexusContent).toHaveBeenCalledWith('a.pak', '/game', 'pd3')
         )
     })
+
+    it('keeps going after each identification refreshes the installed list', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true })
+        isNexusSignedIn.mockResolvedValue(true)
+        const mods = ['a.pak', 'b.pak', 'c.pak'].map(
+            (uid) => ({ uid, name: uid }) as unknown as InstalledMod
+        )
+        let installed = mods
+        const { rerender } = renderHook(() =>
+            useAutoIdentifyNexusMods({
+                installed,
+                gamePath: '/game',
+                activeGame: 'pd3',
+                onRefreshInstalled: async () => {
+                    // A refresh always hands back a new list, as the real one does.
+                    installed = [...installed]
+                    rerender()
+                },
+            })
+        )
+        for (let step = 0; step < 3; step++) await vi.advanceTimersByTimeAsync(5000)
+        await waitFor(() => expect(identifyModViaNexusContent).toHaveBeenCalledTimes(3))
+        expect(identifyModViaNexusContent.mock.calls.map(([uid]) => uid)).toEqual(
+            mods.map((m) => m.uid)
+        )
+        vi.useRealTimers()
+    })
+
+    it('carries on in a later pass after a failed sign-in check', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+        isNexusSignedIn.mockRejectedValueOnce(new Error('ipc closed')).mockResolvedValue(true)
+        let installed = [unidentified]
+        const { rerender } = renderHook(() =>
+            useAutoIdentifyNexusMods({
+                installed,
+                gamePath: '/game',
+                activeGame: 'pd3',
+                onRefreshInstalled: async () => {},
+            })
+        )
+        await waitFor(() => expect(isNexusSignedIn).toHaveBeenCalledTimes(1))
+        installed = [...installed]
+        rerender()
+        await waitFor(() =>
+            expect(identifyModViaNexusContent).toHaveBeenCalledWith('a.pak', '/game', 'pd3')
+        )
+        vi.mocked(console.error).mockRestore()
+    })
 })

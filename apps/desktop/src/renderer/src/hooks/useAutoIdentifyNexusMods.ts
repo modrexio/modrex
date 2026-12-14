@@ -19,7 +19,7 @@ interface Options {
 // mod appears unidentified, try Nexus's content index once, automatically. Never
 // re-attempts a mod that already has an outcome recorded (a real identity, or
 // nexusContentMissed) - this only ever covers a mod's first appearance, same
-// precondition identify_via_nexus_content_op itself enforces server-side. Staggered and
+// precondition identify_mod_via_nexus_content itself enforces server-side. Staggered and
 // yielding to foreground activity so it never competes with the user's own browsing or
 // install actions on the shared rate-limited Nexus connection.
 export function useAutoIdentifyNexusMods({
@@ -29,7 +29,11 @@ export function useAutoIdentifyNexusMods({
     onRefreshInstalled,
 }: Options): void {
     const attempted = useRef<Set<string>>(new Set())
-    const running = useRef(false)
+    // Each identification refreshes the installed list, which replaces this effect while
+    // its pass is still running. The newer pass waits for the older one to finish its
+    // current mod, then carries on from the fresh list, so passes never overlap on the
+    // rate-limited connection and a refresh never ends the pass.
+    const previousPass = useRef<Promise<void>>(Promise.resolve())
     const nexusAuthEpoch = useNexusAuthEpoch()
 
     // A mod is attempted once per game, and once per Nexus session: an attempt that only
@@ -40,7 +44,7 @@ export function useAutoIdentifyNexusMods({
     }, [activeGame, nexusAuthEpoch])
 
     useEffect(() => {
-        if (!gamePath || running.current || !hasSource(activeGame, 'nexus')) return
+        if (!gamePath || !hasSource(activeGame, 'nexus')) return
         const candidates = installed.filter(
             (m) =>
                 !m.deployment &&
@@ -51,18 +55,23 @@ export function useAutoIdentifyNexusMods({
         )
         if (candidates.length === 0) return
 
-        running.current = true
         let cancelled = false
 
-        void (async () => {
+        const pass = previousPass.current.then(async () => {
             for (const mod of candidates) {
                 if (cancelled) break
+                if (attempted.current.has(mod.uid)) continue
                 await waitForForegroundClear()
                 if (cancelled) break
                 // Asked before every mod, since the user can sign out mid-pass. Signed out,
                 // each attempt would only fail with "sign in required". Signing in bumps the
-                // auth epoch, which runs this effect again.
-                if (!(await api.isNexusSignedIn())) break
+                // auth epoch, which runs this effect again. A failed check ends only this
+                // pass, because a rejected pass would end every pass chained after it.
+                const signedIn = await api.isNexusSignedIn().catch((e: unknown) => {
+                    console.error('Background Nexus identification could not check sign-in', e)
+                    return false
+                })
+                if (cancelled || !signedIn) break
                 attempted.current.add(mod.uid)
                 try {
                     await api.identifyModViaNexusContent(mod.uid, gamePath, activeGame)
@@ -75,9 +84,8 @@ export function useAutoIdentifyNexusMods({
                 }
                 await new Promise((resolve) => setTimeout(resolve, STAGGER_MS))
             }
-        })().finally(() => {
-            running.current = false
         })
+        previousPass.current = pass
 
         return () => {
             cancelled = true

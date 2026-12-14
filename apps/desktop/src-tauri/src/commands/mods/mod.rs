@@ -3661,51 +3661,56 @@ pub async fn identify_mod_via_nexus_content(
     game_id: String,
 ) -> Result<nexus_content::NexusContentIdentifyOutcome, String> {
     resources::refuse_resource_uid(&uid, "Nexus identification")?;
-    let _state_guard = lock_game_state(&app, game_id.as_str()).await;
     let cfg = engine_for_game(game_id.as_str())?;
     let state_path = get_state_path(&game_path, cfg);
+    let (query, asked) = {
+        let _state_guard = lock_game_state(&app, game_id.as_str()).await;
+        let state =
+            state::read_state_for_game(&game_path, &state_path, cfg).map_err(|e| e.to_string())?;
+        let native = native_files::NativeGuard::load(&game_path, cfg)?;
+        let Some(m) = state.mods.iter().find(|m| m.uid == uid) else {
+            return Err(format!(
+                "identify_mod_via_nexus_content: no mod with uid '{uid}'"
+            ));
+        };
+        let target = cfg.target_for(m.location.as_deref());
+        if target.shared_paks.is_some() {
+            let folder = get_folder_path(&state.folders, m.folder_id.as_deref());
+            native.check_file(&active_mod_path(
+                &game_path,
+                &m.filename,
+                folder.as_deref(),
+                target,
+            ))?;
+            native.check_file(&paths::installed_mod_path(
+                &game_path,
+                &m.filename,
+                folder.as_deref(),
+                target,
+                m.enabled,
+            ))?;
+        }
+        let query = nexus_content::content_query(&game_path, &state.folders, target, m).await?;
+        let Some(query) = query else {
+            return Ok(nexus_content::NexusContentIdentifyOutcome::Skipped);
+        };
+        (query, nexus_content::AskedRecord::of(m))
+    };
+
+    // The lookup can wait out Nexus rate limits, so it runs without the state lock, which
+    // would otherwise hold back every install and refresh for this game meanwhile.
+    let found = nexus_content::look_up_content(&app, game_id.as_str(), query).await?;
+
+    let _state_guard = lock_game_state(&app, game_id.as_str()).await;
     let mut state =
         state::read_state_for_game(&game_path, &state_path, cfg).map_err(|e| e.to_string())?;
     let native = native_files::NativeGuard::load(&game_path, cfg)?;
-
-    let Some(m) = state.mods.iter_mut().find(|m| m.uid == uid) else {
-        return Err(format!(
-            "identify_mod_via_nexus_content: no mod with uid '{uid}'"
-        ));
-    };
-    let target = cfg.target_for(m.location.as_deref());
-
-    if target.shared_paks.is_some() {
-        let folder = get_folder_path(&state.folders, m.folder_id.as_deref());
-        native.check_file(&active_mod_path(
-            &game_path,
-            &m.filename,
-            folder.as_deref(),
-            target,
-        ))?;
-        native.check_file(&paths::installed_mod_path(
-            &game_path,
-            &m.filename,
-            folder.as_deref(),
-            target,
-            m.enabled,
-        ))?;
+    let outcome = nexus_content::record_content_match(&mut state.mods, &asked, found);
+    if outcome == nexus_content::NexusContentIdentifyOutcome::Skipped {
+        return Ok(outcome);
     }
-
-    let outcome = nexus_content::identify_via_nexus_content_op(
-        &app,
-        game_id.as_str(),
-        &game_path,
-        &state.folders,
-        target,
-        m,
-    )
-    .await?;
-
-    if outcome != nexus_content::NexusContentIdentifyOutcome::Skipped {
-        native.check_state_path(&state_path)?;
-        save_state(&state_path, &state).map_err(save_error)?;
-    }
+    native.check_state_path(&state_path)?;
+    save_state(&state_path, &state).map_err(save_error)?;
     Ok(outcome)
 }
 
