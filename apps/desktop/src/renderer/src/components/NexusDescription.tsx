@@ -5,8 +5,10 @@ import {
     isValidElement,
     createContext,
     useContext,
+    useState,
     type ReactNode,
 } from 'react'
+import { Eye } from 'lucide-react'
 import * as bbcode from 'bbcode-to-react'
 import { api } from '../api'
 import { parseModworkshopModId } from '../modLinks'
@@ -14,8 +16,68 @@ import { YOUTUBE_EMBED } from '../embeds'
 import { t } from '../i18n'
 import { EmbedPlayer } from './EmbedPlayer'
 import { ScrollArea } from './ScrollArea'
+import { Button } from './ui/Button'
 
 const NexusNavContext = createContext<((modId: number) => void) | undefined>(undefined)
+const RestrictedImagesContext = createContext(false)
+
+// An adult mod's own text can embed the same pictures its thumbnail blurs, so they stay
+// blurred until revealed, one at a time, as the setting for adult mods promises.
+function DescriptionImage({
+    src,
+    width,
+    height,
+    layoutClass,
+}: {
+    src: string
+    width: number | undefined
+    height: number | undefined
+    layoutClass: string
+}) {
+    const restricted = useContext(RestrictedImagesContext)
+    const [revealed, setRevealed] = useState(false)
+    if (!restricted) {
+        return (
+            <img
+                src={src}
+                alt=""
+                loading="lazy"
+                width={width}
+                height={height}
+                className={[layoutClass, 'max-w-full h-auto rounded my-2'].join(' ')}
+            />
+        )
+    }
+    return (
+        <span className={`relative overflow-hidden rounded my-2 max-w-full ${layoutClass}`}>
+            <img
+                src={src}
+                alt=""
+                loading="lazy"
+                width={width}
+                height={height}
+                className={`block max-w-full h-auto ${revealed ? '' : 'blur-xl scale-110 pointer-events-none'}`}
+            />
+            {!revealed && (
+                <span className="absolute inset-0 flex items-center justify-center">
+                    <Button
+                        size="sm"
+                        className="focus-visible:ring-2 focus-visible:ring-accent"
+                        onClick={(e) => {
+                            // A linked picture sits inside the link, which must not open.
+                            e.preventDefault()
+                            e.stopPropagation()
+                            setRevealed(true)
+                        }}
+                    >
+                        <Eye className="w-4 h-4" />
+                        {t('nexus.revealImage')}
+                    </Button>
+                </span>
+            )}
+        </span>
+    )
+}
 
 function NexusAnchor({ href, children }: { href: string; children: ReactNode }) {
     const onOpenDetail = useContext(NexusNavContext)
@@ -308,13 +370,11 @@ class ImageTag extends Tag {
         }
 
         return (
-            <img
+            <DescriptionImage
                 src={src}
-                alt=""
-                loading="lazy"
                 width={imageDimension(this.params.width)}
                 height={imageDimension(this.params.height)}
-                className={[layoutClass, 'max-w-full h-auto rounded my-2'].join(' ')}
+                layoutClass={layoutClass}
             />
         )
     }
@@ -424,14 +484,18 @@ function normalizeNodes(nodes: ReactNode[]): ReactNode[] {
 export function NexusDescription({
     text,
     onOpenDetail,
+    restrictImages,
 }: {
     text: string
     onOpenDetail?: (modId: number) => void
+    restrictImages: boolean
 }) {
     const nodes = Children.toArray(parser.toReact(preprocess(text)))
     return (
         <NexusNavContext.Provider value={onOpenDetail}>
-            <div className="nexus-description">{normalizeNodes(nodes)}</div>
+            <RestrictedImagesContext.Provider value={restrictImages}>
+                <div className="nexus-description">{normalizeNodes(nodes)}</div>
+            </RestrictedImagesContext.Provider>
         </NexusNavContext.Provider>
     )
 }

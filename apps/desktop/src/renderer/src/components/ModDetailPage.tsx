@@ -1,6 +1,6 @@
-import { restrictedImage, RestrictedThumbnail } from './RestrictedThumbnail'
+import { restrictedImage, restrictsNexusImages, RestrictedThumbnail } from './RestrictedThumbnail'
 import { ScrollArea } from './ScrollArea'
-import { useState, useEffect, useCallback, type ReactNode } from 'react'
+import { useState, useEffect, useCallback, useRef, type ReactNode } from 'react'
 import { Button } from './ui/Button'
 import * as Tabs from '@radix-ui/react-tabs'
 import {
@@ -268,7 +268,10 @@ export function ModDetailPage({
                 ? getNexusFilesCacheEntry(activeGame, modId)?.files
                 : getFilesCacheEntry(modId)?.files) ?? []
     )
-    const [links, setLinks] = useState<ModLink[]>(() => getLinksCacheEntry(modId)?.links ?? [])
+    // Links are a ModWorkshop concept, and a Nexus mod can share its number with one.
+    const [links, setLinks] = useState<ModLink[]>(() =>
+        isNexus ? [] : (getLinksCacheEntry(modId)?.links ?? [])
+    )
     // Skip full-page spinner when any mod data is available; skip files spinner when files are cached.
     const [loading, setLoading] = useState(
         () =>
@@ -345,7 +348,12 @@ export function ModDetailPage({
         'full'
     )
 
+    // A sign-in refetches while the first request can still be running, and only the
+    // newest request may write, or a slower earlier answer replaces the current one.
+    const latestRequest = useRef(0)
     const fetchData = useCallback(() => {
+        const request = ++latestRequest.current
+        const current = () => request === latestRequest.current
         setError(null)
         setFilesError(null)
         markForegroundActivity()
@@ -354,39 +362,45 @@ export function ModDetailPage({
         // the header renders as soon as mod data is available.
         ;(isNexus ? getCachedNexusMod(activeGame, modId) : getCachedMod(modId))
             .then((modData) => {
+                if (!current()) return
                 setDetail(modData)
                 setDetailsLoading(false)
             })
-            .catch((e) => setError(isNexus ? describeNexusError(e) : String(e)))
+            .catch((e) => {
+                if (current()) setError(isNexus ? describeNexusError(e) : String(e))
+            })
             .finally(() => {
-                setLoading(false)
+                if (current()) setLoading(false)
                 markForegroundActivity()
             })
 
         function reportFilesError(error: unknown) {
             void logError('Mod files failed to load: ' + String(error))
-            setFilesError(isNexus ? describeNexusError(error) : String(error))
+            if (current()) setFilesError(isNexus ? describeNexusError(error) : String(error))
         }
 
         // Nexus has no links concept, so only files are fetched there; links stays [].
         if (isNexus) {
             getCachedNexusModFiles(activeGame, modId)
-                .then(setFiles)
+                .then((filesData) => {
+                    if (current()) setFiles(filesData)
+                })
                 .catch(reportFilesError)
                 .finally(() => {
-                    setFilesLoading(false)
+                    if (current()) setFilesLoading(false)
                     markForegroundActivity()
                 })
             return
         }
         Promise.all([getCachedModFiles(modId), getCachedModLinks(modId)])
             .then(([filesData, linksData]) => {
+                if (!current()) return
                 setFiles(filesData)
                 setLinks(linksData)
             })
             .catch(reportFilesError)
             .finally(() => {
-                setFilesLoading(false)
+                if (current()) setFilesLoading(false)
                 markForegroundActivity()
             })
     }, [modId, isNexus, activeGame])
@@ -997,6 +1011,7 @@ export function ModDetailPage({
                                         <NexusDescription
                                             text={mod.desc}
                                             onOpenDetail={onOpenDetail}
+                                            restrictImages={restrictsNexusImages(mod)}
                                         />
                                     ) : (
                                         <DescriptionTab mod={mod} onOpenDetail={onOpenDetail} />
@@ -1007,6 +1022,7 @@ export function ModDetailPage({
                                         <NexusDescription
                                             text={detail.changelog!}
                                             onOpenDetail={onOpenDetail}
+                                            restrictImages={restrictsNexusImages(detail)}
                                         />
                                     )}
                                     {detail && !isNexus && (

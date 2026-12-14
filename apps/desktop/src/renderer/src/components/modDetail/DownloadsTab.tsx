@@ -28,6 +28,7 @@ import { isUnsupportedFormat } from '../../formatCheck'
 import { useCrimeBossInstallTarget } from '../../hooks/useCrimeBossInstallTarget'
 import { ModworkshopMarkup } from '../MarkdownContent'
 import { NexusDescription } from '../NexusDescription'
+import { restrictsNexusImages } from '../RestrictedThumbnail'
 import { Tooltip } from '../Tooltip'
 import { CrimeBossInstallTargetModal } from '../CrimeBossInstallTargetModal'
 import { NonPakConfirmModal } from '../NonPakConfirmModal'
@@ -158,7 +159,11 @@ function DownloadFileRow({
                 {file.desc && (
                     <div className="text-xs text-text-muted mt-1 [&_a]:text-accent-bright [&_a]:hover:underline">
                         {isNexus ? (
-                            <NexusDescription text={file.desc} onOpenDetail={onOpenDetail} />
+                            <NexusDescription
+                                text={file.desc}
+                                onOpenDetail={onOpenDetail}
+                                restrictImages={restrictsNexusImages(mod)}
+                            />
                         ) : (
                             <ModworkshopMarkup text={file.desc} onOpenDetail={onOpenDetail} />
                         )}

@@ -5,6 +5,7 @@ import type { InstalledMod, ModSummary } from '../../../shared/types'
 import { useThumbnail } from '../hooks/useThumbnail'
 import { t } from '../i18n'
 import { Button } from './ui/Button'
+import { Tooltip } from './Tooltip'
 
 export function restrictedImage(mod: ModSummary | null | undefined) {
     if (!mod?.thumbnail) return null
@@ -13,6 +14,12 @@ export function restrictedImage(mod: ModSummary | null | undefined) {
     const unrated = mod.adult_content == null && file.startsWith('https://')
     if (!mod.adult_content && !unrated) return null
     return { file, blurred: mod.thumbnail_blurred_url, id: mod.id }
+}
+
+/** Whether a Nexus mod's own text must blur its pictures. Nexus rates every mod it serves,
+ * so a missing rating is treated as adult, like an unrated thumbnail above. */
+export function restrictsNexusImages(mod: ModSummary | null | undefined): boolean {
+    return mod?.adult_content !== false
 }
 
 export function RestrictedThumbnail({
@@ -38,18 +45,20 @@ export function RestrictedThumbnail({
             />
             {hidden && (
                 <div className="absolute inset-0 flex items-center justify-center">
-                    <Button
-                        size={compact ? 'icon' : 'sm'}
-                        aria-label={t('nexus.revealImage')}
-                        className="focus-visible:ring-2 focus-visible:ring-accent"
-                        onClick={(event) => {
-                            event.stopPropagation()
-                            setRevealed(identity)
-                        }}
-                    >
-                        <Eye className="w-4 h-4" />
-                        {!compact && t('nexus.revealImage')}
-                    </Button>
+                    <Tooltip content={t('nexus.revealImage')} disabled={!compact}>
+                        <Button
+                            size={compact ? 'icon' : 'sm'}
+                            aria-label={t('nexus.revealImage')}
+                            className="focus-visible:ring-2 focus-visible:ring-accent"
+                            onClick={(event) => {
+                                event.stopPropagation()
+                                setRevealed(identity)
+                            }}
+                        >
+                            <Eye className="w-4 h-4" />
+                            {!compact && t('nexus.revealImage')}
+                        </Button>
+                    </Tooltip>
                 </div>
             )}
         </div>

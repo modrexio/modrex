@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { error as logError } from '@tauri-apps/plugin-log'
 import { includeAdultMods, useIncludeAdultMods } from '../nexusAdultContent'
 import { api } from '../api'
 import { SOURCE_LABELS, sourcesForGame } from '../sources'
@@ -48,41 +49,49 @@ api.onNexusOAuthSignedIn(() => {
 })
 
 // Sign-out and session expiry make the cached total a claim about an unreachable library.
-// Drop it without re-fetching, since fetchCount would only cache the signed-out state.
+// It becomes the signed-out answer rather than a gap, since a gap renders as loading and
+// nothing would fetch it again until the next sign-in.
 function clearNexusCounts() {
-    if (dropNexusCounts().length === 0) return
+    const games = dropNexusCounts()
+    if (games.length === 0) return
+    for (const g of games) countCache.set(cacheKey(g, 'nexus', includeAdultMods()), null)
     for (const l of listeners) l()
 }
 
 api.onNexusSessionExpired(clearNexusCounts)
 api.onNexusSignedOut(clearNexusCounts)
 
+// Requests still running are dropped with the counts, since they answer for the session
+// that just ended, and ensureCount ignores any request but the one in flight.
 function dropNexusCounts(): GameId[] {
-    const games: GameId[] = []
-    for (const key of [...countCache.keys()]) {
-        if (!key.endsWith(':nexus')) continue
-        countCache.delete(key)
-        games.push(key.split(':')[0] as GameId)
+    const games = new Set<GameId>()
+    for (const store of [countCache, inFlight]) {
+        for (const key of [...store.keys()]) {
+            if (!key.endsWith(':nexus')) continue
+            store.delete(key)
+            games.add(key.split(':')[0] as GameId)
+        }
     }
-    return games
+    return [...games]
 }
 
 function ensureCount(gameId: GameId, sourceId: string): void {
     const includeAdult = includeAdultMods()
     const key = cacheKey(gameId, sourceId, includeAdult)
     if (countCache.has(key) || inFlight.has(key)) return
-    inFlight.set(
-        key,
-        (async () => {
-            // Yield to whatever the user is actually waiting on; these totals are
-            // supplementary and share the same rate-limited connection.
-            await waitForForegroundClear()
-            const total = await fetchCount(gameId, sourceId, includeAdult).catch(() => null)
-            countCache.set(key, total)
-            inFlight.delete(key)
-            for (const l of listeners) l()
-        })()
-    )
+    // Yield to whatever the user is actually waiting on. These totals are
+    // supplementary and share the same rate-limited connection.
+    const request: Promise<void> = waitForForegroundClear().then(async () => {
+        const total = await fetchCount(gameId, sourceId, includeAdult).catch((error) => {
+            void logError(`Mod count for ${sourceId} on ${gameId} failed: ${String(error)}`)
+            return null
+        })
+        if (inFlight.get(key) !== request) return
+        inFlight.delete(key)
+        countCache.set(key, total)
+        for (const l of listeners) l()
+    })
+    inFlight.set(key, request)
 }
 
 /**

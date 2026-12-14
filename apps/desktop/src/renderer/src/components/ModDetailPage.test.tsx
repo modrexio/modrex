@@ -14,6 +14,8 @@ const transport = vi.hoisted(() => ({
     refreshInstalled: vi.fn(),
     isNexusSignedIn: vi.fn(),
     getNexusMod: vi.fn(),
+    getNexusFiles: vi.fn(),
+    cachedLinks: [] as unknown[],
 }))
 
 vi.mock('@tauri-apps/api/event', () => ({
@@ -28,6 +30,7 @@ vi.mock('@tauri-apps/plugin-log', () => ({ error: vi.fn() }))
 vi.mock('../../../shared/bindings', () => ({
     commands: {
         takeEarlyNxmFailures: async () => [],
+        nexusMembership: async () => 'free',
         nexusOauthSignedIn: transport.isNexusSignedIn,
         installFile: transport.installFile,
         installMod: transport.installMod,
@@ -39,7 +42,7 @@ vi.mock('../gameData', () => ({ refreshInstalled: transport.refreshInstalled }))
 vi.mock('../modCache', () => ({
     getModCacheEntry: () => ({ mod }),
     getFilesCacheEntry: () => ({ files: workshopFiles }),
-    getLinksCacheEntry: () => ({ links: [] }),
+    getLinksCacheEntry: () => ({ links: transport.cachedLinks }),
     getCachedMod: async () => mod,
     getCachedModFiles: async () => workshopFiles,
     getCachedModLinks: async () => [],
@@ -48,7 +51,7 @@ vi.mock('../nexusModCache', () => ({
     getNexusModCacheEntry: () => ({ mod }),
     getNexusFilesCacheEntry: () => ({ files: nexusFiles }),
     getCachedNexusMod: transport.getNexusMod,
-    getCachedNexusModFiles: async () => nexusFiles,
+    getCachedNexusModFiles: transport.getNexusFiles,
 }))
 vi.mock('../sources', () => ({ nativeIdFor: () => 'readyornot' }))
 vi.mock('../hooks/useThumbnail', () => ({ useThumbnail: () => null }))
@@ -155,9 +158,11 @@ beforeEach(() => {
     vi.clearAllMocks()
     transport.isNexusSignedIn.mockResolvedValue(true)
     transport.getNexusMod.mockResolvedValue(mod)
+    transport.getNexusFiles.mockResolvedValue(nexusFiles)
     transport.shellOpenExternal.mockResolvedValue(undefined)
     transport.recordSuccessfulInstall.mockResolvedValue(undefined)
     transport.refreshInstalled.mockResolvedValue(undefined)
+    transport.cachedLinks = []
     stopObserving = api.observeInstalls()
 })
 
@@ -232,6 +237,7 @@ describe('mod detail installation feedback', () => {
     it('does not clear a Nexus download for another mod, another game or an invalid handoff', async () => {
         showPage({ source: 'nexus' })
         downloads()
+        await act(() => api.requestNexusDownload('ron', mod.id, mainFile.url!, 13))
         await emit('nxm:install-started', { gameId: 'ron', modId: mod.id, fileId: 13 })
         await emit('download:progress', {
             download_id: 'nxm:ron:340:13',
@@ -281,6 +287,7 @@ describe('mod detail installation feedback', () => {
     it('explains a Nexus failure that arrives after the download started', async () => {
         showPage({ source: 'nexus' })
         downloads()
+        await act(() => api.requestNexusDownload('ron', mod.id, mainFile.url!, 13))
         await emit('nxm:install-started', { gameId: 'ron', modId: mod.id, fileId: 13 })
         await emit('nxm:install-failed', {
             gameId: 'ron',
@@ -373,6 +380,35 @@ describe('Nexus detail sign-in', () => {
         expect(transport.getNexusMod).toHaveBeenCalledTimes(2)
     })
 
+    it('keeps the newest detail when an earlier request answers last', async () => {
+        const first = pending<Mod>()
+        transport.getNexusMod.mockReturnValueOnce(first.promise)
+        transport.getNexusMod.mockResolvedValueOnce({ ...mod, name: 'Current name' })
+        showPage({ source: 'nexus' })
+        await emit('nexus-oauth:signed-in', null)
+        await screen.findAllByText('Current name')
+        await act(async () => first.resolve({ ...mod, name: 'Outdated name' }))
+        expect(screen.queryByText('Outdated name')).toBeNull()
+        expect(screen.getAllByText('Current name').length).toBeGreaterThan(0)
+    })
+
+    it('keeps the newest file list when an earlier request answers last', async () => {
+        const first = pending<ModFile[]>()
+        transport.getNexusFiles.mockReturnValueOnce(first.promise)
+        transport.getNexusFiles.mockResolvedValueOnce(nexusFiles.slice(0, 1))
+        showPage({ source: 'nexus' })
+        await emit('nexus-oauth:signed-in', null)
+        await screen.findByRole('tab', { name: 'Downloads (1)' })
+        await act(async () => first.resolve(nexusFiles))
+        expect(screen.getByRole('tab', { name: 'Downloads (1)' })).toBeTruthy()
+    })
+
+    it('ignores ModWorkshop links cached under the same number as a Nexus mod', async () => {
+        transport.cachedLinks = [{ id: 1, name: 'Workshop mirror', url: 'https://example.test' }]
+        showPage({ source: 'nexus' })
+        expect(await screen.findByRole('tab', { name: 'Downloads (2)' })).toBeTruthy()
+    })
+
     it('shows the expired prompt and retains other errors when signed in', async () => {
         showPage({ source: 'nexus' })
         await screen.findByRole('tab', { name: 'Downloads (2)' })
@@ -399,4 +435,20 @@ it('blurs a direct Nexus detail image without a server preview until reveal', as
     fireEvent.click(reveal)
     expect(image.classList.contains('blur-xl')).toBe(false)
     expect(screen.queryByRole('button', { name: t('nexus.revealImage') })).toBeNull()
+})
+
+it.each([
+    [true, true],
+    [false, false],
+])('blurs pictures in the description when adult_content is %s: %s', async (adult, blurred) => {
+    const file = 'https://example.com/inline.jpg'
+    transport.getNexusMod.mockResolvedValue({
+        ...mod,
+        adult_content: adult,
+        desc: `[img]${file}[/img]`,
+    })
+    const { container } = showPage({ source: 'nexus' })
+    await waitFor(() => expect(container.querySelector(`img[src="${file}"]`)).not.toBeNull())
+    const image = container.querySelector(`img[src="${file}"]`)!
+    expect(image.classList.contains('blur-xl')).toBe(blurred)
 })

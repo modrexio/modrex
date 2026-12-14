@@ -110,13 +110,14 @@ function UpdateRow({
     return (
         <div className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-surface-hover transition-colors">
             <SmallModThumbnail mod={apiMod} source={ins.source} />
-            <button
+            <Button
+                variant="ghost"
                 onClick={() => onOpenDetail(...detailNavArgs(ins))}
-                className="min-w-0 flex-1 text-left"
+                className="min-w-0 flex-1 flex-col items-stretch gap-0 p-0 text-left text-text hover:text-text hover:bg-transparent"
             >
-                <div className="text-sm truncate">{apiMod.name}</div>
-                <div className="text-xs text-text-subtle truncate">{versionLine}</div>
-            </button>
+                <span className="text-sm truncate">{apiMod.name}</span>
+                <span className="text-xs text-text-subtle truncate">{versionLine}</span>
+            </Button>
         </div>
     )
 }
