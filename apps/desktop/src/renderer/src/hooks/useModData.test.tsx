@@ -5,6 +5,7 @@ import type { InstalledMod, Mod, ModSummary } from '../../../shared/types'
 
 const mockNexusGetModDetail = vi.fn()
 const mockFileUpdate = vi.fn()
+const mockInstalledMods = vi.fn()
 const mockGetMod = vi.fn()
 const mockListModFiles = vi.fn()
 const mockListModLinks = vi.fn()
@@ -24,14 +25,9 @@ function emitNexusSignedIn() {
 vi.mock('../api', () => ({
     api: {
         nexusGetModDetail: (...args: unknown[]) => mockNexusGetModDetail(...args),
-        nexusCheckInstalled: async (
-            gameId: string,
-            modId: number,
-            files: { fileId: number; version: string }[]
-        ) => ({
-            detail: await mockNexusGetModDetail(gameId, modId),
-            files: files.map((file) => ({ fileId: file.fileId, update: mockFileUpdate(file) })),
-        }),
+        nexusInstalledMods: (...args: unknown[]) => mockInstalledMods(...args),
+        nexusCheckInstalled: async (_gameId: string, _modId: number, ids: number[]) =>
+            ids.map((fileId) => ({ fileId, update: mockFileUpdate(fileId) })),
         getMod: (...args: unknown[]) => mockGetMod(...args),
         listModFiles: (...args: unknown[]) => mockListModFiles(...args),
         listModLinks: (...args: unknown[]) => mockListModLinks(...args),
@@ -43,6 +39,7 @@ vi.mock('../api', () => ({
         },
     },
 }))
+vi.mock('@tauri-apps/plugin-log', () => ({ warn: vi.fn() }))
 vi.mock('../thumbnailCache', () => ({
     getLocalImage: vi.fn().mockResolvedValue('thumb://x'),
 }))
@@ -140,6 +137,7 @@ function makeWorkshopSummary(id: number): ModSummary {
 beforeEach(() => {
     mockNexusGetModDetail.mockReset()
     mockFileUpdate.mockReset()
+    mockInstalledMods.mockResolvedValue([])
     mockGetMod.mockReset()
     mockListModFiles.mockReset()
     mockListModLinks.mockReset()
@@ -270,24 +268,104 @@ describe('useModData end-to-end with a real installed Nexus mod', () => {
 })
 
 describe('Nexus file update chains', () => {
-    it('does not flag a page version bump when the installed file is still current', async () => {
+    it('does not flag an unknown successor at the installed version', async () => {
         const installed = [{ ...makeNexusInstall(-810, '810', '1.0'), fileRemoteId: '81' }]
-        mockNexusGetModDetail.mockResolvedValue(makeNexusDetail(810, '2.0'))
-        mockFileUpdate.mockReturnValue({ status: 'current' })
+        mockNexusGetModDetail.mockResolvedValue(makeNexusDetail(810, '1.0'))
+        mockFileUpdate.mockReturnValue({ status: 'unknown' })
         const { result } = renderHook(() => useModData(installed, 853, 'pd3'))
-        await waitFor(() =>
-            expect(mockFileUpdate).toHaveBeenCalledWith({ fileId: 81, version: '1.0' })
-        )
+        await waitFor(() => expect(mockFileUpdate).toHaveBeenCalledWith(81))
         await waitFor(() => expect(result.current.modData.has(-810)).toBe(true))
         expect(result.current.updatable).toEqual([])
     })
 
-    it('flags a file its update chain replaced, with the mod-level target version', async () => {
-        const installed = [{ ...makeNexusInstall(-811, '811', '1.0'), fileRemoteId: '82' }]
-        mockNexusGetModDetail.mockResolvedValue(makeNexusDetail(811, '2.0'))
+    it('detects a same-version replacement and rechecks the new file within the TTL', async () => {
+        const installed = [{ ...makeNexusInstall(-811, '811', '2.0'), fileRemoteId: '82' }]
+        mockInstalledMods.mockResolvedValue([
+            { ...makeNexusDetail(811, '2.0'), display_version: '2.0', bumped_at: '2026-01-01' },
+        ])
         mockFileUpdate.mockReturnValue({ status: 'replaced', fileId: 83, version: '2.0' })
-        const { result } = renderHook(() => useModData(installed, 853, 'pd3'))
+        const { result, rerender } = renderHook((files) => useModData(files, 853, 'pd3'), {
+            initialProps: installed,
+        })
         await waitFor(() => expect(result.current.updatable).toEqual(installed))
         expect(result.current.updateVersions.get(-811)).toBe('2.0')
+        mockFileUpdate.mockReturnValue({ status: 'unknown' })
+        rerender([{ ...installed[0]!, fileRemoteId: '83' }])
+        await waitFor(() => expect(mockFileUpdate).toHaveBeenCalledWith(83))
+        expect(result.current.updatable).toEqual([])
+        expect(mockNexusGetModDetail).not.toHaveBeenCalled()
+    })
+
+    it('waits for a check of a newly installed file before comparing it', async () => {
+        const installed = [{ ...makeNexusInstall(-812, '812', '1.0'), fileRemoteId: '82' }]
+        mockInstalledMods.mockResolvedValue([
+            { ...makeNexusDetail(812, '3.0'), display_version: '3.0', bumped_at: '2026-01-01' },
+        ])
+        mockFileUpdate.mockReturnValue({ status: 'current' })
+        const first = renderHook(() => useModData(installed, 853, 'pd3'))
+        await waitFor(() => expect(mockFileUpdate).toHaveBeenCalledWith(82))
+        await waitFor(() => expect(first.result.current.versions.get(-812)?.status).toBe('known'))
+        first.unmount()
+
+        // An optional file at its own version, installed while the cached check is fresh.
+        const optional = [{ ...installed[0]!, fileRemoteId: '83' }]
+        const renders: ReturnType<typeof useModData>[] = []
+        renderHook(() => {
+            const data = useModData(optional, 853, 'pd3')
+            renders.push(data)
+            return data
+        })
+        expect(renders[0]!.updatable).toEqual([])
+        await waitFor(() => expect(mockFileUpdate).toHaveBeenCalledWith(83))
+        expect(renders.at(-1)!.updatable).toEqual([])
+    })
+
+    it('drops the check of a replaced file on the render that sees the new one', async () => {
+        const installed = [{ ...makeNexusInstall(-813, '813', '1.0'), fileRemoteId: '82' }]
+        mockInstalledMods.mockResolvedValue([
+            { ...makeNexusDetail(813, '3.0'), display_version: '3.0', bumped_at: '2026-01-01' },
+        ])
+        mockFileUpdate.mockReturnValue({ status: 'current' })
+        const renders: ReturnType<typeof useModData>[] = []
+        const { rerender } = renderHook(
+            (files) => {
+                const data = useModData(files, 853, 'pd3')
+                renders.push(data)
+                return data
+            },
+            { initialProps: installed }
+        )
+        await waitFor(() => expect(renders.at(-1)!.versions.get(-813)?.status).toBe('known'))
+        const before = renders.length
+        rerender([{ ...installed[0]!, fileRemoteId: '83' }])
+        expect(renders[before]!.updatable).toEqual([])
+        await waitFor(() => expect(mockFileUpdate).toHaveBeenCalledWith(83))
+    })
+
+    it('keeps an update when the files of one mod change order', async () => {
+        const main = { ...makeNexusInstall(-814, '814', '1.0'), uid: 'a', fileRemoteId: '82' }
+        const extra = { ...main, uid: 'b', fileRemoteId: '83' }
+        mockInstalledMods.mockResolvedValue([
+            { ...makeNexusDetail(814, '3.0'), display_version: '3.0', bumped_at: '2026-01-01' },
+        ])
+        mockFileUpdate.mockReturnValue({ status: 'replaced', fileId: 90, version: '3.0' })
+        const { result, rerender } = renderHook((files) => useModData(files, 853, 'pd3'), {
+            initialProps: [main, extra],
+        })
+        await waitFor(() => expect(result.current.updatable).toHaveLength(1))
+        rerender([extra, main])
+        expect(result.current.updatable).toHaveLength(1)
+    })
+
+    it('reports the replacement file and its own version for an update', async () => {
+        const installed = [{ ...makeNexusInstall(-812, '812', '1.0'), fileRemoteId: '84' }]
+        mockInstalledMods.mockResolvedValue([
+            { ...makeNexusDetail(812, '3.0'), display_version: '3.0', bumped_at: '2026-01-01' },
+        ])
+        mockFileUpdate.mockReturnValue({ status: 'replaced', fileId: 85, version: '1.1' })
+        const { result } = renderHook(() => useModData(installed, 853, 'pd3'))
+        await waitFor(() => expect(result.current.updatable).toEqual(installed))
+        expect(result.current.updateVersions.get(-812)).toBe('1.1')
+        expect(result.current.nexusUpdateFiles.get(-812)).toBe(85)
     })
 })

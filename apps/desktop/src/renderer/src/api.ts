@@ -11,6 +11,8 @@ import {
     type ThumbnailSize,
 } from '../../shared/bindings'
 import type {
+    NxmInstallFailure,
+    NxmResourceReview,
     DetectedInstall,
     LeftoverFiles,
     LoaderInfo,
@@ -19,7 +21,6 @@ import type {
     SourceInfo,
     NexusArchiveIdentity,
     NexusFileCheck,
-    NexusInstalledFile,
     NexusContentIdentifyOutcome,
     PakAsset,
     SisrLaunchIssue,
@@ -37,7 +38,6 @@ export type {
     SourceInfo,
     NexusArchiveIdentity,
     NexusFileCheck,
-    NexusInstalledFile,
     NexusHashMatch,
     NexusContentIdentifyOutcome,
     PakAsset,
@@ -61,6 +61,9 @@ import { isGameId, type GameId } from '../../shared/types'
 export type ResourceReview = Omit<BackendResourceReview, 'gameId'> & { gameId: GameId }
 import { requestResourceReview } from './resourceInstall'
 import { refreshInstalled } from './gameData'
+import { reportNexusHandoffProblem } from './nexusHandoff'
+import { t } from './i18n'
+import { describeNexusError } from './nexusErrors'
 import { error as logError } from '@tauri-apps/plugin-log'
 import {
     acceptNexusInstall,
@@ -252,12 +255,20 @@ async function completeArchiveInstall(
     }
 }
 
-function onEvent<T>(eventName: string, callback: (payload: T) => void): () => void {
+function onEvent<T>(
+    eventName: string,
+    callback: (payload: T) => void,
+    onListening?: () => void
+): () => void {
     let unlistenFn: (() => void) | null = null
     let cancelled = false
     listen<T>(eventName, (event) => callback(event.payload)).then((fn) => {
-        if (cancelled) fn()
-        else unlistenFn = fn
+        if (cancelled) {
+            fn()
+            return
+        }
+        unlistenFn = fn
+        onListening?.()
     })
     return () => {
         cancelled = true
@@ -265,11 +276,32 @@ function onEvent<T>(eventName: string, callback: (payload: T) => void): () => vo
     }
 }
 
-type NxmInstallFailure = {
-    gameId: string | null
-    modId: number | null
-    fileId: number | null
-    message: string
+function handleNxmFailure({
+    gameId,
+    modId,
+    fileId,
+    message,
+    linkRejected,
+}: NxmInstallFailure): void {
+    const found =
+        gameId === null || modId === null || fileId === null
+            ? undefined
+            : getModInstall(getInstallOperations(gameId), 'nexus', modId, fileId)
+    const operation = linkRejected && found?.phase !== 'awaitingNexus' ? undefined : found
+    void logError('Nexus handoff failed: ' + message)
+    if (operation && !operation.unrequested) {
+        updateInstall(operation.id, { phase: 'failed', error: describeNexusError(message) })
+        return
+    }
+    // A link opened outside Modrex has no row the user is watching, so it is reported on
+    // the app banner wherever the user is.
+    if (operation) finishInstall(operation.id)
+    reportNexusHandoffProblem(t('nexus.handoff.failed', { error: describeNexusError(message) }))
+}
+
+async function handleEarlyNxmFailures(): Promise<void> {
+    const failures = await commands.takeEarlyNxmFailures()
+    failures.forEach(handleNxmFailure)
 }
 
 function observeInstalls(): () => void {
@@ -323,13 +355,18 @@ function observeInstalls(): () => void {
                         if (operation && !operation.reviewHandle) finishInstall(operation.id)
                     },
                     (error) => {
-                        if (operation) {
-                            updateInstall(operation.id, {
-                                phase: operation.reviewHandle ? 'review' : 'failed',
-                                error: String(error),
-                            })
-                        }
                         void logError('Installed refresh failed: ' + String(error))
+                        // The install finished, so its row must not read as a failed
+                        // download. The stale list is what went wrong, and the app banner
+                        // says so wherever the user is.
+                        if (operation?.reviewHandle) {
+                            updateInstall(operation.id, { phase: 'review' })
+                        } else if (operation) {
+                            finishInstall(operation.id)
+                        }
+                        reportNexusHandoffProblem(
+                            t('installed.refreshFailed', { error: String(error) })
+                        )
                     }
                 )
             }
@@ -346,13 +383,12 @@ function observeInstalls(): () => void {
                 if (operation) finishInstall(operation.id)
             }
         ),
-        onEvent<NxmInstallFailure>('nxm:install-failed', ({ gameId, modId, fileId, message }) => {
-            if (gameId === null || modId === null || fileId === null) {
-                void logError('Nexus handoff failed: ' + message)
-                return
-            }
-            const operation = getModInstall(getInstallOperations(gameId), 'nexus', modId, fileId)
-            if (operation) updateInstall(operation.id, { phase: 'failed', error: message })
+        // A link that launched Modrex can fail before this listener exists. Rust holds
+        // those failures until they are taken, which must happen after registration.
+        onEvent<NxmInstallFailure>('nxm:install-failed', handleNxmFailure, () => {
+            handleEarlyNxmFailures().catch((error) =>
+                logError('Early Nexus handoff failures could not be read: ' + String(error))
+            )
         }),
     ]
     return () => unsubscribe.forEach((off) => off())
@@ -360,6 +396,12 @@ function observeInstalls(): () => void {
 
 export const api = {
     observeInstalls,
+    nexusAccount() {
+        return commands.nexusAccount()
+    },
+    nexusInstallDirect(gameId: string, modId: number, fileId: number) {
+        return commands.nexusInstallDirect(gameId, modId, fileId)
+    },
     async requestNexusDownload(
         gameId: string,
         modId: number,
@@ -369,13 +411,16 @@ export const api = {
         const operation = beginInstall({ gameId, source: 'nexus', modId, fileId }, 'awaitingNexus')
         const timer = globalThis.setTimeout(() => {
             const current = getInstallOperations(gameId).find((value) => value.id === operation.id)
-            if (current?.phase === 'awaitingNexus') finishInstall(operation.id)
+            if (current?.phase !== 'awaitingNexus') return
+            finishInstall(operation.id)
+            reportNexusHandoffProblem(t('nexus.handoff.timedOut'))
         }, 180_000)
         try {
             await commands.shellOpenExternal(url)
         } catch (error) {
             globalThis.clearTimeout(timer)
-            updateInstall(operation.id, { phase: 'failed', error: String(error) })
+            // Every caller shows the rejection itself, so a failed row would repeat it.
+            finishInstall(operation.id)
             throw error
         }
     },
@@ -564,8 +609,8 @@ export const api = {
     isNexusSignedIn(): Promise<boolean> {
         return commands.nexusOauthSignedIn()
     },
-    nexusSignOut(): Promise<void> {
-        return commands.nexusOauthSignOut()
+    async nexusSignOut(): Promise<void> {
+        await commands.nexusOauthSignOut()
     },
     // Whether the OS credential store (Windows Credential Manager / Linux Secret
     // Service) is currently usable. Not Nexus-specific, but Nexus sign-in is the one
@@ -580,21 +625,31 @@ export const api = {
         gameId: string,
         query: string,
         sort: string,
-        offset?: number
+        offset: number,
+        includeAdult: boolean,
+        includeTags: string[],
+        excludeTags: string[]
     ): Promise<Paginated<ModSummary>> {
-        return commands.nexusSearchMods(gameId, query, sort, offset ?? null)
+        return commands.nexusSearchMods(gameId, query, sort, offset, includeAdult, {
+            include: includeTags,
+            exclude: excludeTags,
+        })
     },
-    // REST v1 /mods/{id}.json, mapped onto the same Mod shape modworkshop's getMod
-    // returns. Unlike nexusSearchMods, this carries a real version.
+    nexusListTags(gameId: string, includeAdult: boolean): Promise<ModTag[]> {
+        return commands.nexusListTags(gameId, includeAdult)
+    },
     nexusGetModDetail(gameId: string, modId: number): Promise<Mod> {
         return commands.nexusGetModDetail(gameId, modId)
+    },
+    nexusInstalledMods(gameId: string, modIds: number[]): Promise<ModSummary[]> {
+        return commands.nexusInstalledMods(gameId, modIds)
     },
     nexusCheckInstalled(
         gameId: string,
         modId: number,
-        files: NexusInstalledFile[]
-    ): Promise<{ detail: Mod; files: NexusFileCheck[] }> {
-        return commands.nexusCheckInstalled(gameId, modId, files)
+        fileIds: number[]
+    ): Promise<NexusFileCheck[]> {
+        return commands.nexusCheckInstalled(gameId, modId, fileIds)
     },
     // REST v1 /mods/{id}/files.json. Files carry no direct download_url for a free
     // account, only a per-file link to the Nexus site's Mod Manager Download button.
@@ -1122,18 +1177,15 @@ export const api = {
     },
     // An nxm download carrying movies or Engine.ini presets installs nothing until reviewed.
     // nxm:install-complete follows only once something from the review is actually installed.
-    onNxmResourceReview(
-        callback: (info: {
-            gameId: string
-            modId: number
-            fileId: number
-            reviewHandle: string
-        }) => void
-    ): () => void {
-        return onEvent<{ gameId: string; modId: number; fileId: number; reviewHandle: string }>(
-            'nxm:resource-review',
-            callback
-        )
+    onNxmResourceReview(callback: (info: NxmResourceReview) => void): () => void {
+        // A link that launched Modrex can reach its review before this listener exists.
+        // Rust holds those reviews until they are taken, which must happen after registration.
+        return onEvent<NxmResourceReview>('nxm:resource-review', callback, () => {
+            commands.takeEarlyNxmReviews().then(
+                (reviews) => reviews.forEach((review) => callback(review)),
+                (error) => logError('Early Nexus reviews could not be read: ' + String(error))
+            )
+        })
     },
     onUpdateAvailable(
         callback: (info: {

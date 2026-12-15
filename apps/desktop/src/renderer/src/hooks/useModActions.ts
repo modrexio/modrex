@@ -11,6 +11,7 @@ import { api, type InstallOutcome } from '../api'
 import { runBulkAction } from '../bulkAction'
 import { getCachedModFiles, refreshModDetail } from '../modCache'
 import { defaultFileIsUnambiguous } from '../updatePolicy'
+import { describeNexusError } from '../nexusErrors'
 
 export type IdentifyNexusResult = { kind: 'done' | 'error'; message: string }
 
@@ -136,7 +137,7 @@ export function useModActions(
                 })
             } else if (outcome === 'skipped') {
                 // Reached when a permanent miss was already recorded on an earlier attempt
-                // (identify_via_nexus_content_op never re-queries once nexus_content_missed is
+                // (identify_mod_via_nexus_content never re-queries once nexus_content_missed is
                 // set) - still worth a toast, since a click that visibly does nothing reads as
                 // broken rather than as "nothing new to check".
                 showIdentifyNexusResult({
@@ -157,7 +158,7 @@ export function useModActions(
         } catch (e) {
             showIdentifyNexusResult({
                 kind: 'error',
-                message: t('installed.identifyNexus.error', { error: String(e) }),
+                message: t('installed.identifyNexus.error', { error: describeNexusError(e) }),
             })
         } finally {
             setLoadingMod(null)

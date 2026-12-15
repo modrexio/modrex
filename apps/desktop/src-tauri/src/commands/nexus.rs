@@ -9,26 +9,35 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 use tauri::AppHandle;
 
-use crate::commands::api::{http_client, parse_remaining_header, user_agent, TokenBucket};
+use crate::commands::api::{
+    describe_request_error, http_client, parse_remaining_header, retry_delay, retryable_status,
+    user_agent, TokenBucket, MAX_RETRIES,
+};
 use crate::commands::nexus_oauth;
 use crate::commands::sources;
 
 const BASE: &str = "https://api.nexusmods.com/v1";
 const GRAPHQL_BASE: &str = "https://api.nexusmods.com/v2/graphql";
+const V3_BASE: &str = "https://api.nexusmods.com/v3";
 
-// Nexus reports quota per-request via X-RL-Hourly-Remaining, undocumented
-// but observed live. No confirmed steady rate exists ahead of time, so this
-// bucket starts conservative and the low-remaining pause below is what
-// actually protects the budget once real headers come back.
-const RATE_BURST: f64 = 2.0;
-const RATE_PER_SEC: f64 = 0.5;
+// Nexus reports both daily and hourly quotas. Either can run low even
+// when requests stay within the local token bucket.
+// A mod page sends four requests at once, and update checks of installed mods can have
+// spent the burst before it opens. Both numbers must let several pages through in a row,
+// or their optional parts wait here past OPTIONAL_PART_DEADLINE and go missing.
+const RATE_BURST: f64 = 20.0;
+const RATE_PER_SEC: f64 = 2.0;
 
 static RATE_REMAINING: AtomicI64 = AtomicI64::new(-1);
 const LOW_REMAINING_THRESHOLD: i64 = 5;
 const LOW_REMAINING_PAUSE: Duration = Duration::from_secs(5);
 
-fn parse_hourly_remaining(headers: &HeaderMap) -> Option<i64> {
-    parse_remaining_header(headers, "x-rl-hourly-remaining")
+fn parse_nexus_remaining(headers: &HeaderMap) -> Option<i64> {
+    ["x-rl-hourly-remaining", "x-rl-daily-remaining"]
+        .into_iter()
+        .filter_map(|name| parse_remaining_header(headers, name))
+        .filter(|&remaining| remaining >= 0)
+        .min()
 }
 
 static RATE_LIMITER: OnceLock<Mutex<TokenBucket>> = OnceLock::new();
@@ -80,22 +89,106 @@ async fn send_with_retry(
     label: &str,
     build: impl Fn(&[(&'static str, String)]) -> reqwest::RequestBuilder,
 ) -> Result<Value, String> {
-    response_json(request_with_retry(app, label, build).await?, label).await
+    let build = &build;
+    json_with_retry(label, |mut state| async move {
+        let response = request_with_retry(app, label, build, &mut state).await;
+        (state, response)
+    })
+    .await
+}
+
+// One budget covers every send of a request: the state goes into each send and comes
+// back with what the request loop spent, so a body that breaks off after transient
+// statuses cannot start a fresh set of retries.
+async fn json_with_retry<F>(
+    label: &str,
+    mut send: impl FnMut(RetryState) -> F,
+) -> Result<Value, String>
+where
+    F: std::future::Future<Output = (RetryState, Result<reqwest::Response, String>)>,
+{
+    let mut state = RetryState::default();
+    loop {
+        let (spent, response) = send(state).await;
+        state = spent;
+        if let Some(value) = read_or_retry(response?, label, &mut state).await? {
+            return Ok(value);
+        }
+    }
+}
+
+enum ReadFailure {
+    Interrupted(String),
+    Rejected(String),
+}
+
+// A body that breaks off after the headers is a transport failure like a refused
+// connection, so it spends the same retry budget as one. None means wait over, send
+// again. A body that arrives whole and does not parse would only fail again, so it is
+// returned at once.
+async fn read_or_retry(
+    response: reqwest::Response,
+    label: &str,
+    state: &mut RetryState,
+) -> Result<Option<Value>, String> {
+    let error = match response_json(response, label).await {
+        Ok(value) => return Ok(Some(value)),
+        Err(ReadFailure::Rejected(error)) => return Err(error),
+        Err(ReadFailure::Interrupted(error)) => error,
+    };
+    let RequestAction::Retry(delay) = state.next(None) else {
+        return Err(error);
+    };
+    log::warn!("Nexus response for {label} broke off, retrying: {error}");
+    tokio::time::sleep(delay).await;
+    Ok(None)
+}
+
+#[derive(Default)]
+struct RetryState {
+    retries: u64,
+    refreshed: bool,
+}
+
+#[derive(Debug, PartialEq)]
+enum RequestAction {
+    Refresh,
+    Retry(Duration),
+    Exhausted(u16),
+    Return,
+}
+
+impl RetryState {
+    fn next(&mut self, response: Option<&reqwest::Response>) -> RequestAction {
+        let delay = match response {
+            // Nexus can retire a token before its stored expiry. Replacing it once
+            // does not spend a retry, even after the last transient failure.
+            Some(res) if res.status() == 401 && !self.refreshed => {
+                self.refreshed = true;
+                return RequestAction::Refresh;
+            }
+            Some(res) if !retryable_status(res.status()) => return RequestAction::Return,
+            Some(res) if self.retries == MAX_RETRIES => {
+                return RequestAction::Exhausted(res.status().as_u16());
+            }
+            Some(res) => retry_delay(res.headers(), self.retries),
+            None if self.retries == MAX_RETRIES => return RequestAction::Return,
+            None => retry_delay(&HeaderMap::new(), self.retries),
+        };
+        self.retries += 1;
+        RequestAction::Retry(delay)
+    }
 }
 
 async fn request_with_retry(
     app: &AppHandle,
     label: &str,
     build: impl Fn(&[(&'static str, String)]) -> reqwest::RequestBuilder,
+    state: &mut RetryState,
 ) -> Result<reqwest::Response, String> {
     let mut token = nexus_oauth::access_token(app).await?;
-    let mut refreshed = false;
-    // Counted rather than looped over, because only a rate-limit retry spends the budget:
-    // the single token refresh below is a different failure with its own one-shot guard,
-    // and letting it consume an attempt would report a 429 that never happened.
-    let mut attempt = 0u64;
 
-    while attempt < 3 {
+    loop {
         let wait = rate_limiter()
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -109,49 +202,58 @@ async fn request_with_retry(
             tokio::time::sleep(LOW_REMAINING_PAUSE).await;
         }
 
-        let res = build(&nexus_headers(app, &token))
+        let response = build(&nexus_headers(app, &token))
             .timeout(Duration::from_secs(15))
             .send()
             .await
-            .map_err(|e| crate::commands::api::describe_request_error(&e))?;
-
-        if let Some(remaining) = parse_hourly_remaining(res.headers()) {
+            // Download URLs can contain the key from an nxm link.
+            .map_err(reqwest::Error::without_url);
+        let res = response.as_ref().ok();
+        if let Some(remaining) = res.and_then(|r| parse_nexus_remaining(r.headers())) {
             RATE_REMAINING.store(remaining, Ordering::Relaxed);
         }
-
-        if res.status() == 429 {
-            let base_ms = 1000u64 << attempt.min(3);
-            attempt += 1;
-            tokio::time::sleep(Duration::from_millis(base_ms)).await;
-            continue;
+        match state.next(res) {
+            RequestAction::Refresh => {
+                token = nexus_oauth::force_refresh(app, &token).await?;
+            }
+            RequestAction::Retry(delay) => {
+                if let Err(error) = &response {
+                    log::warn!(
+                        "Nexus request failed, retrying: {}",
+                        describe_request_error(error)
+                    );
+                }
+                drop(response);
+                tokio::time::sleep(delay).await;
+            }
+            RequestAction::Exhausted(status) => return Err(format!("nexus API {status}: {label}")),
+            RequestAction::Return => {
+                return response.map_err(|error| describe_request_error(&error))
+            }
         }
-
-        // Nexus can retire an access token before the expiry Modrex stored for it, so the
-        // expiry-driven refresh in nexus_oauth never fires and every later request fails
-        // the same way. One forced refresh per request turns that permanent rejection into
-        // a single retry; a second 401 means the new token is genuinely unauthorized.
-        if res.status() == 401 && !refreshed {
-            refreshed = true;
-            token = nexus_oauth::force_refresh(app, &token).await?;
-            continue;
-        }
-
-        return Ok(res);
     }
-
-    Err(format!("nexus API 429: {label}"))
 }
 
-async fn response_json(res: reqwest::Response, label: &str) -> Result<Value, String> {
+async fn response_json(res: reqwest::Response, label: &str) -> Result<Value, ReadFailure> {
     if res.status() == 403 {
-        return Err(
+        return Err(ReadFailure::Rejected(
             "nexus: 403 — this endpoint may require Premium, or the credentials are invalid".into(),
-        );
+        ));
     }
     if !res.status().is_success() {
-        return Err(format!("nexus API {}: {label}", res.status()));
+        return Err(ReadFailure::Rejected(format!(
+            "nexus API {}: {label}",
+            res.status()
+        )));
     }
-    res.json().await.map_err(|e| e.to_string())
+    // Download link URLs carry the key from an nxm link, and reqwest names the URL in body
+    // errors, so the body is read here without it.
+    let body = res
+        .bytes()
+        .await
+        .map_err(|e| ReadFailure::Interrupted(describe_request_error(&e.without_url())))?;
+    serde_json::from_slice(&body)
+        .map_err(|e| ReadFailure::Rejected(format!("nexus: malformed response for {label}: {e}")))
 }
 
 async fn nexus_get(
@@ -159,13 +261,21 @@ async fn nexus_get(
     path: &str,
     query: Vec<(&str, String)>,
 ) -> Result<Value, String> {
-    response_json(get_response(app, path, query).await?, path).await
+    json_with_retry(path, |mut state| {
+        let query = query.clone();
+        async move {
+            let response = get_response(app, path, query, &mut state).await;
+            (state, response)
+        }
+    })
+    .await
 }
 
 async fn get_response(
     app: &AppHandle,
     path: &str,
     query: Vec<(&str, String)>,
+    state: &mut RetryState,
 ) -> Result<reqwest::Response, String> {
     let mut url = reqwest::Url::parse(&format!("{BASE}{path}")).map_err(|e| e.to_string())?;
     {
@@ -174,7 +284,7 @@ async fn get_response(
             pairs.append_pair(k, v);
         }
     }
-    request_with_retry(app, path, |headers| {
+    let build = |headers: &[(&'static str, String)]| {
         let mut req = http_client()
             .get(url.clone())
             .header("Accept", "application/json");
@@ -182,8 +292,8 @@ async fn get_response(
             req = req.header(*k, v);
         }
         req
-    })
-    .await
+    };
+    request_with_retry(app, path, build, state).await
 }
 
 pub(crate) enum NexusFileMetadata {
@@ -203,13 +313,14 @@ pub(crate) async fn share_file_lookup(
         Some(id) => format!("/games/{domain}/mods/{mod_id}/files/{id}.json"),
         None => format!("/games/{domain}/mods/{mod_id}/files.json"),
     };
-    let response = get_response(app, &path, vec![]).await?;
+    let response = get_response(app, &path, vec![], &mut RetryState::default()).await?;
     match response.status().as_u16() {
         404 | 410 => Ok(NexusFileMetadata::Missing),
         403 => Ok(NexusFileMetadata::Forbidden),
-        _ => response_json(response, &path)
-            .await
-            .map(NexusFileMetadata::Found),
+        _ => match response_json(response, &path).await {
+            Ok(value) => Ok(NexusFileMetadata::Found(value)),
+            Err(ReadFailure::Interrupted(error) | ReadFailure::Rejected(error)) => Err(error),
+        },
     }
 }
 
@@ -232,8 +343,106 @@ pub async fn nexus_get_mod_detail(
     game_id: String,
     mod_id: u32,
 ) -> Result<crate::commands::domain::ModDetail, String> {
-    let value = nexus_get_mod(app, game_id, mod_id).await?;
-    crate::commands::domain::parse_nexus_detail(value)
+    let game = sources::nexus_numeric_id(&game_id)
+        .ok_or_else(|| format!("nexus: no numeric game id for '{game_id}'"))?;
+    let changelog = optional_part({
+        let app = app.clone();
+        async move { nexus_changelog(&app, game, mod_id).await }
+    });
+    let extras = optional_part({
+        let app = app.clone();
+        async move { nexus_detail_extras(&app, game, mod_id).await }
+    });
+    let (value, changelog, extras) = futures::join!(
+        nexus_get_mod(app.clone(), game_id, mod_id),
+        changelog,
+        extras
+    );
+    let mut detail = crate::commands::domain::parse_nexus_detail(value?)?;
+    // Every v3 mods operation is Experimental in Nexus's spec, so a failure here costs
+    // only the Changelog tab, never the page.
+    detail.changelog = changelog
+        .and_then(crate::commands::domain::parse_nexus_changelog)
+        .unwrap_or_else(|error| {
+            log::warn!("nexus changelog for mod {mod_id} unavailable: {error}");
+            None
+        });
+    // A failure here costs the tags, the avatar and the requirements, never the page.
+    match extras.and_then(|value| crate::commands::domain::parse_nexus_detail_extras(value, game)) {
+        Ok(extras) => {
+            detail.tags = extras.tags;
+            detail.user.avatar = extras.avatar;
+            detail.nexus_requirements = extras.requirements;
+        }
+        Err(error) => {
+            log::warn!("nexus tags and requirements for mod {mod_id} unavailable: {error}")
+        }
+    }
+    Ok(detail)
+}
+
+// The optional parts of a mod page, so their retries can hold the page at most this long.
+const OPTIONAL_PART_DEADLINE: Duration = Duration::from_secs(10);
+
+// Spawned rather than awaited in place, so the deadline drops only the wait. A token
+// refresh the request started finishes and stores the rotated token either way.
+async fn optional_part(
+    request: impl std::future::Future<Output = Result<Value, String>> + Send + 'static,
+) -> Result<Value, String> {
+    let request = tauri::async_runtime::spawn(request);
+    tokio::time::timeout(OPTIONAL_PART_DEADLINE, request)
+        .await
+        .map_err(|_| format!("no answer in {} seconds", OPTIONAL_PART_DEADLINE.as_secs()))?
+        .map_err(|e| format!("request ended early ({e})"))?
+}
+
+const DETAIL_EXTRAS_QUERY: &str = r#"
+query ModrexDetailExtras($uids: [ID!]!) {
+    modsByUid(uids: $uids, count: 1) {
+        nodes {
+            tags { id name }
+            uploader { avatar }
+            modRequirements {
+                nexusRequirements {
+                    nodes { modId modName url notes externalRequirement gameId }
+                }
+            }
+        }
+    }
+}
+"#;
+
+async fn nexus_detail_extras(app: &AppHandle, game: u32, mod_id: u32) -> Result<Value, String> {
+    let body = serde_json::json!({
+        "query": DETAIL_EXTRAS_QUERY,
+        "variables": { "uids": [mod_uid(game, mod_id)] },
+    });
+    send_with_retry(app, "modsByUid", |headers| {
+        let mut req = http_client().post(GRAPHQL_BASE).json(&body);
+        for (k, v) in headers {
+            req = req.header(*k, v);
+        }
+        req
+    })
+    .await
+}
+
+// The v1 changelogs.json object loses its release order through serde_json's sorted map,
+// and v3 returns a list. 100 is v3's largest page, so a mod with more releases shows its
+// newest 100.
+async fn nexus_changelog(app: &AppHandle, game: u32, mod_id: u32) -> Result<Value, String> {
+    let url = format!(
+        "{V3_BASE}/mods/{}/changelogs?page_size=100",
+        mod_uid(game, mod_id)
+    );
+    send_with_retry(app, "changelogs", |headers| {
+        let mut req = http_client().get(&url).header("Accept", "application/json");
+        for (k, v) in headers {
+            req = req.header(*k, v);
+        }
+        req
+    })
+    .await
 }
 
 // Renderer-facing file list for the Nexus mod detail page's Downloads tab. Same
@@ -255,38 +464,76 @@ pub async fn nexus_list_mod_files(
     crate::commands::domain::parse_nexus_files(value, &domain, mod_id)
 }
 
-#[derive(Debug, Clone, serde::Serialize, specta::Type)]
-pub struct NexusInstalledCheck {
-    pub detail: crate::commands::domain::ModDetail,
-    pub files: Vec<crate::commands::domain::NexusFileCheck>,
+fn mod_uid(game: u32, id: u32) -> String {
+    ((u64::from(game) << 32) | u64::from(id)).to_string()
 }
 
-// The installed-mods update poll. files.json is only requested when an installed file's
-// recorded version differs from the page, so an up-to-date mod costs one request.
+const INSTALLED_QUERY: &str = r#"
+query ModrexInstalled($uids: [ID!]!, $count: Int!) {
+    modsByUid(uids: $uids, count: $count) {
+        nodes {
+            modId name version updatedAt author pictureUrl adultContent thumbnailBlurredUrl
+        }
+    }
+}
+"#;
+
+#[tauri::command]
+#[specta::specta]
+pub async fn nexus_installed_mods(
+    app: AppHandle,
+    game_id: String,
+    mod_ids: Vec<u32>,
+) -> Result<Vec<crate::commands::domain::ModSummary>, String> {
+    let game = sources::nexus_numeric_id(&game_id)
+        .ok_or_else(|| format!("nexus: no numeric game id for '{game_id}'"))?;
+    let uids: Vec<_> = mod_ids.iter().map(|&id| mod_uid(game, id)).collect();
+    let body = serde_json::json!({
+        "query": INSTALLED_QUERY,
+        "variables": { "uids": uids, "count": uids.len() },
+    });
+    let value = send_with_retry(&app, "modsByUid", |headers| {
+        let mut req = http_client().post(GRAPHQL_BASE).json(&body);
+        for (k, v) in headers {
+            req = req.header(*k, v);
+        }
+        req
+    })
+    .await?;
+    parse_installed_mods(value, uids.len())
+}
+
+// A response with errors can still carry a partial modsByUid. The caller asks about each
+// mod missing from the answer on its own, so a failed batch must fail whole instead.
+fn parse_installed_mods(
+    mut value: Value,
+    count: usize,
+) -> Result<Vec<crate::commands::domain::ModSummary>, String> {
+    if let Some(errors) = value.get("errors") {
+        return Err(format!("nexus graphql error: {errors}"));
+    }
+    let mods = value
+        .pointer_mut("/data/modsByUid")
+        .ok_or_else(|| "nexus: missing modsByUid response".to_string())?;
+    Ok(crate::commands::domain::parse_nexus_page(mods.take(), 1, count as i64)?.data)
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn nexus_check_installed(
     app: AppHandle,
     game_id: String,
     mod_id: u32,
-    files: Vec<crate::commands::domain::NexusInstalledFile>,
-) -> Result<NexusInstalledCheck, String> {
-    let detail = crate::commands::domain::parse_nexus_detail(
-        nexus_get_mod(app.clone(), game_id.clone(), mod_id).await?,
-    )?;
-    let listing = if files.iter().all(|file| file.version == detail.version) {
-        serde_json::json!({ "files": [] })
-    } else {
-        let domain = nexus_domain(&game_id)?;
-        nexus_get(
-            &app,
-            &format!("/games/{domain}/mods/{mod_id}/files.json"),
-            vec![],
-        )
-        .await?
-    };
-    let files = crate::commands::domain::parse_nexus_file_checks(listing, &detail.version, &files)?;
-    Ok(NexusInstalledCheck { detail, files })
+    file_ids: Vec<u32>,
+) -> Result<Vec<crate::commands::domain::NexusFileCheck>, String> {
+    let domain = nexus_domain(&game_id)?;
+    let listing = nexus_get(
+        &app,
+        &format!("/games/{domain}/mods/{mod_id}/files.json"),
+        vec![],
+    )
+    .await?;
+    crate::commands::domain::parse_nexus_file_checks(listing, &file_ids)
 }
 
 // Single-file details; carries file_name, which the nxm flow needs when the
@@ -337,7 +584,10 @@ query ModrexSearch($filter: ModsFilter, $sort: [ModsSort!], $count: Int, $offset
         nodes {
             modId
             name
+            version
             summary
+            adultContent
+            thumbnailBlurredUrl
             pictureUrl
             author
             downloads
@@ -357,6 +607,74 @@ fn validate_sort_field(sort: &str) -> Result<&str, String> {
     }
 }
 
+// Nexus matches a tag predicate by tag name, never by id, and requires every predicate
+// in the list, so included tags must all be present and excluded ones all absent.
+// Verified live against the cyberpunk2077 catalog.
+fn search_filter(domain: &str, query: &str, include_adult: bool, tags: &TagFilter) -> Value {
+    let mut filter = serde_json::json!({
+        "op": "AND",
+        "gameDomainName": [{ "op": "EQUALS", "value": domain }],
+    });
+    if !include_adult {
+        filter["adultContent"] = serde_json::json!([{ "op": "EQUALS", "value": false }]);
+    }
+    if !query.trim().is_empty() {
+        filter["name"] = serde_json::json!([{ "op": "WILDCARD", "value": query.trim() }]);
+    }
+    let predicates: Vec<Value> = tags
+        .include
+        .iter()
+        .map(|name| serde_json::json!({ "op": "EQUALS", "value": name }))
+        .chain(
+            tags.exclude
+                .iter()
+                .map(|name| serde_json::json!({ "op": "NOT_EQUALS", "value": name })),
+        )
+        .collect();
+    if !predicates.is_empty() {
+        filter["tag"] = Value::Array(predicates);
+    }
+    filter
+}
+
+/// Tag names a search requires and tag names it rules out.
+#[derive(Debug, Default, serde::Deserialize, specta::Type)]
+pub struct TagFilter {
+    pub include: Vec<String>,
+    pub exclude: Vec<String>,
+}
+
+const TAGS_QUERY: &str = r#"
+query ModrexTags($gameId: ID, $excludeAdult: Boolean) {
+    legacyTags(gameId: $gameId, excludeAdult: $excludeAdult) { id name parentId }
+}
+"#;
+
+/// The tags a game's Nexus mods can be filtered by.
+#[tauri::command]
+#[specta::specta]
+pub async fn nexus_list_tags(
+    app: AppHandle,
+    game_id: String,
+    include_adult: bool,
+) -> Result<Vec<crate::commands::domain::ModTag>, String> {
+    let game = sources::nexus_numeric_id(&game_id)
+        .ok_or_else(|| format!("nexus: no numeric game id for '{game_id}'"))?;
+    let body = serde_json::json!({
+        "query": TAGS_QUERY,
+        "variables": { "gameId": game.to_string(), "excludeAdult": !include_adult },
+    });
+    let value = send_with_retry(&app, "legacyTags", |headers| {
+        let mut req = http_client().post(GRAPHQL_BASE).json(&body);
+        for (k, v) in headers {
+            req = req.header(*k, v);
+        }
+        req
+    })
+    .await?;
+    crate::commands::domain::parse_nexus_tags(value)
+}
+
 // One query for both browse and search: an empty query string omits the
 // name filter entirely rather than sending a WILDCARD match-everything.
 #[tauri::command]
@@ -367,17 +685,13 @@ pub async fn nexus_search_mods(
     query: String,
     sort: String,
     offset: Option<u32>,
+    include_adult: bool,
+    tags: TagFilter,
 ) -> Result<crate::commands::domain::ModPage, String> {
     let domain = nexus_domain(&game_id)?;
     let sort_field = validate_sort_field(&sort)?;
 
-    let mut filter = serde_json::json!({
-        "op": "AND",
-        "gameDomainName": [{ "op": "EQUALS", "value": domain }],
-    });
-    if !query.trim().is_empty() {
-        filter["name"] = serde_json::json!([{ "op": "WILDCARD", "value": query.trim() }]);
-    }
+    let filter = search_filter(&domain, &query, include_adult, &tags);
 
     // json! doesn't support a computed key, and the sort field name is one
     // of the four validated above, so build that one object by hand.
@@ -418,10 +732,8 @@ pub async fn nexus_search_mods(
     crate::commands::domain::parse_nexus_page(mods, page as i64, PAGE_SIZE as i64)
 }
 
-// fileHash is the archive-level lookup: the MD5 of the whole published archive as
-// uploaded, not the extracted-content SHA256 Modrex already tracks. modFile.version
-// is a real, populated version here, unlike SEARCH_QUERY's mods, which carries none
-// (see the empty-version note in domain.rs), so a hit from this path may set version.
+// Nexus hashes the published archive with MD5. The installed content SHA256
+// cannot identify it. The matched file version can differ from the page version.
 const FILE_HASHES_QUERY: &str = r#"
 query ModrexFileHashes($md5s: [String!]!) {
     fileHashes(md5s: $md5s) {

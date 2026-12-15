@@ -108,7 +108,7 @@ export function InstalledModItem({
         !combined.missing
 
     // No point offering this for a mod Modrex can't hash (file missing) or one that
-    // already has a real identity. See identify_via_nexus_content_op's own Skipped
+    // already has a real identity. See identify_mod_via_nexus_content's own Skipped
     // outcome, which this mirrors so the menu doesn't offer an action that can't do
     // anything. RAID has no Nexus presence at all.
     const canIdentifyViaNexus =

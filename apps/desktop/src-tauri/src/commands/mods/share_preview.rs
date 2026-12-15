@@ -118,6 +118,10 @@ pub(super) struct SharePreviewRow {
     pub(super) shared_version: Option<String>,
     pub(super) install_version: Option<String>,
     pub(super) resolution: ShareResolution,
+    // Nexus answered that the shared file is gone, which a failed lookup of the files to
+    // choose from instead must not hide from the import.
+    #[serde(skip)]
+    pub(super) shared_file_gone: bool,
 }
 
 #[derive(Debug, Default, Serialize, Type)]
@@ -249,6 +253,7 @@ fn resolve_member(
     catalog: &Catalog,
     member_key: usize,
 ) -> SharePreviewRow {
+    let mut shared_file_gone = false;
     let (source, mod_id, shared_version, install_version, resolution) = match &member.file {
         ShareFile::ModWorkshop {
             mod_id,
@@ -280,6 +285,8 @@ fn resolve_member(
             )
         }
         ShareFile::Nexus { mod_id, file_id } => {
+            shared_file_gone =
+                file_id.is_some_and(|id| matches!(catalog.nexus_pins[&(*mod_id, id)], Ok(None)));
             let status = nexus_resolution(catalog, *mod_id, *file_id);
             let shared = status.file().and_then(|f| f.version.clone());
             (ShareSource::Nexus, *mod_id, shared.clone(), shared, status)
@@ -293,6 +300,7 @@ fn resolve_member(
         shared_version,
         install_version,
         resolution,
+        shared_file_gone,
     }
 }
 

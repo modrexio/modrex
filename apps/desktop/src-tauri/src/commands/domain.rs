@@ -149,16 +149,21 @@ pub struct ModUser {
     pub avatar_has_thumb: Option<bool>,
 }
 
-/// A mod as a listing returns it. Version/default-download and the richer detail fields
-/// are deliberately absent because the listing endpoint does not guarantee them.
+/// Listing metadata. A display version never authorizes an update.
 #[derive(Debug, Clone, Serialize, specta::Type)]
 pub struct ModSummary {
+    #[specta(optional)]
+    pub display_version: Option<String>,
     pub id: i64,
     pub name: String,
     pub desc: String,
     pub short_desc: String,
     /// ModWorkshop parser_version 1, which mixes BBCode into markdown.
     pub legacy_markup: bool,
+    #[specta(optional)]
+    pub adult_content: Option<bool>,
+    #[specta(optional)]
+    pub thumbnail_blurred_url: Option<String>,
     pub downloads: i64,
     pub likes: i64,
     pub views: i64,
@@ -228,6 +233,9 @@ impl From<WireModSummary> for ModSummary {
             desc: w.desc,
             short_desc: w.short_desc,
             legacy_markup: w.parser_version == 1,
+            display_version: None,
+            adult_content: None,
+            thumbnail_blurred_url: None,
             downloads: w.downloads,
             likes: w.likes,
             views: w.views,
@@ -594,6 +602,10 @@ pub struct ModDetail {
     pub desc: String,
     pub short_desc: String,
     pub legacy_markup: bool,
+    #[specta(optional)]
+    pub adult_content: Option<bool>,
+    #[specta(optional)]
+    pub thumbnail_blurred_url: Option<String>,
     pub version: String,
     pub downloads: i64,
     pub likes: i64,
@@ -621,6 +633,24 @@ pub struct ModDetail {
     pub instructs_template: Option<InstructsTemplate>,
     pub tags: Vec<ModTag>,
     pub members: Vec<ModMember>,
+    // Optional to the renderer, because preview fixtures may omit it. It is always
+    // empty for ModWorkshop.
+    #[specta(optional)]
+    pub nexus_requirements: Vec<NexusRequirement>,
+}
+
+/// A mod or page a Nexus mod lists as required. Its ids stay out of ModDependency, whose
+/// ids every dependency check reads as ModWorkshop ids.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+pub struct NexusRequirement {
+    /// The required Nexus mod when it belongs to the same game, None otherwise.
+    pub mod_id: Option<i64>,
+    pub name: String,
+    /// The page of a requirement hosted outside Nexus.
+    pub url: Option<String>,
+    /// A Nexus mod of another game, which has no page in this game to open.
+    pub other_game: bool,
+    pub notes: Option<String>,
 }
 
 impl From<WireImage> for ModImage {
@@ -695,6 +725,8 @@ impl From<WireModDetail> for ModDetail {
             desc: s.desc,
             short_desc: s.short_desc,
             legacy_markup: s.legacy_markup,
+            adult_content: s.adult_content,
+            thumbnail_blurred_url: s.thumbnail_blurred_url,
             version: w.version,
             downloads: s.downloads,
             likes: s.likes,
@@ -721,6 +753,7 @@ impl From<WireModDetail> for ModDetail {
             instructs_template: w.instructs_template.map(Into::into),
             tags: w.tags.into_iter().map(Into::into).collect(),
             members: w.members.into_iter().map(Into::into).collect(),
+            nexus_requirements: Vec::new(),
         }
     }
 }
@@ -735,12 +768,17 @@ pub fn parse_mod_detail(value: serde_json::Value) -> Result<ModDetail, String> {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 struct WireNexusNode {
+    version: Option<String>,
     #[serde(rename = "modId")]
     #[serde(deserialize_with = "null_default")]
     mod_id: i64,
     #[serde(deserialize_with = "null_default")]
     name: String,
     summary: Option<String>,
+    #[serde(rename = "adultContent")]
+    adult_content: Option<bool>,
+    #[serde(rename = "thumbnailBlurredUrl")]
+    thumbnail_blurred_url: Option<String>,
     #[serde(rename = "pictureUrl")]
     picture_url: Option<String>,
     author: Option<String>,
@@ -764,22 +802,21 @@ struct WireNexusPage {
 
 /// Nexus search results, mapped onto the same summary shape modworkshop produces.
 ///
-/// Three mappings are judgement calls rather than renames, and each loses something:
-///
 /// - endorsements becomes likes. Both count approval, but they are not the same metric.
 /// - pictureUrl becomes thumbnail.file. modworkshop stores a CDN filename there and Nexus
 ///   gives a full URL. The renderer's useThumbnail passes absolute URLs through untouched,
 ///   which is the same route locally recorded thumbnails already take.
-///
-/// Version checks use Nexus detail responses, never search summaries.
 fn nexus_node_to_summary(w: WireNexusNode) -> ModSummary {
     let summary = w.summary.unwrap_or_default();
     ModSummary {
+        display_version: w.version,
         id: w.mod_id,
         name: w.name,
         desc: summary.clone(),
         short_desc: summary,
         legacy_markup: false,
+        adult_content: w.adult_content,
+        thumbnail_blurred_url: w.thumbnail_blurred_url,
         downloads: w.downloads,
         likes: w.endorsements,
         views: 0,
@@ -840,6 +877,7 @@ struct WireNexusDetail {
     name: String,
     summary: Option<String>,
     description: Option<String>,
+    contains_adult_content: Option<bool>,
     picture_url: Option<String>,
     #[serde(deserialize_with = "null_default")]
     mod_unique_downloads: i64,
@@ -858,10 +896,42 @@ struct WireNexusUser {
     member_id: Option<i64>,
 }
 
-/// Parses a Nexus mod-detail response into the neutral detail shape. Nexus has no
-/// equivalent of modworkshop's images, dependencies, tags, members, changelog or license,
-/// so those come back empty or None and ModDetailPage's tabs hide themselves, degrading to
-/// a smaller but still correct page. desc is Nexus BBCode, parsed by NexusDescription.
+#[derive(Debug, Deserialize)]
+struct WireNexusChangelogPage {
+    data: Vec<WireNexusRelease>,
+}
+
+#[derive(Debug, Deserialize)]
+struct WireNexusRelease {
+    version: String,
+    entries: Vec<String>,
+}
+
+/// Renders a v3 changelog page as Nexus markup, newest release first as Nexus sends it.
+/// None when the mod has no changelog, which keeps the detail page's tab hidden.
+pub fn parse_nexus_changelog(value: serde_json::Value) -> Result<Option<String>, String> {
+    let page: WireNexusChangelogPage =
+        serde_json::from_value(value).map_err(|e| format!("nexus changelog did not parse: {e}"))?;
+    if page.data.is_empty() {
+        return Ok(None);
+    }
+    // NexusDescription collapses bare newlines like HTML does, so lines break with the br
+    // tag that Nexus's own description markup uses.
+    let releases: Vec<String> = page
+        .data
+        .iter()
+        .map(|release| {
+            let lines = release.entries.join("\n").replace('\n', "<br />");
+            format!("[b]{}[/b]<br />{lines}", release.version)
+        })
+        .collect();
+    Ok(Some(releases.join("<br /><br />")))
+}
+
+/// Parses a Nexus REST mod-detail response into the neutral detail shape. REST carries
+/// no images, dependencies, tags, members or license, so those start empty or None and
+/// the changelog and parse_nexus_detail_extras fill what they can. desc is Nexus BBCode,
+/// parsed by NexusDescription.
 pub fn parse_nexus_detail(value: serde_json::Value) -> Result<ModDetail, String> {
     let w: WireNexusDetail = serde_json::from_value(value)
         .map_err(|e| format!("nexus mod detail did not parse: {e}"))?;
@@ -872,6 +942,8 @@ pub fn parse_nexus_detail(value: serde_json::Value) -> Result<ModDetail, String>
         desc: w.description.unwrap_or_else(|| short_desc.clone()),
         short_desc,
         legacy_markup: false,
+        adult_content: w.contains_adult_content,
+        thumbnail_blurred_url: None,
         version: w.version,
         downloads: w.mod_unique_downloads,
         likes: w.endorsement_count,
@@ -907,7 +979,189 @@ pub fn parse_nexus_detail(value: serde_json::Value) -> Result<ModDetail, String>
         instructs_template: None,
         tags: Vec::new(),
         members: Vec::new(),
+        nexus_requirements: Vec::new(),
     })
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireNexusLegacyTag {
+    id: String,
+    name: String,
+    parent_id: Option<String>,
+}
+
+/// Parses a legacyTags answer into the tags a search can filter by, sorted by name.
+pub fn parse_nexus_tags(mut value: serde_json::Value) -> Result<Vec<ModTag>, String> {
+    if let Some(errors) = value.get("errors") {
+        return Err(format!("nexus graphql error: {errors}"));
+    }
+    let list = value
+        .pointer_mut("/data/legacyTags")
+        .ok_or("nexus: missing legacyTags response")?
+        .take();
+    let wire: Vec<WireNexusLegacyTag> =
+        serde_json::from_value(list).map_err(|e| format!("nexus tags did not parse: {e}"))?;
+    // A tag without a parent is a group heading such as Attributes, and filtering by
+    // its name matches no mod.
+    let mut tags = wire
+        .into_iter()
+        .filter(|tag| tag.parent_id.is_some())
+        .map(|tag| nexus_tag(tag.id, tag.name))
+        .collect::<Result<Vec<_>, String>>()?;
+    tags.sort_by_key(|tag| tag.name.to_lowercase());
+    Ok(tags)
+}
+
+// Nexus tags carry no color. The renderer draws an empty one in neutral tones.
+fn nexus_tag(id: String, name: String) -> Result<ModTag, String> {
+    let id = id
+        .parse()
+        .map_err(|_| format!("nexus: tag id {id} is not a number"))?;
+    Ok(ModTag {
+        id,
+        name,
+        color: String::new(),
+    })
+}
+
+// The GraphQL fields REST v1's mod detail lacks, verified live against modsByUid.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireNexusExtras {
+    #[serde(deserialize_with = "null_default")]
+    tags: Vec<WireNexusTag>,
+    uploader: Option<WireNexusUploader>,
+    mod_requirements: Option<WireNexusRequirements>,
+}
+
+#[derive(Debug, Deserialize)]
+struct WireNexusTag {
+    id: String,
+    name: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct WireNexusUploader {
+    avatar: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireNexusRequirements {
+    nexus_requirements: Option<WireNexusRequirementPage>,
+}
+
+#[derive(Debug, Deserialize)]
+struct WireNexusRequirementPage {
+    #[serde(deserialize_with = "null_default")]
+    nodes: Vec<WireNexusRequirement>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireNexusRequirement {
+    mod_id: String,
+    mod_name: String,
+    url: String,
+    notes: Option<String>,
+    external_requirement: bool,
+    game_id: String,
+}
+
+/// What a Nexus mod page adds to its REST detail: tags, the uploader's avatar and the
+/// mods it requires.
+#[derive(Debug)]
+pub struct NexusDetailExtras {
+    pub tags: Vec<ModTag>,
+    pub avatar: Option<String>,
+    pub requirements: Vec<NexusRequirement>,
+}
+
+/// Parses a modsByUid answer for one mod of the Nexus game numbered game.
+pub fn parse_nexus_detail_extras(
+    mut value: serde_json::Value,
+    game: u32,
+) -> Result<NexusDetailExtras, String> {
+    if let Some(errors) = value.get("errors") {
+        return Err(format!("nexus graphql error: {errors}"));
+    }
+    let node = value
+        .pointer_mut("/data/modsByUid/nodes/0")
+        .ok_or("nexus: the mod was missing from modsByUid")?
+        .take();
+    let w: WireNexusExtras =
+        serde_json::from_value(node).map_err(|e| format!("nexus mod extras did not parse: {e}"))?;
+    let tags = w
+        .tags
+        .into_iter()
+        .map(|tag| nexus_tag(tag.id, tag.name))
+        .collect::<Result<_, String>>()?;
+    // The renderer puts it straight into an img src, so nothing but an https URL passes.
+    let avatar = w
+        .uploader
+        .and_then(|uploader| uploader.avatar)
+        .filter(|url| web_url(url, &["https"]));
+    let game = game.to_string();
+    let requirements = w
+        .mod_requirements
+        .and_then(|requirements| requirements.nexus_requirements)
+        .map(|page| page.nodes)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|node| nexus_requirement(node, &game))
+        .collect::<Result<_, String>>()?;
+    Ok(NexusDetailExtras {
+        tags,
+        avatar,
+        requirements,
+    })
+}
+
+// Nexus leaves url empty for a Nexus mod and fills it for an external page, which opens
+// through shell_open_external, so only a web URL that gate accepts is kept. A mod of another
+// game has no page in this game to open, so it keeps only its name.
+fn nexus_requirement(node: WireNexusRequirement, game: &str) -> Result<NexusRequirement, String> {
+    let notes = node.notes.filter(|notes| !notes.trim().is_empty());
+    if node.external_requirement {
+        let url = Some(node.url).filter(|url| {
+            web_url(url, &["https", "http"])
+                && crate::commands::launchers::sanitize_external_url(url).is_some()
+        });
+        return Ok(NexusRequirement {
+            mod_id: None,
+            name: node.mod_name,
+            url,
+            other_game: false,
+            notes,
+        });
+    }
+    if node.game_id != game {
+        return Ok(NexusRequirement {
+            mod_id: None,
+            name: node.mod_name,
+            url: None,
+            other_game: true,
+            notes,
+        });
+    }
+    // Opening it calls nexus_get_mod_detail, which takes a u32 mod id.
+    let id: u32 = node
+        .mod_id
+        .parse()
+        .map_err(|_| format!("nexus: required mod id {} is not a mod id", node.mod_id))?;
+    Ok(NexusRequirement {
+        mod_id: Some(id.into()),
+        name: node.mod_name,
+        url: None,
+        other_game: false,
+        notes,
+    })
+}
+
+// The parser refuses an http or https URL without a host, so a scheme check suffices.
+fn web_url(url: &str, schemes: &[&str]) -> bool {
+    reqwest::Url::parse(url).is_ok_and(|parsed| schemes.contains(&parsed.scheme()))
 }
 
 // REST v1's own IFileInfo shape (node-nexus-api's official client), verified against
@@ -958,8 +1212,12 @@ struct WireNexusFileUpdate {
     rename_all_fields = "camelCase"
 )]
 pub enum NexusFileUpdate {
+    /// Still listed as an optional, update or miscellaneous file, with no successor.
     Current,
-    Replaced { file_id: i64, version: String },
+    Replaced {
+        file_id: i64,
+        version: String,
+    },
     Unknown,
 }
 
@@ -996,18 +1254,15 @@ fn resolve_nexus_file_update(
         return Ok(nexus_replacement(file));
     }
 
-    let mut not_old = files
-        .iter()
-        .filter(|file| !matches!(file.category_id, Some(4 | 6 | 7)));
-    if let Some(file) = not_old.next() {
-        if not_old.next().is_none() && file.file_id != installed_id {
-            return Ok(nexus_replacement(file));
-        }
+    // A page version moves with the main file, so it says nothing about a listed optional,
+    // update or miscellaneous file. A listed main file stays unknown, since authors often
+    // keep the old one beside the new one and only the page version shows it superseded.
+    // No main file replaces an installed optional file without a chain.
+    let listed = files.iter().find(|file| file.file_id == installed_id);
+    if chain.is_empty() && listed.is_some_and(|file| matches!(file.category_id, Some(2 | 3 | 5))) {
+        return Ok(NexusFileUpdate::Current);
     }
-    match files.iter().find(|file| file.file_id == installed_id) {
-        Some(file) if !matches!(file.category_id, Some(4 | 6 | 7)) => Ok(NexusFileUpdate::Current),
-        _ => Ok(NexusFileUpdate::Unknown),
-    }
+    Ok(NexusFileUpdate::Unknown)
 }
 
 fn nexus_replacement(file: &WireNexusFile) -> NexusFileUpdate {
@@ -1021,14 +1276,6 @@ fn nexus_replacement(file: &WireNexusFile) -> NexusFileUpdate {
     }
 }
 
-/// An installed Nexus file and the mod version recorded for it.
-#[derive(Debug, Clone, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct NexusInstalledFile {
-    pub file_id: u32,
-    pub version: String,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct NexusFileCheck {
@@ -1036,26 +1283,19 @@ pub struct NexusFileCheck {
     pub update: NexusFileUpdate,
 }
 
-/// Resolves each installed file against a files.json listing. A file recorded at the
-/// page's current version was uploaded at that version, so it is current without a chain.
+/// Only a files.json successor establishes a replacement, even at the same version.
 pub(crate) fn parse_nexus_file_checks(
     value: serde_json::Value,
-    page_version: &str,
-    installed: &[NexusInstalledFile],
+    installed: &[u32],
 ) -> Result<Vec<NexusFileCheck>, String> {
     let wire: WireNexusFiles = serde_json::from_value(value)
         .map_err(|error| format!("nexus file listing did not parse: {error}"))?;
     installed
         .iter()
-        .map(|file| {
-            let update = if file.version == page_version {
-                NexusFileUpdate::Current
-            } else {
-                resolve_nexus_file_update(&wire.files, &wire.file_updates, file.file_id.into())?
-            };
+        .map(|&file_id| {
             Ok(NexusFileCheck {
-                file_id: file.file_id,
-                update,
+                file_id,
+                update: resolve_nexus_file_update(&wire.files, &wire.file_updates, file_id.into())?,
             })
         })
         .collect()
@@ -1406,11 +1646,43 @@ mod tests {
     }
 
     #[test]
+    fn nexus_ratings_survive_search_and_direct_detail_lookups() {
+        for adult in [true, false] {
+            let page = parse_nexus_page(
+                serde_json::json!({"nodes": [{
+                    "adultContent": adult,
+                    "thumbnailBlurredUrl": "https://example.com/blur.jpg",
+                    "pictureUrl": "https://example.com/full.jpg"
+                }]}),
+                1,
+                24,
+            )
+            .unwrap();
+            let summary = &page.data[0];
+            assert_eq!(summary.adult_content, Some(adult));
+            assert_eq!(
+                summary.thumbnail_blurred_url.as_deref(),
+                Some("https://example.com/blur.jpg")
+            );
+            assert_eq!(
+                summary.thumbnail.as_ref().unwrap().file,
+                "https://example.com/full.jpg"
+            );
+            let detail = parse_nexus_detail(serde_json::json!({
+                "contains_adult_content": adult, "picture_url": "https://example.com/full.jpg"
+            }))
+            .unwrap();
+            assert_eq!(detail.adult_content, Some(adult));
+            assert!(detail.thumbnail_blurred_url.is_none());
+        }
+    }
+
+    #[test]
     fn nexus_nodes_map_onto_the_shared_summary_shape() {
         let page = parse_nexus_page(
             serde_json::from_str(
                 r#"{"totalCount":50,"nodes":[{"modId":900,"name":"Nexus Mod",
-                "summary":"does things","pictureUrl":"https://cdn.nexus.test/a.png",
+                "version":"3.11","summary":"does things","pictureUrl":"https://cdn.nexus.test/a.png",
                 "author":"Someone","downloads":12,"endorsements":3,
                 "updatedAt":"2026-01-01"}]}"#,
             )
@@ -1421,6 +1693,7 @@ mod tests {
         .expect("page");
         let m = &page.data[0];
         assert_eq!(m.id, 900);
+        assert_eq!(m.display_version.as_deref(), Some("3.11"));
         assert_eq!(m.user.name, "Someone");
         assert_eq!(m.likes, 3, "endorsements stand in for likes");
         assert_eq!(m.bumped_at, "2026-01-01");

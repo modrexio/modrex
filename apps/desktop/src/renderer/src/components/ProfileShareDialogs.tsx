@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import {
     api,
@@ -11,6 +11,9 @@ import {
 import { GAMES, isGameId } from '../../../shared/types'
 import type { Profiles } from '../hooks/useProfiles'
 import { t } from '../i18n'
+import { useModInstall } from '../installState'
+import { describeNexusError } from '../nexusErrors'
+import { startNexusDownload } from '../nexusDownload'
 import { Dialog, DialogHeader } from './Dialog'
 import { hasSource, SOURCE_LABELS } from '../sources'
 import { formatBytes } from './modDetail/format'
@@ -576,17 +579,40 @@ function NexusQueue({ gameId, pending }: { gameId: string; pending: PendingShare
     const [opened, setOpened] = useState<number | null>(null)
     const [error, setError] = useState<string | null>(null)
     const current = queue[0]
+    const operation = useModInstall(
+        gameId,
+        'nexus',
+        current?.modId ?? 0,
+        current?.fileId ?? undefined
+    )
+    // A download can fail after it started, which the start promise never reports. The
+    // queue would otherwise wait on it forever.
+    const currentFailure = current && opened === current.memberKey ? operation?.error : undefined
+    // The member whose download is still waiting on the website. A row that leaves that
+    // wait without starting a download timed out, which the app banner reports, and the
+    // queue stops there instead of waiting on a download that will never come. A started
+    // download moves past the wait first, then ends once the list refreshes.
+    const waitingFor = useRef<number | null>(null)
+    useEffect(() => {
+        if (!current || opened !== current.memberKey) return
+        if (operation) {
+            waitingFor.current = operation.phase === 'awaitingNexus' ? current.memberKey : null
+            return
+        }
+        if (waitingFor.current === current.memberKey) setStopped(true)
+    }, [current, opened, operation])
 
     useEffect(() => {
         if (stopped || !current || opened === current.memberKey) return
         setOpened(current.memberKey)
-        api.requestNexusDownload(gameId, current.modId, current.url, current.fileId!).catch((e) => {
-            setError(String(e))
+        startNexusDownload(gameId, current.modId, current.url, current.fileId!).catch((e) => {
+            setError(describeNexusError(e))
             setStopped(true)
         })
     }, [stopped, current, opened, gameId])
 
-    if (error) return <div className={errorBox}>{error}</div>
+    const shownError = error ?? currentFailure
+    if (shownError) return <div className={errorBox}>{shownError}</div>
     if (stopped || !current) return null
     return (
         <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-surface-hover text-sm">
@@ -628,7 +654,7 @@ export function PendingSharedDialog({
             await action()
             await profiles.refresh()
         } catch (e) {
-            setError(String(e))
+            setError(describeNexusError(e))
         } finally {
             setBusy(null)
         }
@@ -642,7 +668,7 @@ export function PendingSharedDialog({
     async function choose(member: PendingShareMember, fileId: number) {
         const chosen = await api.choosePendingShareFile(gameId, gamePath, member.memberKey, fileId)
         if (chosen.source === 'nexus') {
-            await api.requestNexusDownload(gameId, chosen.modId, chosen.url, fileId)
+            await startNexusDownload(gameId, chosen.modId, chosen.url, fileId)
             return
         }
         await install(chosen)
@@ -667,13 +693,20 @@ export function PendingSharedDialog({
                             <div className="flex-1 min-w-0 flex flex-col">
                                 <span className="truncate">{member.installedName}</span>
                                 <span className="text-xs text-text-subtle">{member.reason}</span>
+                                {member.source === 'nexus' && member.fileId !== null && (
+                                    <NexusDownloadError
+                                        gameId={gameId}
+                                        modId={member.modId}
+                                        fileId={member.fileId}
+                                    />
+                                )}
                             </div>
                             <PendingAction
                                 member={member}
                                 disabled={busy !== null}
                                 onNexus={() =>
                                     run(member, () =>
-                                        api.requestNexusDownload(
+                                        startNexusDownload(
                                             gameId,
                                             member.modId,
                                             member.url,
@@ -715,6 +748,23 @@ export function PendingSharedDialog({
             </div>
         </Dialog>
     )
+}
+
+// A Nexus download fails after its start already returned, so the row reads the failure
+// from the install it started rather than from the click. Only a row with its own file
+// starts a download, and a row without one would match every download of the mod.
+function NexusDownloadError({
+    gameId,
+    modId,
+    fileId,
+}: {
+    gameId: string
+    modId: number
+    fileId: number
+}) {
+    const error = useModInstall(gameId, 'nexus', modId, fileId)?.error
+    if (!error) return null
+    return <span className="text-xs text-danger-text">{error}</span>
 }
 
 function PendingAction({

@@ -1,11 +1,12 @@
+import { setIncludeAdultMods, useIncludeAdultMods } from '../nexusAdultContent'
 import { ScrollArea } from './ScrollArea'
 import { useState, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { error as logError } from '@tauri-apps/plugin-log'
 import { SettingsSection as Section } from './SettingsSection'
-import { BetaBadge } from './BetaBadge'
 import NexusIcon from '../../../../assets/icons/nexusmods.svg?react'
 import { useNexusSignIn } from '../hooks/useNexusSignIn'
 import { NexusSignInStatus } from './NexusSignInStatus'
+import { NexusAccountSummary } from './NexusAccountSummary'
 import { TITLE_ROW_MIN_H } from './pageHeader'
 import { Button } from './ui/Button'
 import {
@@ -113,6 +114,7 @@ export function SettingsPage({
     const [activeTab, setActiveTabState] = useState<SettingsTab>(() =>
         readSavedTab(hasGameSettings)
     )
+    const includeAdult = useIncludeAdultMods()
     const [nexusSignedIn, setNexusSignedIn] = useState<boolean | null>(null)
     // Signed out because the session lapsed rather than because the user asked, which
     // needs saying: the sign-in button alone gives no hint that anything was lost.
@@ -124,6 +126,7 @@ export function SettingsPage({
     } = useNexusSignIn()
     const [secretStoreAvailable, setSecretStoreAvailable] = useState<boolean | null>(null)
     const [confirmNexusSignOut, setConfirmNexusSignOut] = useState(false)
+    const [nexusSignOutError, setNexusSignOutError] = useState<string | null>(null)
     const accentColor = useAccentColor()
     const accentColorOptions = useMemo(
         () =>
@@ -179,16 +182,25 @@ export function SettingsPage({
         const offSignedIn = api.onNexusOAuthSignedIn(() => {
             setNexusSignedIn(true)
             setNexusSessionExpired(false)
+            setNexusSignOutError(null)
+        })
+        // A sign-out says so before it finishes revoking, and a new sign-in can land in
+        // that wait, so the section follows the events rather than the sign-out call.
+        const offSignedOut = api.onNexusSignedOut(() => {
+            setNexusSignedIn(false)
+            setNexusSessionExpired(false)
         })
         // The backend already cleared the stored sign-in, so this section has to follow it
         // down rather than keep offering a Sign out button for credentials that are gone.
         const offExpired = api.onNexusSessionExpired(() => {
             setNexusSignedIn(false)
             setNexusSessionExpired(true)
+            setNexusSignOutError(null)
         })
         return () => {
             cancelled = true
             offSignedIn()
+            offSignedOut()
             offExpired()
         }
     }, [])
@@ -221,9 +233,12 @@ export function SettingsPage({
 
     async function handleNexusSignOut() {
         setConfirmNexusSignOut(false)
-        await api.nexusSignOut()
-        setNexusSignedIn(false)
-        setNexusSessionExpired(false)
+        setNexusSignOutError(null)
+        try {
+            await api.nexusSignOut()
+        } catch (error) {
+            setNexusSignOutError(String(error))
+        }
     }
 
     const visibleTabs = game ? navItems : navItems.filter((item) => item.id !== 'game')
@@ -574,18 +589,16 @@ export function SettingsPage({
                                 <Section
                                     title={t('settings.nexusAccount.title')}
                                     icon={<NexusIcon className="w-4 h-4 shrink-0" />}
-                                    badge={<BetaBadge />}
                                     description={t('settings.nexusAccount.description')}
                                 >
-                                    <div className="flex items-center gap-3 mt-1">
+                                    <div className="flex items-center justify-between gap-3 mt-1">
                                         {nexusSignedIn === true ? (
                                             <>
-                                                <span className="text-xs text-success-text">
-                                                    {t('settings.nexusAccount.signedIn')}
-                                                </span>
+                                                <NexusAccountSummary />
                                                 <Button
                                                     variant="secondary"
                                                     size="md"
+                                                    className="shrink-0 whitespace-nowrap"
                                                     onClick={() => setConfirmNexusSignOut(true)}
                                                 >
                                                     {t('settings.nexusAccount.signOut')}
@@ -600,6 +613,14 @@ export function SettingsPage({
                                                 {t('settings.nexusAccount.signIn')}
                                             </Button>
                                         )}
+                                    </div>
+                                    <div className="flex items-center justify-between gap-3 mt-3 text-sm text-text-muted">
+                                        {t('nexus.includeAdult')}
+                                        <Toggle
+                                            checked={includeAdult}
+                                            onChange={setIncludeAdultMods}
+                                            label={t('nexus.includeAdult')}
+                                        />
                                     </div>
                                     {nexusSessionExpired && (
                                         <div className="mt-2 flex items-start gap-2 px-3 py-2 bg-warning/10 border border-warning/30 rounded text-xs text-warning">
@@ -617,6 +638,13 @@ export function SettingsPage({
                                         <p className="text-xs text-danger-text">
                                             {t('settings.nexusAccount.failed', {
                                                 error: nexusSignInError,
+                                            })}
+                                        </p>
+                                    )}
+                                    {nexusSignOutError !== null && (
+                                        <p className="text-xs text-danger-text">
+                                            {t('settings.nexusAccount.signOutFailed', {
+                                                error: nexusSignOutError,
                                             })}
                                         </p>
                                     )}

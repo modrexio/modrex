@@ -3,7 +3,8 @@ import { beforeEach, describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
 import type { InstalledMod, Mod } from '../../../shared/types'
 
-const { install, discard, openExternal, refresh, files, logError } = vi.hoisted(() => ({
+const { install, discard, openExternal, refresh, files, logError, nexus } = vi.hoisted(() => ({
+    nexus: vi.fn(),
     install: vi.fn(),
     discard: vi.fn(),
     openExternal: vi.fn(),
@@ -17,6 +18,9 @@ vi.mock('../api', () => ({
 }))
 vi.mock('../modCache', () => ({ refreshModDetail: refresh, getCachedModFiles: files }))
 vi.mock('../hooks/useThumbnail', () => ({ useThumbnail: () => null }))
+vi.mock('../nexusDownload', () => ({ startNexusDownload: nexus }))
+vi.mock('../sources', () => ({ nativeIdFor: () => 'payday3' }))
+import { t } from '../i18n'
 import { UpdatesModal } from './UpdatesModal'
 import { InstallChoiceDialog } from './InstallChoiceDialog'
 import { beginInstall, updateInstall, finishArchiveInstall } from '../installState'
@@ -105,6 +109,7 @@ function mount(entries: InstalledMod[] = []) {
                         [2, 'new'],
                     ])
                 }
+                nexusUpdateFiles={new Map()}
                 gamePath="/game"
                 gameId="pd3"
                 visible={true}
@@ -245,6 +250,7 @@ describe('update target revalidation', () => {
                 installed={[mod]}
                 modData={new Map()}
                 updateVersions={new Map([[1, 'new']])}
+                nexusUpdateFiles={new Map()}
                 gamePath="/game"
                 gameId="pd3"
                 visible={true}
@@ -255,5 +261,38 @@ describe('update target revalidation', () => {
         )
         expect(screen.getByText('new available')).toBeTruthy()
         expect(screen.getByText('Mod 1')).toBeTruthy()
+    })
+
+    it.each([
+        ['the row', () => t('detail.downloads.viaNexus')],
+        ['the batch', () => 'Update Selected (1)'],
+    ])('starts the exact replacement file of a Nexus mod from %s', async (_, button) => {
+        nexus.mockResolvedValue(undefined)
+        const mod = { ...installed(1), source: 'nexus' as const }
+        render(
+            <UpdatesModal
+                updatable={[mod]}
+                installed={[mod]}
+                modData={new Map()}
+                updateVersions={new Map([[1, '1.4']])}
+                nexusUpdateFiles={new Map([[1, 77]])}
+                gamePath="/game"
+                gameId="pd3"
+                visible={true}
+                onRefreshInstalled={vi.fn().mockResolvedValue(undefined)}
+                onClose={vi.fn()}
+                onOpenDetail={vi.fn()}
+            />
+        )
+        expect(screen.getByText(/1.4/)).toBeTruthy()
+        fireEvent.click(screen.getByText(button()))
+        await waitFor(() =>
+            expect(nexus).toHaveBeenCalledWith(
+                'pd3',
+                1,
+                'https://www.nexusmods.com/payday3/mods/1?tab=files&file_id=77&nmm=1',
+                77
+            )
+        )
     })
 })

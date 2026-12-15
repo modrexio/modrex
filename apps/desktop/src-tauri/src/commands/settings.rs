@@ -311,6 +311,24 @@ pub fn read_settings(app: &AppHandle) -> Settings {
     migrate_settings(s)
 }
 
+/// Whether settings.json on disk still holds a Nexus sign-in. Unlike read_settings, a file
+/// that cannot be read or parsed is an error, since sign-out must not take it as removed.
+pub(crate) fn nexus_sign_in_saved(app: &AppHandle) -> Result<bool, String> {
+    let path = settings_path(app);
+    if !path.try_exists().map_err(|e| e.to_string())? {
+        return Ok(false);
+    }
+    let content = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    sign_in_in_settings(&content)
+}
+
+// Parsed as Settings, not as loose JSON, because update_settings writes defaults over any
+// file that does not parse as Settings, and that is the write sign-out is about to make.
+fn sign_in_in_settings(content: &str) -> Result<bool, String> {
+    let settings: Settings = serde_json::from_str(content).map_err(|e| e.to_string())?;
+    Ok(settings.nexus_oauth.is_some())
+}
+
 /// analytics_consent_asked is absent (and so defaults to false) in every settings.json
 /// written before it existed. Without this recovery, a user who already answered the
 /// consent dialog (recorded there as an explicit true or false, not the null that meant

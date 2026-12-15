@@ -1,5 +1,6 @@
+import { restrictedImage, restrictsNexusImages, RestrictedThumbnail } from './RestrictedThumbnail'
 import { ScrollArea } from './ScrollArea'
-import { useState, useEffect, useCallback, type ReactNode } from 'react'
+import { useState, useEffect, useCallback, useRef, type ReactNode } from 'react'
 import { Button } from './ui/Button'
 import * as Tabs from '@radix-ui/react-tabs'
 import {
@@ -21,6 +22,7 @@ import {
 } from 'lucide-react'
 import { siGit, siGithub, siGitlab, siBitbucket, type SimpleIcon } from 'simple-icons'
 import { t } from '../i18n'
+import { describeNexusError } from '../nexusErrors'
 import { InstallProgressBar, InstallStatusLabel } from './InstallStatus'
 import { Toggle } from './Toggle'
 import { Tooltip } from './Tooltip'
@@ -51,6 +53,7 @@ import {
 } from '../nexusModCache'
 import { nativeIdFor } from '../sources'
 import { NexusDescription } from './NexusDescription'
+import { error as logError } from '@tauri-apps/plugin-log'
 import { NexusSignInPrompt } from './NexusSignInPrompt'
 import { DepsWarningModal } from './DepsWarningModal'
 import { FileSelectModal } from './FileSelectModal'
@@ -79,7 +82,9 @@ import { markForegroundActivity } from '../requestPriority'
 import { DescriptionTab, ChangelogTab, LicenseTab } from './modDetail/textTabs'
 import { LightboxImage, ImagesTab } from './modDetail/ImagesTab'
 import { DownloadsTab } from './modDetail/DownloadsTab'
+import { TagChip } from './ui/TagChip'
 import { DepsTab } from './modDetail/DepsTab'
+import { NexusRequirements } from './modDetail/NexusRequirements'
 import { formatDate } from './modDetail/format'
 import { SkeletonBar } from './Skeleton'
 
@@ -228,7 +233,7 @@ interface Props {
     activeGame?: GameId
     onBack: () => void
     onRefreshInstalled: () => Promise<void>
-    onOpenDetail?: (modId: number) => void
+    onOpenDetail?: (modId: number, source?: 'nexus') => void
 }
 
 export function ModDetailPage({
@@ -265,7 +270,10 @@ export function ModDetailPage({
                 ? getNexusFilesCacheEntry(activeGame, modId)?.files
                 : getFilesCacheEntry(modId)?.files) ?? []
     )
-    const [links, setLinks] = useState<ModLink[]>(() => getLinksCacheEntry(modId)?.links ?? [])
+    // Links are a ModWorkshop concept, and a Nexus mod can share its number with one.
+    const [links, setLinks] = useState<ModLink[]>(() =>
+        isNexus ? [] : (getLinksCacheEntry(modId)?.links ?? [])
+    )
     // Skip full-page spinner when any mod data is available; skip files spinner when files are cached.
     const [loading, setLoading] = useState(
         () =>
@@ -283,6 +291,7 @@ export function ModDetailPage({
         () => !(isNexus ? getNexusFilesCacheEntry(activeGame, modId) : getFilesCacheEntry(modId))
     )
     const [error, setError] = useState<string | null>(null)
+    const [filesError, setFilesError] = useState<string | null>(null)
     const [actionLoading, setActionLoading] = useState(false)
     const [installError, setInstallError] = useState<string | null>(null)
     const [lightboxIndex, setLightboxIndex] = useState<number | null>(null)
@@ -335,44 +344,65 @@ export function ModDetailPage({
 
     // Full-size banner via the disk cache. The CDN sends no cache headers, so a
     // direct URL costs a download or revalidation round-trip on every page visit.
-    const bannerSrc = useThumbnail((detail?.banner ?? mod?.thumbnail)?.file, 'full')
+    const restricted = restrictedImage(mod)
+    const bannerSrc = useThumbnail(
+        restricted ? null : (detail?.banner ?? mod?.thumbnail)?.file,
+        'full'
+    )
 
+    // A sign-in refetches while the first request can still be running, and only the
+    // newest request may write, or a slower earlier answer replaces the current one.
+    const latestRequest = useRef(0)
     const fetchData = useCallback(() => {
+        const request = ++latestRequest.current
+        const current = () => request === latestRequest.current
         setError(null)
+        setFilesError(null)
         markForegroundActivity()
 
         // Mod and files/links fetch in parallel; each resolves independently so
         // the header renders as soon as mod data is available.
         ;(isNexus ? getCachedNexusMod(activeGame, modId) : getCachedMod(modId))
             .then((modData) => {
+                if (!current()) return
                 setDetail(modData)
                 setDetailsLoading(false)
             })
-            .catch((e) => setError(String(e)))
+            .catch((e) => {
+                if (current()) setError(isNexus ? describeNexusError(e) : String(e))
+            })
             .finally(() => {
-                setLoading(false)
+                if (current()) setLoading(false)
                 markForegroundActivity()
             })
+
+        function reportFilesError(error: unknown) {
+            void logError('Mod files failed to load: ' + String(error))
+            if (current()) setFilesError(isNexus ? describeNexusError(error) : String(error))
+        }
 
         // Nexus has no links concept, so only files are fetched there; links stays [].
         if (isNexus) {
             getCachedNexusModFiles(activeGame, modId)
-                .then(setFiles)
-                .catch(() => {})
+                .then((filesData) => {
+                    if (current()) setFiles(filesData)
+                })
+                .catch(reportFilesError)
                 .finally(() => {
-                    setFilesLoading(false)
+                    if (current()) setFilesLoading(false)
                     markForegroundActivity()
                 })
             return
         }
         Promise.all([getCachedModFiles(modId), getCachedModLinks(modId)])
             .then(([filesData, linksData]) => {
+                if (!current()) return
                 setFiles(filesData)
                 setLinks(linksData)
             })
-            .catch(() => {})
+            .catch(reportFilesError)
             .finally(() => {
-                setFilesLoading(false)
+                if (current()) setFilesLoading(false)
                 markForegroundActivity()
             })
     }, [modId, isNexus, activeGame])
@@ -479,7 +509,7 @@ export function ModDetailPage({
                         `https://www.nexusmods.com/${nexusDomain}/mods/${mod.id}?tab=files`
                     )
                 } catch (error) {
-                    setInstallError(String(error))
+                    setInstallError(describeNexusError(error))
                 }
             }
             return
@@ -656,8 +686,11 @@ export function ModDetailPage({
     // Owner's own donation link wins over the mod-level one, like on modworkshop.
     const ownerDonation = donationInfo(mod?.user.donation_url) ?? donationInfo(detail?.donation)
     const credits = (detail?.members ?? []).filter((m) => m.accepted && CREDIT_LEVELS.has(m.level))
+    const nexusRequirements = isNexus ? (detail?.nexus_requirements ?? []) : []
     const showDepsTab =
-        !!(detail?.instructs_template?.instructions || detail?.instructions) || allDeps.length > 0
+        !!(detail?.instructs_template?.instructions || detail?.instructions) ||
+        allDeps.length > 0 ||
+        nexusRequirements.length > 0
 
     // Nexus's mod-detail response carries no image gallery at all, just the one
     // thumbnail already shown as the banner. Unlike changelog, license and deps, this
@@ -925,7 +958,12 @@ export function ModDetailPage({
                         so nothing shifts once data arrives. The icon marks a mod that has no
                         image at all, and waits for the detail fetch so it never flashes in
                         front of a banner that is still on its way. */}
-                    {bannerSrc ? (
+                    {restricted ? (
+                        <RestrictedThumbnail
+                            image={restricted}
+                            className="w-full aspect-[4/1] max-h-72"
+                        />
+                    ) : bannerSrc ? (
                         <img
                             src={bannerSrc}
                             alt={mod.name}
@@ -978,13 +1016,21 @@ export function ModDetailPage({
                                         <NexusDescription
                                             text={mod.desc}
                                             onOpenDetail={onOpenDetail}
+                                            restrictImages={restrictsNexusImages(mod)}
                                         />
                                     ) : (
                                         <DescriptionTab mod={mod} onOpenDetail={onOpenDetail} />
                                     )}
                                 </Tabs.Content>
                                 <Tabs.Content value="changelog" className="py-5 focus:outline-none">
-                                    {detail && (
+                                    {detail && isNexus && (
+                                        <NexusDescription
+                                            text={detail.changelog!}
+                                            onOpenDetail={onOpenDetail}
+                                            restrictImages={restrictsNexusImages(detail)}
+                                        />
+                                    )}
+                                    {detail && !isNexus && (
                                         <ChangelogTab mod={detail} onOpenDetail={onOpenDetail} />
                                     )}
                                 </Tabs.Content>
@@ -1010,6 +1056,7 @@ export function ModDetailPage({
                                         files={files}
                                         links={links}
                                         loading={filesLoading}
+                                        loadError={filesError}
                                         mod={mod}
                                         images={images}
                                         gamePath={gamePath}
@@ -1026,6 +1073,15 @@ export function ModDetailPage({
                                     />
                                 </Tabs.Content>
                                 <Tabs.Content value="deps" className="py-5 focus:outline-none">
+                                    {nexusRequirements.length > 0 && (
+                                        <NexusRequirements
+                                            requirements={nexusRequirements}
+                                            installed={installed}
+                                            onOpenNexusDetail={
+                                                onOpenDetail && ((id) => onOpenDetail(id, 'nexus'))
+                                            }
+                                        />
+                                    )}
                                     <DepsTab
                                         instructions={detail?.instructions ?? null}
                                         legacyMarkup={detail?.legacy_markup ?? false}
@@ -1127,17 +1183,7 @@ export function ModDetailPage({
                                     </div>
                                     <div className="flex flex-wrap gap-1.5">
                                         {detail.tags.map((tag) => (
-                                            <span
-                                                key={tag.id}
-                                                className="text-xs px-2 py-0.5 rounded-[calc(12px*var(--modrex-radius-scale))] border"
-                                                style={{
-                                                    borderColor: tag.color + '80',
-                                                    color: tag.color,
-                                                    backgroundColor: tag.color + '18',
-                                                }}
-                                            >
-                                                {tag.name}
-                                            </span>
+                                            <TagChip key={tag.id} tag={tag} />
                                         ))}
                                     </div>
                                 </>
@@ -1157,8 +1203,12 @@ export function ModDetailPage({
                                           ? `https://www.nexusmods.com/users/${mod.user.id}`
                                           : `https://modworkshop.net/user/${mod.user.id}`
                                 }
-                                avatar={mod.user.avatar ?? undefined}
-                                avatarHasThumb={mod.user.avatar_has_thumb ?? undefined}
+                                // Nexus gives a full avatar URL, ModWorkshop a CDN filename.
+                                avatarSrc={
+                                    isNexus
+                                        ? (mod.user.avatar ?? undefined)
+                                        : workshopAvatar(mod.user.avatar, mod.user.avatar_has_thumb)
+                                }
                                 fallbackIcon={
                                     isNexus ? (
                                         <NexusIcon className="w-4 h-4 text-text-subtle" />
@@ -1172,8 +1222,7 @@ export function ModDetailPage({
                                     name={m.name}
                                     role={creditLevelLabel(m.level)}
                                     profileUrl={`https://modworkshop.net/user/${m.id}`}
-                                    avatar={m.avatar ?? undefined}
-                                    avatarHasThumb={m.avatar_has_thumb ?? undefined}
+                                    avatarSrc={workshopAvatar(m.avatar, m.avatar_has_thumb)}
                                     donation={donationInfo(m.donation_url)}
                                 />
                             ))}
@@ -1264,29 +1313,30 @@ function InfoRow({ icon, label, value }: { icon: ReactNode; label: string; value
     )
 }
 
+function workshopAvatar(avatar: string | null, hasThumb: boolean | null): string | undefined {
+    return avatar ? `${AVATAR_BASE_URL}/${hasThumb ? 'thumbnail_' : ''}${avatar}` : undefined
+}
+
 function MemberRow({
     name,
     role,
     profileUrl,
-    avatar,
-    avatarHasThumb,
+    avatarSrc,
     fallbackIcon,
     donation,
 }: {
     name: string
     role: string
     profileUrl?: string
-    avatar?: string
-    avatarHasThumb?: boolean
+    avatarSrc?: string
     fallbackIcon?: ReactNode
     donation: { url: string; label: string } | null
 }) {
-    const src = avatar ? `${AVATAR_BASE_URL}/${avatarHasThumb ? 'thumbnail_' : ''}${avatar}` : null
     const person = (
         <>
-            {src ? (
+            {avatarSrc ? (
                 <img
-                    src={src}
+                    src={avatarSrc}
                     alt={name}
                     loading="lazy"
                     className="w-9 h-9 rounded-md object-cover shrink-0"

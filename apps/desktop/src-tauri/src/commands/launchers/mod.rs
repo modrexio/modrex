@@ -1050,7 +1050,7 @@ pub async fn stop_game(game_id: String) -> Result<(), String> {
 /// Returns the URL only if it is safe to hand to the OS shell: an http, https, or mailto
 /// URL containing no characters that could break out of the Windows cmd /c start
 /// invocation. Links come from untrusted mod authors, so this gates every external open.
-fn sanitize_external_url(url: &str) -> Option<&str> {
+pub(crate) fn sanitize_external_url(url: &str) -> Option<&str> {
     if url.contains(['"', '\n', '\r']) {
         return None;
     }

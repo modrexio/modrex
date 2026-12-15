@@ -1,23 +1,38 @@
 use super::*;
 
 #[test]
-fn parses_present_header() {
+fn uses_the_lower_nexus_quota() {
     let mut headers = HeaderMap::new();
     headers.insert("x-rl-hourly-remaining", "42".parse().unwrap());
-    assert_eq!(parse_hourly_remaining(&headers), Some(42));
+    assert_eq!(parse_nexus_remaining(&headers), Some(42));
+    headers.insert("x-rl-daily-remaining", "0".parse().unwrap());
+    assert_eq!(parse_nexus_remaining(&headers), Some(0));
+    headers.insert("x-rl-daily-remaining", "500".parse().unwrap());
+    assert_eq!(parse_nexus_remaining(&headers), Some(42));
+}
+
+#[test]
+fn daily_quota_works_without_a_valid_hourly_quota() {
+    let mut headers = HeaderMap::new();
+    headers.insert("x-rl-daily-remaining", "5".parse().unwrap());
+    assert_eq!(parse_nexus_remaining(&headers), Some(5));
+    for hourly in ["invalid", "-1"] {
+        headers.insert("x-rl-hourly-remaining", hourly.parse().unwrap());
+        assert_eq!(parse_nexus_remaining(&headers), Some(5));
+    }
 }
 
 #[test]
 fn returns_none_when_absent() {
     let headers = HeaderMap::new();
-    assert_eq!(parse_hourly_remaining(&headers), None);
+    assert_eq!(parse_nexus_remaining(&headers), None);
 }
 
 #[test]
 fn returns_none_when_malformed() {
     let mut headers = HeaderMap::new();
     headers.insert("x-rl-hourly-remaining", "not-a-number".parse().unwrap());
-    assert_eq!(parse_hourly_remaining(&headers), None);
+    assert_eq!(parse_nexus_remaining(&headers), None);
 }
 
 #[test]
@@ -284,4 +299,243 @@ fn parse_hash_matches_drops_hashes_with_no_associated_mod_file() {
     });
     let matches = parse_hash_matches(&value, 648).unwrap();
     assert!(matches.is_empty());
+}
+
+#[test]
+fn browse_and_search_exclude_adult_mods_unless_enabled() {
+    for query in ["", "hud"] {
+        let filter = search_filter("cyberpunk2077", query, false, &TagFilter::default());
+        assert_eq!(filter["op"], "AND");
+        assert_eq!(
+            filter["adultContent"],
+            serde_json::json!([{ "op": "EQUALS", "value": false }])
+        );
+        assert_eq!(filter.get("name").is_some(), !query.is_empty());
+        let opted_in = search_filter("cyberpunk2077", query, true, &TagFilter::default());
+        assert!(opted_in.get("adultContent").is_none());
+    }
+}
+
+#[test]
+fn search_requires_included_tags_and_rules_out_excluded_ones_by_name() {
+    let names = |list: &[&str]| list.iter().map(|name| name.to_string()).collect::<Vec<_>>();
+    let tags = TagFilter {
+        include: names(&["Modder's Resource"]),
+        exclude: names(&["AI Assisted", "Xbox"]),
+    };
+    let filter = search_filter("cyberpunk2077", "", true, &tags);
+    assert_eq!(
+        filter["tag"],
+        serde_json::json!([
+            { "op": "EQUALS", "value": "Modder's Resource" },
+            { "op": "NOT_EQUALS", "value": "AI Assisted" },
+            { "op": "NOT_EQUALS", "value": "Xbox" },
+        ])
+    );
+    assert!(
+        search_filter("cyberpunk2077", "", true, &TagFilter::default())
+            .get("tag")
+            .is_none()
+    );
+}
+
+#[test]
+fn nexus_mod_uid_packs_both_unsigned_ids_without_rounding() {
+    assert_eq!(mod_uid(5717, 573), "24554328031805");
+    for (game, id) in [(6944, 7), (u32::MAX, u32::MAX)] {
+        let uid = mod_uid(game, id).parse::<u64>().unwrap();
+        assert_eq!(uid >> 32, u64::from(game));
+        assert_eq!(uid as u32, id);
+    }
+}
+
+fn response(status: u16) -> reqwest::Response {
+    tauri::http::Response::builder()
+        .status(status)
+        .header("Retry-After", "7")
+        .header("X-RL-Hourly-Remaining", "9")
+        .header("X-RL-Daily-Remaining", "3")
+        .body("")
+        .unwrap()
+        .into()
+}
+
+#[test]
+fn transient_statuses_honor_retry_after_and_exhaust_the_budget() {
+    for status in [408, 429, 500, 503, 599] {
+        let mut state = RetryState::default();
+        let res = response(status);
+        assert_eq!(parse_nexus_remaining(res.headers()), Some(3));
+        for _ in 0..MAX_RETRIES {
+            assert_eq!(
+                state.next(Some(&res)),
+                RequestAction::Retry(Duration::from_secs(7))
+            );
+        }
+        assert_eq!(state.next(Some(&res)), RequestAction::Exhausted(status));
+    }
+}
+
+#[test]
+fn transport_errors_and_http_failures_share_the_budget() {
+    let mut state = RetryState::default();
+    let RequestAction::Retry(delay) = state.next(None) else {
+        panic!("expected transport retry")
+    };
+    assert_eq!(delay.as_secs(), 1);
+    assert_eq!(
+        state.next(Some(&response(429))),
+        RequestAction::Retry(Duration::from_secs(7))
+    );
+    assert_eq!(state.next(None), RequestAction::Return);
+    assert_eq!(
+        state.next(Some(&response(503))),
+        RequestAction::Exhausted(503)
+    );
+}
+
+#[test]
+fn only_the_first_unauthorized_response_refreshes_even_at_the_retry_limit() {
+    for before in 0..=MAX_RETRIES {
+        let mut state = RetryState::default();
+        for _ in 0..before {
+            assert!(matches!(state.next(None), RequestAction::Retry(_)));
+        }
+        assert_eq!(state.next(Some(&response(401))), RequestAction::Refresh);
+        for _ in before..MAX_RETRIES {
+            assert!(matches!(state.next(None), RequestAction::Retry(_)));
+        }
+        assert_eq!(state.next(None), RequestAction::Return);
+        assert_eq!(state.next(Some(&response(401))), RequestAction::Return);
+        assert_eq!(state.next(Some(&response(200))), RequestAction::Return);
+    }
+}
+
+#[test]
+fn ordinary_responses_pass_through_without_a_retry() {
+    for status in [200, 304, 400, 403, 404] {
+        assert_eq!(
+            RetryState::default().next(Some(&response(status))),
+            RequestAction::Return
+        );
+    }
+}
+
+fn streamed(status: u16, chunks: Vec<std::io::Result<&'static str>>) -> reqwest::Response {
+    let body = reqwest::Body::wrap_stream(futures::stream::iter(chunks));
+    tauri::http::Response::builder()
+        .status(status)
+        .body(body)
+        .unwrap()
+        .into()
+}
+
+fn broken_body() -> reqwest::Response {
+    streamed(
+        200,
+        vec![
+            Ok("{\"a\":"),
+            Err(std::io::Error::new(
+                std::io::ErrorKind::ConnectionReset,
+                "reset",
+            )),
+        ],
+    )
+}
+
+// Runs the production send loop against canned responses and counts the sends.
+async fn read_until_done(
+    mut respond: impl FnMut(usize, &mut RetryState) -> reqwest::Response,
+) -> (Result<Value, String>, usize) {
+    let mut sent = 0;
+    let result = json_with_retry("test", |mut state| {
+        sent += 1;
+        assert!(sent <= 5, "sends were not bounded by the retry budget");
+        let response = respond(sent, &mut state);
+        async move { (state, Ok(response)) }
+    })
+    .await;
+    (result, sent)
+}
+
+#[tokio::test]
+async fn an_interrupted_body_is_sent_again() {
+    let (value, sent) = read_until_done(|sent, _| {
+        if sent == 1 {
+            return broken_body();
+        }
+        streamed(200, vec![Ok("{\"a\":1}")])
+    })
+    .await;
+    assert_eq!(value.unwrap()["a"], 1);
+    assert_eq!(sent, 2);
+}
+
+#[tokio::test]
+async fn interrupted_bodies_stop_after_the_retry_budget() {
+    let (error, sent) = read_until_done(|_, _| broken_body()).await;
+    let error = error.unwrap_err();
+    assert_eq!(sent as u64, MAX_RETRIES + 1);
+    assert!(!error.contains("http"), "{error}");
+}
+
+#[tokio::test]
+async fn body_retries_share_the_request_budget() {
+    // Each send first spends a retry on a transient status while any are left, as the
+    // request loop would.
+    let (error, sent) = read_until_done(|_, state| {
+        if state.retries < MAX_RETRIES {
+            state.retries += 1;
+        }
+        broken_body()
+    })
+    .await;
+    assert!(error.is_err());
+    assert_eq!(sent as u64, MAX_RETRIES);
+}
+
+#[tokio::test]
+async fn a_malformed_body_is_not_sent_again() {
+    let (error, sent) = read_until_done(|_, _| streamed(200, vec![Ok("not json")])).await;
+    let error = error.unwrap_err();
+    assert_eq!(sent, 1);
+    assert!(
+        error.starts_with("nexus: malformed response for test"),
+        "{error}"
+    );
+}
+
+#[test]
+fn an_installed_batch_with_errors_fails_whole() {
+    let partial = serde_json::json!({
+        "errors": [{ "message": "internal error" }],
+        "data": { "modsByUid": { "nodes": [null] } },
+    });
+    let error = parse_installed_mods(partial, 2).unwrap_err();
+    assert!(error.starts_with("nexus graphql error"), "{error}");
+
+    let answered = serde_json::json!({ "data": { "modsByUid": { "nodes": [] } } });
+    assert_eq!(parse_installed_mods(answered, 2).unwrap().len(), 0);
+}
+
+#[test]
+fn several_mod_pages_in_a_row_do_not_wait_for_the_rate_limiter() {
+    let requests_per_page = 4;
+    let mut bucket = TokenBucket::new(RATE_BURST, RATE_PER_SEC);
+    for _ in 0..5 * requests_per_page {
+        assert_eq!(bucket.consume(), Duration::ZERO);
+    }
+    assert!(bucket.consume() > Duration::ZERO);
+}
+
+#[test]
+fn mod_pages_load_in_time_after_update_checks_spent_the_burst() {
+    let requests_per_page = 4;
+    let mut bucket = TokenBucket::new(RATE_BURST, RATE_PER_SEC);
+    for _ in 0..RATE_BURST as usize {
+        bucket.consume();
+    }
+    for _ in 0..3 * requests_per_page {
+        assert!(bucket.consume() < OPTIONAL_PART_DEADLINE);
+    }
 }

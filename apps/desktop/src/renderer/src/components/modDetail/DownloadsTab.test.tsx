@@ -90,3 +90,26 @@ it('groups archived Nexus files under old versions', () => {
     expect(screen.getAllByText('Old versions')).toHaveLength(1)
     expect(screen.queryByText('ARCHIVED')).toBeNull()
 })
+
+it('warns that a failed refresh left the earlier file list', () => {
+    render(
+        <TooltipProvider>
+            <DownloadsTab
+                files={[file]}
+                links={[]}
+                loading={false}
+                loadError="Nexus is unavailable"
+                modVersion="1"
+                mod={mod}
+                images={[]}
+                gamePath={null}
+                installedFiles={[]}
+                activeGame="pd3"
+                onRefreshInstalled={async () => {}}
+                isNexus
+            />
+        </TooltipProvider>
+    )
+    expect(screen.getByText('Nexus is unavailable')).toBeTruthy()
+    expect(screen.getByText('Main file')).toBeTruthy()
+})

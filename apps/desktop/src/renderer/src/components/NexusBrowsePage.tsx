@@ -3,17 +3,20 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import { TITLE_ROW_MIN_H } from './pageHeader'
 import { nativeIdFor } from '../sources'
 import { Search, ArrowDownUp, CloudOff, SearchX } from 'lucide-react'
-import type { GameId, InstalledMod, ModSummary, Paginated } from '../../../shared/types'
+import type { GameId, InstalledMod, ModSummary, ModTag, Paginated } from '../../../shared/types'
 import { GAMES } from '../../../shared/types'
 import { SearchClearButton } from './ui/SearchClearButton'
 import { EmptyState } from './ui/EmptyState'
+import { useIncludeAdultMods } from '../nexusAdultContent'
 import { NexusSignInPrompt } from './NexusSignInPrompt'
 import { SkeletonCard } from './SkeletonCard'
 import { ModCard } from './ModCard'
 import { Select } from './Select'
+import { TagFilter } from './TagFilter'
 import { SourceSelect } from './SourceSelect'
 import { PaginationFooter } from './PaginationFooter'
 import { t } from '../i18n'
+import { describeNexusError } from '../nexusErrors'
 import { api } from '../api'
 import {
     useModInstall,
@@ -73,7 +76,7 @@ function NexusGridCard({
                         mod.id,
                         `https://www.nexusmods.com/${domain}/mods/${mod.id}?tab=files`
                     )
-                    .catch((error) => onError(String(error)))
+                    .catch((error) => onError(describeNexusError(error)))
             }}
             onUninstall={() => installed && onUninstall(installed)}
             onEnable={() => installed && onEnable(installed)}
@@ -92,12 +95,27 @@ const PAGE_SIZE = 24
 
 const SORT_VALUES = ['updatedAt', 'downloads', 'endorsements', 'relevance']
 
+// Nexus filters search by tag name, while TagFilter tracks the ids it lists.
+function tagNames(tags: ModTag[], ids: number[]): string[] {
+    return ids.map((id) => {
+        const tag = tags.find((candidate) => candidate.id === id)
+        if (!tag) throw new Error(`Nexus tag ${id} is not in the loaded tag list`)
+        return tag.name
+    })
+}
+
 function getSavedSort(game: GameId): string {
     const saved = localStorage.getItem(`modrex:${GAMES[game].storageKey}:nexus-sort`)
     return SORT_VALUES.includes(saved as string) ? (saved as string) : 'updatedAt'
 }
 
-export function NexusBrowsePage({
+export function NexusBrowsePage(props: Props) {
+    const includeAdult = useIncludeAdultMods()
+    return <NexusResults key={String(includeAdult)} {...props} includeAdult={includeAdult} />
+}
+
+function NexusResults({
+    includeAdult,
     activeGame,
     isActive,
     source,
@@ -106,11 +124,15 @@ export function NexusBrowsePage({
     installed,
     onRefreshInstalled,
     onOpenDetail,
-}: Props) {
+}: Props & { includeAdult: boolean }) {
     const domain = nativeIdFor(activeGame, 'nexus')
     const [page, setPage] = useState(1)
     const [query, setQuery] = useState('')
     const [sort, setSort] = useState(() => getSavedSort(activeGame))
+    const [tags, setTags] = useState<ModTag[]>([])
+    const [tagError, setTagError] = useState<string | null>(null)
+    const [includeTags, setIncludeTags] = useState<number[]>([])
+    const [excludeTags, setExcludeTags] = useState<number[]>([])
     const [result, setResult] = useState<Paginated<ModSummary> | null>(null)
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState<string | null>(null)
@@ -118,10 +140,14 @@ export function NexusBrowsePage({
     const [sessionExpired, setSessionExpired] = useState(false)
     const [busyUid, setBusyUid] = useState<string | null>(null)
     const installError = useSourceInstallError(activeGame, 'nexus')
-    const visibleError = error ?? installError
+    const visibleError =
+        error ??
+        installError ??
+        (tagError ? t('browse.filterLoadFailed', { error: tagError }) : null)
     const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
     const fetchIdRef = useRef(0)
     const lastFetchedRef = useRef('')
+    const tagsRequestedRef = useRef(false)
     const scrollRef = useRef<HTMLDivElement>(null)
 
     const sortOptions = useMemo(
@@ -151,7 +177,7 @@ export function NexusBrowsePage({
             await action()
             await onRefreshInstalled()
         } catch (e) {
-            setError(String(e))
+            setError(describeNexusError(e))
         } finally {
             setBusyUid(null)
         }
@@ -211,9 +237,25 @@ export function NexusBrowsePage({
         }
     }, [])
 
+    // Requested once per mount, and again only after a failure. The page remounts when
+    // the game or the adult content setting changes, and both change which tags Nexus
+    // lists. A request still running when the page is hidden still lands.
+    useEffect(() => {
+        if (!isActive || signedIn !== true || tagsRequestedRef.current) return
+        tagsRequestedRef.current = true
+        setTagError(null)
+        api.nexusListTags(activeGame, includeAdult)
+            .then(setTags)
+            .catch((e) => {
+                tagsRequestedRef.current = false
+                setTagError(describeNexusError(e))
+            })
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- activeGame and includeAdult are stable per mount
+    }, [isActive, signedIn])
+
     useEffect(() => {
         if (!isActive || signedIn !== true || !domain) return
-        const filters = JSON.stringify([page, query, sort])
+        const filters = JSON.stringify([page, query, sort, includeTags, excludeTags])
         // Successful results stay valid across tab switches; only param changes
         // or a prior failure warrant hitting the rate-limited API again.
         if (filters === lastFetchedRef.current && result !== null && !error) return
@@ -225,9 +267,11 @@ export function NexusBrowsePage({
             setLoading(true)
         }
         if (debounceRef.current) clearTimeout(debounceRef.current)
+        // Taken before the debounce, so a request already in flight for the previous
+        // filters can no longer land while this one waits.
+        const id = ++fetchIdRef.current
         debounceRef.current = setTimeout(
             async () => {
-                const id = ++fetchIdRef.current
                 lastFetchedRef.current = filters
                 setError(null)
                 try {
@@ -235,14 +279,17 @@ export function NexusBrowsePage({
                         activeGame,
                         query,
                         sort,
-                        (page - 1) * PAGE_SIZE
+                        (page - 1) * PAGE_SIZE,
+                        includeAdult,
+                        tagNames(tags, includeTags),
+                        tagNames(tags, excludeTags)
                     )
                     if (fetchIdRef.current !== id) return
                     setResult(data)
                     setLoading(false)
                 } catch (e) {
                     if (fetchIdRef.current !== id) return
-                    setError(String(e))
+                    setError(describeNexusError(e))
                     setLoading(false)
                 }
             },
@@ -252,10 +299,16 @@ export function NexusBrowsePage({
             if (debounceRef.current) clearTimeout(debounceRef.current)
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps -- result/error are fetch outputs, not fetch inputs; domain/activeGame are stable per mount via key={activeGame}
-    }, [isActive, signedIn, page, query, sort])
+    }, [isActive, signedIn, page, query, sort, includeAdult, includeTags, excludeTags])
 
     function handleQueryChange(val: string) {
         setQuery(val)
+        setPage(1)
+    }
+
+    function handleTagsChange(include: number[], exclude: number[]) {
+        setIncludeTags(include)
+        setExcludeTags(exclude)
         setPage(1)
     }
 
@@ -293,6 +346,14 @@ export function NexusBrowsePage({
                         />
                         {query && <SearchClearButton onClick={() => handleQueryChange('')} />}
                     </div>
+                    {signedIn === true && tags.length > 0 && (
+                        <TagFilter
+                            tags={tags}
+                            include={includeTags}
+                            exclude={excludeTags}
+                            onChange={handleTagsChange}
+                        />
+                    )}
                     <Select
                         value={sort}
                         disabled={signedIn !== true}

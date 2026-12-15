@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
+import { error as logError } from '@tauri-apps/plugin-log'
+import { includeAdultMods, useIncludeAdultMods } from '../nexusAdultContent'
 import { api } from '../api'
 import { SOURCE_LABELS, sourcesForGame } from '../sources'
 import { waitForForegroundClear } from '../requestPriority'
 import { formatCount } from './modDetail/format'
 import { SkeletonBar } from './Skeleton'
-import { BetaBadge, isBetaSource } from './BetaBadge'
 import { TITLE_ROW_H } from './pageHeader'
 import { HeaderTab } from './HeaderTab'
 import { t } from '../i18n'
@@ -25,7 +26,8 @@ const countCache = new Map<string, number | null>()
 const inFlight = new Map<string, Promise<void>>()
 const listeners = new Set<() => void>()
 
-const cacheKey = (gameId: string, sourceId: string) => `${gameId}:${sourceId}`
+const cacheKey = (gameId: string, sourceId: string, includeAdult: boolean) =>
+    sourceId === 'nexus' && includeAdult ? `${gameId}:adult:nexus` : `${gameId}:${sourceId}`
 
 function subscribe(fn: () => void): () => void {
     listeners.add(fn)
@@ -47,40 +49,49 @@ api.onNexusOAuthSignedIn(() => {
 })
 
 // Sign-out and session expiry make the cached total a claim about an unreachable library.
-// Drop it without re-fetching, since fetchCount would only cache the signed-out state.
+// It becomes the signed-out answer rather than a gap, since a gap renders as loading and
+// nothing would fetch it again until the next sign-in.
 function clearNexusCounts() {
-    if (dropNexusCounts().length === 0) return
+    const games = dropNexusCounts()
+    if (games.length === 0) return
+    for (const g of games) countCache.set(cacheKey(g, 'nexus', includeAdultMods()), null)
     for (const l of listeners) l()
 }
 
 api.onNexusSessionExpired(clearNexusCounts)
 api.onNexusSignedOut(clearNexusCounts)
 
+// Requests still running are dropped with the counts, since they answer for the session
+// that just ended, and ensureCount ignores any request but the one in flight.
 function dropNexusCounts(): GameId[] {
-    const games: GameId[] = []
-    for (const key of [...countCache.keys()]) {
-        if (!key.endsWith(':nexus')) continue
-        countCache.delete(key)
-        games.push(key.slice(0, -':nexus'.length) as GameId)
+    const games = new Set<GameId>()
+    for (const store of [countCache, inFlight]) {
+        for (const key of [...store.keys()]) {
+            if (!key.endsWith(':nexus')) continue
+            store.delete(key)
+            games.add(key.split(':')[0] as GameId)
+        }
     }
-    return games
+    return [...games]
 }
 
 function ensureCount(gameId: GameId, sourceId: string): void {
-    const key = cacheKey(gameId, sourceId)
+    const includeAdult = includeAdultMods()
+    const key = cacheKey(gameId, sourceId, includeAdult)
     if (countCache.has(key) || inFlight.has(key)) return
-    inFlight.set(
-        key,
-        (async () => {
-            // Yield to whatever the user is actually waiting on; these totals are
-            // supplementary and share the same rate-limited connection.
-            await waitForForegroundClear()
-            const total = await fetchCount(gameId, sourceId).catch(() => null)
-            countCache.set(key, total)
-            inFlight.delete(key)
-            for (const l of listeners) l()
-        })()
-    )
+    // Yield to whatever the user is actually waiting on. These totals are
+    // supplementary and share the same rate-limited connection.
+    const request: Promise<void> = waitForForegroundClear().then(async () => {
+        const total = await fetchCount(gameId, sourceId, includeAdult).catch((error) => {
+            void logError(`Mod count for ${sourceId} on ${gameId} failed: ${String(error)}`)
+            return null
+        })
+        if (inFlight.get(key) !== request) return
+        inFlight.delete(key)
+        countCache.set(key, total)
+        for (const l of listeners) l()
+    })
+    inFlight.set(key, request)
 }
 
 /**
@@ -91,10 +102,14 @@ function ensureCount(gameId: GameId, sourceId: string): void {
  * is supplementary, and the common null case is simply not being signed in to Nexus, which
  * is an expected state and not a failure. The switcher stays usable either way.
  */
-async function fetchCount(gameId: GameId, sourceId: string): Promise<number | null> {
+async function fetchCount(
+    gameId: GameId,
+    sourceId: string,
+    includeAdult: boolean
+): Promise<number | null> {
     if (sourceId === 'nexus') {
         if (!(await api.isNexusSignedIn())) return null
-        const page = await api.nexusSearchMods(gameId, '', 'downloads', 0)
+        const page = await api.nexusSearchMods(gameId, '', 'downloads', 0, includeAdult, [], [])
         return page.meta.total
     }
     const workshopId = GAMES[gameId].workshopId
@@ -106,7 +121,7 @@ async function fetchCount(gameId: GameId, sourceId: string): Promise<number | nu
 function cachedCounts(gameId: GameId): Record<string, number | null> {
     const out: Record<string, number | null> = {}
     for (const s of sourcesForGame(gameId)) {
-        const hit = countCache.get(cacheKey(gameId, s.id))
+        const hit = countCache.get(cacheKey(gameId, s.id, includeAdultMods()))
         if (hit !== undefined) out[s.id] = hit
     }
     return out
@@ -131,6 +146,7 @@ export function SourceSelect({
     value: string
     onChange: (next: string) => void
 }) {
+    const includeAdult = useIncludeAdultMods()
     const sources = sourcesForGame(activeGame)
     const [counts, setCounts] = useState<Record<string, number | null>>(() =>
         cachedCounts(activeGame)
@@ -142,7 +158,7 @@ export function SourceSelect({
         for (const s of sourcesForGame(activeGame)) ensureCount(activeGame, s.id)
         sync()
         return unsubscribe
-    }, [activeGame])
+    }, [activeGame, includeAdult])
 
     // One source is nothing to choose, so it reads as a caption to the title, not a tab.
     if (sources.length === 1) {
@@ -150,7 +166,7 @@ export function SourceSelect({
         return (
             <div className={`flex flex-col justify-center px-4 shrink-0 ${TITLE_ROW_H}`}>
                 <span className="relative flex items-center gap-1.5 text-sm font-medium leading-tight text-text-muted">
-                    <SourceName id={s.id} />
+                    {SOURCE_LABELS[s.id] ?? s.id}
                 </span>
                 {/* With no count to show, the empty line would pin the name above the
                     title's center. The container keeps the row height either way. */}
@@ -173,21 +189,12 @@ export function SourceSelect({
                         key={s.id}
                         active={active}
                         onClick={() => onChange(s.id)}
-                        label={<SourceName id={s.id} />}
+                        label={SOURCE_LABELS[s.id] ?? s.id}
                         count={<SourceCount total={total} />}
                     />
                 )
             })}
         </div>
-    )
-}
-
-function SourceName({ id }: { id: string }) {
-    return (
-        <>
-            {SOURCE_LABELS[id] ?? id}
-            {isBetaSource(id) && <BetaBadge />}
-        </>
     )
 }
 

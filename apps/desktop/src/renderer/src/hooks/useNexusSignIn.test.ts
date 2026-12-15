@@ -113,4 +113,70 @@ describe('Nexus sign-in recovery', () => {
         expect(fourth.result.current.error).toBe('Access denied')
         expect(api.onNexusOAuthFailed).toHaveBeenCalledOnce()
     })
+
+    it('ignores a failure of the replaced attempt while the new one is starting', async () => {
+        let started: () => void = () => {}
+        vi.mocked(api.nexusOAuthStart).mockReturnValueOnce(
+            new Promise<void>((resolve) => (started = resolve))
+        )
+        const { result } = renderHook(useNexusSignIn)
+        let signing!: Promise<void>
+        act(() => {
+            signing = result.current.signIn()
+        })
+        act(() => vi.mocked(api.onNexusOAuthFailed).mock.calls[0]![0]('token exchange failed'))
+        expect(result.current.status).toBe('awaiting')
+        await act(async () => {
+            started()
+            await signing
+        })
+        act(() => vi.mocked(api.onNexusOAuthFailed).mock.calls[0]![0]('token exchange failed'))
+        expect(result.current.status).toBe('idle')
+    })
+    it('keeps the newest click waiting through an older click starting or failing', async () => {
+        const starts: { resolve: () => void; reject: (error: unknown) => void }[] = []
+        vi.mocked(api.nexusOAuthStart).mockImplementation(
+            () => new Promise<void>((resolve, reject) => starts.push({ resolve, reject }))
+        )
+        const { result } = renderHook(useNexusSignIn)
+        const failed = () => vi.mocked(api.onNexusOAuthFailed).mock.calls[0]![0]
+        let first!: Promise<void>
+        let second!: Promise<void>
+        act(() => {
+            first = result.current.signIn()
+            second = result.current.signIn()
+        })
+        await act(async () => {
+            starts[0]!.reject('could not open your browser')
+            await first
+        })
+        expect(result.current.status).toBe('awaiting')
+        act(() => failed()('token exchange failed'))
+        expect(result.current.status).toBe('awaiting')
+        await act(async () => {
+            starts[1]!.resolve()
+            await second
+        })
+        act(() => failed()('token exchange failed'))
+        expect(result.current.status).toBe('idle')
+    })
+
+    it('reports a failure of the newest attempt while an older click is still starting', async () => {
+        const starts: { resolve: () => void }[] = []
+        vi.mocked(api.nexusOAuthStart).mockImplementation(
+            () => new Promise<void>((resolve) => starts.push({ resolve }))
+        )
+        const { result } = renderHook(useNexusSignIn)
+        let second!: Promise<void>
+        act(() => {
+            void result.current.signIn()
+            second = result.current.signIn()
+        })
+        await act(async () => {
+            starts[1]!.resolve()
+            await second
+        })
+        act(() => vi.mocked(api.onNexusOAuthFailed).mock.calls[0]![0]('access was declined'))
+        expect(result.current.status).toBe('idle')
+    })
 })

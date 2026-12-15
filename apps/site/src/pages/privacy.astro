@@ -6,7 +6,7 @@ import { formatLastUpdated } from '../lib/legal'
 
 // Set to today when the wording below changes, and only then. bun check-legal-dates
 // enforces both directions.
-const LAST_UPDATED = '2026-11-02'
+const LAST_UPDATED = '2026-12-15'
 ---
 
 <BaseLayout
@@ -143,15 +143,17 @@ const LAST_UPDATED = '2026-11-02'
                     <li>
                         <strong>On Linux with no credential store:</strong> if no Secret Service
                         provider is running, Modrex falls back to storing both tokens in plain text
-                        in its configuration file (<code>~/.config/modrex/settings.json</code>),
-                        where other users of the same computer may be able to read them. Modrex
-                        shows a warning in Settings whenever this is the case. Installing and
-                        enabling gnome-keyring or KWallet and restarting Modrex moves the tokens
-                        into the credential store.
+                        in its settings file, where other users of the same computer may be able to
+                        read them. That file is <code>~/.local/share/modrex/settings.json</code> on
+                        most systems. Modrex shows a warning in Settings whenever this is the case.
+                        After you install and enable gnome-keyring or KWallet and restart Modrex,
+                        the tokens move into the credential store the next time Modrex uses your
+                        sign-in.
                     </li>
                     <li>
                         <strong>Removing it:</strong> signing out in Settings deletes both tokens
-                        from the credential store and from the settings file.
+                        from the credential store and from the settings file, and asks Nexus Mods to
+                        revoke them.
                     </li>
                 </ul>
                 <p>

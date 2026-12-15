@@ -29,10 +29,13 @@ export const commands = {
 	listModFiles: (modId: number) => __TAURI_INVOKE<FilePage>("list_mod_files", { modId }),
 	listModLinks: (modId: number) => __TAURI_INVOKE<LinkPage>("list_mod_links", { modId }),
 	listCategories: (gameId: number) => __TAURI_INVOKE<unknown>("list_categories", { gameId }),
-	nexusSearchMods: (gameId: string, query: string, sort: string, offset: number | null) => __TAURI_INVOKE<ModPage>("nexus_search_mods", { gameId, query, sort, offset }),
+	nexusSearchMods: (gameId: string, query: string, sort: string, offset: number | null, includeAdult: boolean, tags: TagFilter) => __TAURI_INVOKE<ModPage>("nexus_search_mods", { gameId, query, sort, offset, includeAdult, tags }),
+	/**  The tags a game's Nexus mods can be filtered by. */
+	nexusListTags: (gameId: string, includeAdult: boolean) => __TAURI_INVOKE<ModTag[]>("nexus_list_tags", { gameId, includeAdult }),
 	nexusGetModDetail: (gameId: string, modId: number) => __TAURI_INVOKE<ModDetail>("nexus_get_mod_detail", { gameId, modId }),
 	nexusListModFiles: (gameId: string, modId: number) => __TAURI_INVOKE<FilePage>("nexus_list_mod_files", { gameId, modId }),
-	nexusCheckInstalled: (gameId: string, modId: number, files: NexusInstalledFile[]) => __TAURI_INVOKE<NexusInstalledCheck>("nexus_check_installed", { gameId, modId, files }),
+	nexusInstalledMods: (gameId: string, modIds: number[]) => __TAURI_INVOKE<ModSummary[]>("nexus_installed_mods", { gameId, modIds }),
+	nexusCheckInstalled: (gameId: string, modId: number, fileIds: number[]) => __TAURI_INVOKE<NexusFileCheck[]>("nexus_check_installed", { gameId, modId, fileIds }),
 	/**
 	 *  Renderer-facing wrapper for a dropped file the user is about to install manually
 	 *  (e.g. from a picker UI) rather than through install_dropped_file's own automatic
@@ -42,7 +45,26 @@ export const commands = {
 	identifyDroppedArchive: (gameId: string, path: string) => __TAURI_INVOKE<NexusArchiveIdentity>("identify_dropped_archive", { gameId, path }),
 	nexusOauthStart: () => __TAURI_INVOKE<null>("nexus_oauth_start"),
 	nexusOauthSignedIn: () => __TAURI_INVOKE<boolean>("nexus_oauth_signed_in"),
-	nexusOauthSignOut: () => __TAURI_INVOKE<void>("nexus_oauth_sign_out"),
+	nexusOauthSignOut: () => __TAURI_INVOKE<null>("nexus_oauth_sign_out"),
+	/**  The signed-in account, read from the OIDC userinfo endpoint. */
+	nexusAccount: () => __TAURI_INVOKE<NexusAccount>("nexus_account"),
+	/**
+	 *  Hands the renderer the failures that happened before it listened. Call it only after
+	 *  the nxm:install-failed listener is registered. Later failures arrive as that event.
+	 */
+	takeEarlyNxmFailures: () => __TAURI_INVOKE<NxmInstallFailure[]>("take_early_nxm_failures"),
+	/**
+	 *  Hands the renderer the reviews that were staged before it listened. Call it only after
+	 *  the nxm:resource-review listener is registered. Later reviews arrive as that event.
+	 */
+	takeEarlyNxmReviews: () => __TAURI_INVOKE<NxmResourceReview[]>("take_early_nxm_reviews"),
+	/**
+	 *  Downloads a Nexus file without the website handoff, which Nexus allows only for
+	 *  Premium accounts. NeedsWebsite means Nexus refused the keyless link, and the caller
+	 *  falls back to the Mod Manager Download button. Started reports the rest of the install
+	 *  through the same nxm events as a website handoff.
+	 */
+	nexusInstallDirect: (gameId: string, modId: number, fileId: number) => __TAURI_INVOKE<DirectDownload>("nexus_install_direct", { gameId, modId, fileId }),
 	listTags: (gameId: number) => __TAURI_INVOKE<unknown>("list_tags", { gameId }),
 	secretStoreAvailable: () => __TAURI_INVOKE<boolean>("secret_store_available"),
 	setDiscordPresenceEnabled: (enabled: boolean) => __TAURI_INVOKE<void>("set_discord_presence_enabled", { enabled }),
@@ -414,6 +436,8 @@ export type DetectedInstall = {
 	launcher: string,
 	gamePath: string,
 };
+
+export type DirectDownload = "started" | "needsWebsite";
 
 export type ExportedProfileShare = {
 	fileText: string,
@@ -922,6 +946,8 @@ export type ModDetail = {
 	desc: string,
 	short_desc: string,
 	legacy_markup: boolean,
+	adult_content?: boolean | null,
+	thumbnail_blurred_url?: string | null,
 	version: string,
 	downloads: number,
 	likes: number,
@@ -948,6 +974,7 @@ export type ModDetail = {
 	instructs_template: InstructsTemplate | null,
 	tags: ModTag[],
 	members: ModMember[],
+	nexus_requirements?: NexusRequirement[],
 };
 
 /**
@@ -1054,17 +1081,17 @@ export type ModPage = {
 	meta: PageMeta,
 };
 
-/**
- *  A mod as a listing returns it. Version/default-download and the richer detail fields
- *  are deliberately absent because the listing endpoint does not guarantee them.
- */
+/**  Listing metadata. A display version never authorizes an update. */
 export type ModSummary = {
+	display_version?: string | null,
 	id: number,
 	name: string,
 	desc: string,
 	short_desc: string,
 	/**  ModWorkshop parser_version 1, which mixes BBCode into markdown. */
 	legacy_markup: boolean,
+	adult_content?: boolean | null,
+	thumbnail_blurred_url?: string | null,
 	downloads: number,
 	likes: number,
 	views: number,
@@ -1132,6 +1159,14 @@ export type NewsResult = {
 	totalPages: number,
 };
 
+/**  The signed-in account as the OIDC userinfo endpoint describes it. */
+export type NexusAccount = {
+	membership: NexusMembership,
+	name: string | null,
+	/**  An https URL, the only kind the renderer puts in an img src. */
+	avatar: string | null,
+};
+
 /**
  *  What identifying a dropped archive against Nexus produced. Returned in the Ok
  *  channel, mirroring InstallOutcome (mods/mod.rs), so the renderer handles every
@@ -1159,7 +1194,9 @@ export type NexusFileCheck = {
 	update: NexusFileUpdate,
 };
 
-export type NexusFileUpdate = { status: "current" } | { status: "replaced"; fileId: number; version: string } | { status: "unknown" };
+export type NexusFileUpdate = 
+/**  Still listed as an optional, update or miscellaneous file, with no successor. */
+{ status: "current" } | { status: "replaced"; fileId: number; version: string } | { status: "unknown" };
 
 export type NexusHashMatch = {
 	modId: number,
@@ -1170,15 +1207,37 @@ export type NexusHashMatch = {
 	fileSize: number,
 };
 
-export type NexusInstalledCheck = {
-	detail: ModDetail,
-	files: NexusFileCheck[],
+export type NexusMembership = "premium" | "free";
+
+/**
+ *  A mod or page a Nexus mod lists as required. Its ids stay out of ModDependency, whose
+ *  ids every dependency check reads as ModWorkshop ids.
+ */
+export type NexusRequirement = {
+	/**  The required Nexus mod when it belongs to the same game, None otherwise. */
+	mod_id: number | null,
+	name: string,
+	/**  The page of a requirement hosted outside Nexus. */
+	url: string | null,
+	/**  A Nexus mod of another game, which has no page in this game to open. */
+	other_game: boolean,
+	notes: string | null,
 };
 
-/**  An installed Nexus file and the mod version recorded for it. */
-export type NexusInstalledFile = {
+export type NxmInstallFailure = {
+	gameId: string | null,
+	modId: number | null,
+	fileId: number | null,
+	message: string,
+	linkRejected: boolean,
+};
+
+/**  A Nexus download staged for a resource review, which installs nothing until reviewed. */
+export type NxmResourceReview = {
+	gameId: string,
+	modId: number,
 	fileId: number,
-	version: string,
+	reviewHandle: string,
 };
 
 export type PageMeta = {
@@ -1531,6 +1590,12 @@ export type StorageUsage = {
 	news: number,
 };
 
+/**  Tag names a search requires and tag names it rules out. */
+export type TagFilter = {
+	include: string[],
+	exclude: string[],
+};
+
 export type ThumbnailSize = "small" | "card" | "full";
 
 export type TopLevelItem = { type: "folder"; id: string } | { type: "mod"; id: string };
@@ -1563,11 +1628,7 @@ export type UpdateChannel = "stable" | "nightly";
 /**
  *  Whether a mod's installed version can be compared against the remote one.
  * 
- *  Kept out of the version string deliberately. Sentinel values like "unknown" and
- *  "outdated" only work while no source publishes them as a real version, and they force
- *  every reader to know the full sentinel set. Per-source semantics do not fit one
- *  overloaded string either: Nexus search returns no version at all, and Steam Workshop
- *  has update timestamps rather than versions.
+ *  A source may publish a literal version named "unknown" or "outdated".
  */
 export type UpdateStatus = 
 /**  version holds a real, comparable value. */

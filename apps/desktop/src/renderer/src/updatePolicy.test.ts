@@ -56,20 +56,26 @@ it('requires a fresh, explicit remote version and a comparable installed version
     ).toEqual([installed])
 })
 
-it('offers a Nexus update only for an installed file its update chain replaced', () => {
+it('does not use a Browse version as an installed observation', () => {
+    const summaries = new Map([[1, { display_version: '3.11' } as ModSummary]])
+    expect(updatableMods([installed], new Map(), summaries, noNexus)).toEqual([])
+})
+
+it('uses version fallback for an unknown successor and accepts same-version replacements', () => {
     const nexus = { ...installed, source: 'nexus', fileRemoteId: '10', fileId: undefined }
     const versions = new Map<number, VersionState>([[1, { status: 'known', version: 'second' }]])
     const checks = (update: NexusFileCheck['update']) => new Map([[1, [{ fileId: 10, update }]]])
-    expect(updatableMods([nexus], versions, noSummaries, checks({ status: 'current' }))).toEqual([])
+    const same = new Map<number, VersionState>([[1, { status: 'known', version: nexus.version }]])
+    expect(updatableMods([nexus], same, noSummaries, checks({ status: 'unknown' }))).toEqual([])
     expect(updatableMods([nexus], versions, noSummaries, checks({ status: 'unknown' }))).toEqual([
         nexus,
     ])
     expect(
         updatableMods(
             [nexus],
-            versions,
+            same,
             noSummaries,
-            checks({ status: 'replaced', fileId: 11, version: 'second' })
+            checks({ status: 'replaced', fileId: 11, version: nexus.version })
         )
     ).toEqual([nexus])
 })
@@ -217,4 +223,28 @@ it('skips mods whose installed version is already current', () => {
     expect(resolveUpdateTarget([installed], { ...detail, version: '' }, [file(10)]).status).toBe(
         'unchanged'
     )
+})
+
+it('skips a replacement that is already installed and a file Nexus lists as current', () => {
+    const nexus = { ...installed, source: 'nexus', fileRemoteId: '10', fileId: undefined }
+    const newer = { ...nexus, uid: 'two', fileRemoteId: '11', version: 'second' }
+    const versions = new Map<number, VersionState>([[1, { status: 'known', version: 'second' }]])
+    const replaced = new Map([
+        [
+            1,
+            [
+                {
+                    fileId: 10,
+                    update: { status: 'replaced' as const, fileId: 11, version: 'second' },
+                },
+            ],
+        ],
+    ])
+    expect(updatableMods([nexus, newer], versions, noSummaries, replaced)).toEqual([])
+    // A page newer than both files updates the installed replacement, not the old file.
+    const third = new Map<number, VersionState>([[1, { status: 'known', version: 'third' }]])
+    expect(updatableMods([nexus, newer], third, noSummaries, replaced)).toEqual([newer])
+    expect(updatableMods([nexus], versions, noSummaries, replaced)).toEqual([nexus])
+    const current = new Map([[1, [{ fileId: 10, update: { status: 'current' as const } }]]])
+    expect(updatableMods([nexus], versions, noSummaries, current)).toEqual([])
 })

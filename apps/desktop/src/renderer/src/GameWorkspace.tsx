@@ -211,11 +211,11 @@ export function GameWorkspace({
         [openDetail]
     )
 
-    const pushDetail = useCallback((modId: number) => {
+    const pushDetail = useCallback((modId: number, source?: 'nexus') => {
         setDetailStack((prev) => {
-            const existingIndex = prev.findIndex((d) => d.modId === modId && !d.source)
+            const existingIndex = prev.findIndex((d) => d.modId === modId && d.source === source)
             if (existingIndex !== -1) return prev.slice(0, existingIndex + 1)
-            return [...prev, { modId }]
+            return [...prev, { modId, source }]
         })
     }, [])
 

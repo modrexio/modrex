@@ -1,4 +1,4 @@
-import type { ModFolder } from './bindings'
+import type { ModFolder, NexusRequirement } from './bindings'
 
 export interface ModImage {
     id: number
@@ -46,28 +46,24 @@ export interface ModMember {
 export interface ModTag {
     id: number
     name: string
+    // Empty for a Nexus tag, which has no color of its own.
     color: string
 }
 
 /**
- * A mod as a LIST returns it. Both browse results and the bulk installed-metadata
- * refresh produce this shape. It contains only fields the listing endpoint currently
- * guarantees; version, default download, images, banner, dependencies,
- * instructs_template and tags belong to other contracts.
- *
- * Must stay structurally identical to the generated ModSummary in bindings.ts. api.ts
- * assigns the command result to it WITHOUT a cast, so any drift is a compile error there.
- * Nullable fields are written | null rather than optional because Rust Option exports that
- * way, and loosening them to ?: breaks that check rather than fixing anything.
- *
+ * Browse and installed metadata match the generated ModSummary. A Nexus
+ * display_version is a label only. Update checks own version observations.
  * Mod adds required detail-only fields, so a summary cannot be used as a complete detail.
  */
 export interface ModSummary {
+    display_version?: string | null
     id: number
     name: string
     desc: string
     short_desc: string
     legacy_markup: boolean
+    adult_content?: boolean | null
+    thumbnail_blurred_url?: string | null
     downloads: number
     likes: number
     views: number
@@ -114,6 +110,7 @@ export interface Mod extends ModSummary {
     instructs_template: InstructsTemplate | null
     tags: ModTag[]
     members: ModMember[]
+    nexus_requirements?: NexusRequirement[]
 }
 
 export interface ModLink {
@@ -159,7 +156,14 @@ export type { GameId, GameSpec } from '@modrex/games'
 
 // Wire types owned by the Rust side and generated into bindings.ts; re-exported
 // here so renderer code keeps one import path for shared shapes.
-export type { ModFolder, TopLevelItem, IndexModFile, NewsItem, NewsResult } from './bindings'
+export type {
+    ModFolder,
+    NexusRequirement,
+    TopLevelItem,
+    IndexModFile,
+    NewsItem,
+    NewsResult,
+} from './bindings'
 export type { IdentityConfidence, IdentityEvidence, ModIdentity } from './bindings'
 
 import type { IdentityConfidence, IdentityEvidence } from './bindings'

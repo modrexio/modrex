@@ -15,6 +15,9 @@ interface InstallOperationBase {
     error?: string
     archiveHandle?: string
     reviewHandle?: string
+    // Set when a website link started the install with no request from Modrex, so no
+    // install row on screen is waiting for it.
+    unrequested?: true
 }
 
 type InstallPhase = 'awaitingNexus' | 'preparing' | 'installing' | 'review' | 'failed'
@@ -107,6 +110,23 @@ export function useSourceInstallError(gameId: string, source: string): string | 
         (values: readonly InstallOperation[]) =>
             values.find((operation) => operation.target.source === source && operation.error)
                 ?.error,
+        [source]
+    )
+    return useInstallSelection(gameId, select)
+}
+
+export function useFailedSourceInstall(
+    gameId: string,
+    source: string
+): InstallOperation | undefined {
+    const select = useCallback(
+        (values: readonly InstallOperation[]) =>
+            values.find(
+                (operation) =>
+                    operation.target.source === source &&
+                    operation.phase === 'failed' &&
+                    operation.error
+            ),
         [source]
     )
     return useInstallSelection(gameId, select)
@@ -271,7 +291,12 @@ export function acceptNexusInstall(target: InstallTarget): InstallOperation {
         updateInstall(awaiting.id, { target, phase: 'preparing' })
         return { ...awaiting, target, phase: 'preparing' }
     }
-    const operation: InstallOperation = { id: ++nextId, target, phase: 'preparing' }
+    const operation: InstallOperation = {
+        id: ++nextId,
+        target,
+        phase: 'preparing',
+        unrequested: true,
+    }
     publish(target.gameId, [
         ...current.filter(
             (value) =>

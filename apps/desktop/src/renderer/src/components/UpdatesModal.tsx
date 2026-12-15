@@ -1,14 +1,13 @@
 import { ScrollArea } from './ScrollArea'
 import { useRef, useState } from 'react'
 import { error as logError } from '@tauri-apps/plugin-log'
-import { Image as ImageIcon } from 'lucide-react'
 import { Button } from './ui/Button'
 import { Dialog, DialogHeader } from './Dialog'
 import { t } from '../i18n'
 import type { GameId, InstalledMod, Mod, ModFile, ModSummary } from '../../../shared/types'
 import { api } from '../api'
-import { useThumbnail } from '../hooks/useThumbnail'
-import NexusIcon from '../../../../assets/icons/nexusmods.svg?react'
+import { startNexusDownload } from '../nexusDownload'
+import { SmallModThumbnail } from './RestrictedThumbnail'
 import type { InstallOutcome } from '../api'
 import { computeAutoUpdateSelection, installZipPickerEntries } from './ZipPickerModal'
 import type { ZipMultiPakPayload } from './ZipPickerModal'
@@ -23,6 +22,8 @@ import { UpdateFileModal } from './UpdateFileModal'
 
 interface Props {
     updateVersions: ReadonlyMap<number, string>
+    // The exact Nexus file to install per record, when a replacement chain names one.
+    nexusUpdateFiles: ReadonlyMap<number, number>
     updatable: InstalledMod[]
     modData: Map<number, ModSummary>
     installed: InstalledMod[]
@@ -68,10 +69,6 @@ function UpdateModalRow({
     onOpenDetail: () => void
     onUpdate: () => void
 }) {
-    // useThumbnail passes an absolute URL (Nexus's picture_url) through untouched,
-    // unlike a bare THUMBNAIL_BASE_URL concatenation, which would have doubled up
-    // into a broken URL for any Nexus mod that actually has a picture.
-    const thumbSrc = useThumbnail(mod.thumbnail?.file)
     const installation = useModInstall(
         gameId,
         ins.source === 'nexus' ? 'nexus' : 'modworkshop',
@@ -87,21 +84,11 @@ function UpdateModalRow({
                 onChange={onToggle}
                 className="w-4 h-4 shrink-0 cursor-pointer disabled:cursor-not-allowed"
             />
+            <SmallModThumbnail mod={mod} source={ins.source} />
             <button
                 onClick={onOpenDetail}
                 className="flex items-center gap-3 min-w-0 flex-1 text-left hover:opacity-80 transition-opacity"
             >
-                {thumbSrc ? (
-                    <img src={thumbSrc} alt="" className="w-9 h-9 rounded object-cover shrink-0" />
-                ) : (
-                    <div className="w-9 h-9 rounded bg-surface-active shrink-0 flex items-center justify-center">
-                        {ins.source === 'nexus' ? (
-                            <NexusIcon className="w-4 h-4 text-text-subtle" />
-                        ) : (
-                            <ImageIcon className="w-4 h-4 text-text-subtle" aria-hidden="true" />
-                        )}
-                    </div>
-                )}
                 <div className="min-w-0">
                     <div className="text-sm font-medium truncate">{mod.name}</div>
                     <div className="text-xs text-text-subtle">
@@ -133,6 +120,7 @@ function UpdateModalRow({
 
 export function UpdatesModal({
     updateVersions,
+    nexusUpdateFiles,
     updatable,
     modData,
     installed,
@@ -241,7 +229,7 @@ export function UpdatesModal({
         setUpdateError(null)
         try {
             if (nexusUrl) {
-                await api.requestNexusDownload(gameId, remoteId, nexusUrl)
+                await startNexusUpdate(ins, remoteId, nexusUrl)
                 return
             }
             const outcome = await installUpdate(ins, gamePath)
@@ -256,6 +244,14 @@ export function UpdatesModal({
         } finally {
             setLoadingMod(null)
         }
+    }
+
+    // A known replacement starts that file, in Modrex with Premium and through its own
+    // Mod Manager Download link otherwise. Without one the user picks on the Files page.
+    function startNexusUpdate(ins: InstalledMod, remoteId: number, filesUrl: string) {
+        const fileId = nexusUpdateFiles.get(ins.id)
+        if (fileId === undefined) return api.requestNexusDownload(gameId, remoteId, filesUrl)
+        return startNexusDownload(gameId, remoteId, `${filesUrl}&file_id=${fileId}&nmm=1`, fileId)
     }
 
     function reportFailure(error: unknown) {
@@ -276,7 +272,7 @@ export function UpdatesModal({
             if (!Number.isFinite(remoteId) || remoteId <= 0) continue
             try {
                 if (nexusUrl) {
-                    await api.requestNexusDownload(gameId, remoteId, nexusUrl)
+                    await startNexusUpdate(ins, remoteId, nexusUrl)
                     setUpdateProgress((prev) => prev && { done: prev.done + 1, total: prev.total })
                     continue
                 }

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { api } from '../api'
+import { describeNexusError } from '../nexusErrors'
 
 export type NexusSignInStatus = 'idle' | 'awaiting' | 'finishing' | 'interrupted'
 
@@ -10,6 +11,12 @@ let snapshot: { status: NexusSignInStatus; error: string | null } = {
 const listeners = new Set<() => void>()
 let stopListening: (() => void) | undefined
 let focusTimer: ReturnType<typeof setTimeout> | undefined
+// The newest click's start call. A failure sent while it is on its way to the backend
+// belongs to an attempt that click replaces, and once the backend has the new attempt it
+// drops failures of older ones itself. Older clicks still pending say nothing about the
+// attempt the user is now waiting on, so neither their wait nor their failure counts.
+let latestStart = 0
+let latestStarting = false
 
 function update(status: NexusSignInStatus, error: string | null = null) {
     clearTimeout(focusTimer)
@@ -32,7 +39,9 @@ function subscribe(listener: () => void) {
         const offCallbackReceived = api.onNexusOAuthCallbackReceived(() => {
             update('finishing', snapshot.error)
         })
-        const offFailed = api.onNexusOAuthFailed((message) => update('idle', message))
+        const offFailed = api.onNexusOAuthFailed((message) => {
+            if (!latestStarting) update('idle', describeNexusError(message))
+        })
         const offSignedIn = api.onNexusOAuthSignedIn(() => update('idle'))
         window.addEventListener('focus', onFocus)
         stopListening = () => {
@@ -53,11 +62,15 @@ function getSnapshot() {
 }
 
 async function signIn() {
+    const start = ++latestStart
     update('awaiting')
+    latestStarting = true
     try {
         await api.nexusOAuthStart()
     } catch (error) {
-        update('idle', String(error))
+        if (start === latestStart) update('idle', describeNexusError(error))
+    } finally {
+        if (start === latestStart) latestStarting = false
     }
 }
 

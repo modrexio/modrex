@@ -839,6 +839,8 @@ fn sample_nexus_detail() -> crate::commands::domain::ModDetail {
         desc: String::new(),
         short_desc: String::new(),
         legacy_markup: false,
+        adult_content: Some(false),
+        thumbnail_blurred_url: None,
         version: "1.8".to_string(),
         downloads: 0,
         likes: 0,
@@ -874,6 +876,7 @@ fn sample_nexus_detail() -> crate::commands::domain::ModDetail {
         instructs_template: None,
         tags: vec![],
         members: vec![],
+        nexus_requirements: vec![],
     }
 }
 
@@ -7674,6 +7677,44 @@ fn a_failed_companion_copy_removes_only_what_that_attempt_created() {
 
     assert!(err.contains("could not copy"), "unexpected message: {err}");
     assert!(!dest.exists(), "the partial copy must be cleaned up");
+}
+
+#[test]
+fn a_pak_copied_over_an_iostore_set_removes_the_companions_it_does_not_ship() {
+    let dir = TempDir::new().unwrap();
+    let dest = dir.path().join("TestMod.pak");
+    for name in ["TestMod.pak", "TestMod.ucas", "TestMod.utoc"] {
+        fs::write(dir.path().join(name), b"old").unwrap();
+    }
+    let src = TempDir::new().unwrap();
+    let pak = src.path().join("TestMod.pak");
+    fs::write(&pak, b"new").unwrap();
+
+    super::install::copy_file_with_sidecars(&pak, &dest, "pak", &["ucas", "utoc"]).unwrap();
+
+    assert_eq!(fs::read(&dest).unwrap(), b"new");
+    assert!(!dir.path().join("TestMod.ucas").exists());
+    assert!(!dir.path().join("TestMod.utoc").exists());
+}
+
+#[test]
+fn a_companion_that_will_not_go_stops_the_copy_before_the_pak_changes() {
+    let dir = TempDir::new().unwrap();
+    let dest = dir.path().join("TestMod.pak");
+    fs::write(&dest, b"old").unwrap();
+    let stuck = dir.path().join("TestMod.ucas");
+    fs::create_dir_all(&stuck).unwrap();
+    let src = TempDir::new().unwrap();
+    let pak = src.path().join("TestMod.pak");
+    fs::write(&pak, b"new").unwrap();
+
+    let err = super::install::copy_file_with_sidecars(&pak, &dest, "pak", &["ucas"]).unwrap_err();
+
+    assert!(
+        err.contains("could not remove the old"),
+        "unexpected message: {err}"
+    );
+    assert_eq!(fs::read(&dest).unwrap(), b"old");
 }
 
 // Nothing puts a deleted file back, so a companion that will not go is reported rather than

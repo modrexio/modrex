@@ -1,13 +1,16 @@
 import { ScrollArea } from './ScrollArea'
 import * as Popover from '@radix-ui/react-popover'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Tag as TagIcon, ChevronDown, Plus, Minus, X } from 'lucide-react'
 import type { ModTag } from '../../../shared/types'
 import { Tooltip } from './Tooltip'
 import { SearchClearButton } from './ui/SearchClearButton'
+import { TagChip } from './ui/TagChip'
 import { t } from '../i18n'
 
 const MAX_PER_BUCKET = 10
+// Kept clear between the list and the window edge.
+const EDGE_GAP = 8
 
 type TagState = 'neutral' | 'include' | 'exclude'
 
@@ -20,6 +23,8 @@ interface Props {
 
 export function TagFilter({ tags, include, exclude, onChange }: Props) {
     const [search, setSearch] = useState('')
+    const triggerRef = useRef<HTMLButtonElement>(null)
+    const [room, setRoom] = useState<number | null>(null)
     const selectedCount = include.length + exclude.length
 
     const stateOf = (id: number): TagState =>
@@ -47,8 +52,20 @@ export function TagFilter({ tags, include, exclude, onChange }: Props) {
     const active = selectedCount > 0
 
     return (
-        <Popover.Root>
+        <Popover.Root
+            onOpenChange={(open) => {
+                // Radix shifts a list that runs past the window edge, which pulls it off
+                // the button's left edge. Capping its width to the room keeps it there.
+                if (open)
+                    setRoom(
+                        window.innerWidth -
+                            triggerRef.current!.getBoundingClientRect().left -
+                            EDGE_GAP
+                    )
+            }}
+        >
             <Popover.Trigger
+                ref={triggerRef}
                 className={`group text-sm px-3 py-1.5 rounded bg-surface-hover border flex items-center gap-2 hover:bg-surface-active transition-colors whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 ${active ? 'border-accent text-accent' : 'border-border text-text'}`}
             >
                 <span className="flex items-center gap-1.5">
@@ -73,7 +90,8 @@ export function TagFilter({ tags, include, exclude, onChange }: Props) {
                 <Popover.Content
                     align="start"
                     sideOffset={4}
-                    className="z-50 w-fit min-w-[var(--radix-popover-trigger-width)] max-w-[24rem] flex flex-col max-h-[360px] bg-surface-raised border border-border rounded shadow-lg text-text origin-(--radix-popover-content-transform-origin) data-[state=open]:animate-overlay-in data-[state=closed]:animate-overlay-out"
+                    style={{ maxWidth: room === null ? '24rem' : `min(24rem, ${room}px)` }}
+                    className="z-50 w-fit min-w-[var(--radix-popover-trigger-width)] flex flex-col max-h-[360px] bg-surface-raised border border-border rounded shadow-lg text-text origin-(--radix-popover-content-transform-origin) data-[state=open]:animate-overlay-in data-[state=closed]:animate-overlay-out"
                 >
                     <div className="p-2 border-b border-border flex items-center gap-2">
                         <div className="relative flex-1 min-w-0">
@@ -128,16 +146,10 @@ export function TagFilter({ tags, include, exclude, onChange }: Props) {
                                                 <span className="w-1.5 h-1.5 rounded-full bg-text-subtle" />
                                             )}
                                         </span>
-                                        <span
-                                            className="text-sm px-2.5 py-0.5 rounded-[calc(14px*var(--modrex-radius-scale))] border"
-                                            style={{
-                                                borderColor: tag.color + '80',
-                                                color: tag.color,
-                                                backgroundColor: tag.color + '18',
-                                            }}
-                                        >
-                                            {tag.name}
-                                        </span>
+                                        <TagChip
+                                            tag={tag}
+                                            className="text-sm px-2.5 rounded-[calc(14px*var(--modrex-radius-scale))]"
+                                        />
                                     </button>
                                 )
                             })

@@ -1376,6 +1376,21 @@ pub(crate) fn nexus_completion(app: &AppHandle, handle: &str) -> Option<NexusCom
         .and_then(nexus_completion_of)
 }
 
+/// Whether a Nexus file has a review open, which another download of that file would
+/// replace in the renderer while this one still holds its staged files.
+pub(crate) fn nexus_review_open(app: &AppHandle, game_id: &str, mod_id: u32, file_id: u32) -> bool {
+    reviews(app)
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .filter(|review| review.issued.elapsed() <= REVIEW_TTL)
+        .filter_map(nexus_completion_of)
+        .any(|open| {
+            open.game_id == game_id && open.mod_id == mod_id && open.file_id == i64::from(file_id)
+        })
+}
+
 /// Installs reviewed selections and retains the review after failure.
 /// A movie pack applied before a later preset fails remains installed.
 pub(crate) async fn install_reviewed(

@@ -39,7 +39,6 @@ static RATE_REMAINING: AtomicI64 = AtomicI64::new(-1);
 const LOW_REMAINING_THRESHOLD: i64 = 5;
 const LOW_REMAINING_PAUSE: Duration = Duration::from_secs(3);
 
-// Shared with the Nexus client, which reads its own quota header name.
 pub(crate) fn parse_remaining_header(headers: &HeaderMap, name: &str) -> Option<i64> {
     headers
         .get(name)
@@ -118,13 +117,15 @@ pub(crate) fn describe_request_error(error: &reqwest::Error) -> String {
     description
 }
 
-fn retryable_status(status: StatusCode) -> bool {
+pub(super) const MAX_RETRIES: u64 = 2;
+
+pub(super) fn retryable_status(status: StatusCode) -> bool {
     status == StatusCode::REQUEST_TIMEOUT
         || status == StatusCode::TOO_MANY_REQUESTS
         || status.is_server_error()
 }
 
-fn retry_delay(headers: &HeaderMap, attempt: u64) -> Duration {
+pub(super) fn retry_delay(headers: &HeaderMap, attempt: u64) -> Duration {
     if let Some(seconds) = headers
         .get("retry-after")
         .and_then(|value| value.to_str().ok())
@@ -191,7 +192,7 @@ async fn get_json(
     }
     let client = http_client();
 
-    for attempt in 0u64..3 {
+    for attempt in 0..=MAX_RETRIES {
         // Bucket refills during backoff sleep, so this is usually instant on retry.
         let wait = rate_limiter()
             .lock()
@@ -219,7 +220,7 @@ async fn get_json(
             .await;
         let res = match response {
             Ok(response) => response,
-            Err(error) if attempt < 2 => {
+            Err(error) if attempt < MAX_RETRIES => {
                 let error = describe_request_error(&error);
                 log::warn!("ModWorkshop request failed, retrying: {error}");
                 drop(_permit);
@@ -234,7 +235,7 @@ async fn get_json(
         }
 
         if retryable_status(res.status()) {
-            if attempt == 2 {
+            if attempt == MAX_RETRIES {
                 return Err(format!("modworkshop API {}: {}", res.status(), path).into());
             }
             let delay = retry_delay(res.headers(), attempt);

@@ -47,11 +47,7 @@ fn default_source() -> String {
 
 /// Whether a mod's installed version can be compared against the remote one.
 ///
-/// Kept out of the version string deliberately. Sentinel values like "unknown" and
-/// "outdated" only work while no source publishes them as a real version, and they force
-/// every reader to know the full sentinel set. Per-source semantics do not fit one
-/// overloaded string either: Nexus search returns no version at all, and Steam Workshop
-/// has update timestamps rather than versions.
+/// A source may publish a literal version named "unknown" or "outdated".
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum UpdateStatus {
