@@ -527,3 +527,15 @@ fn several_mod_pages_in_a_row_do_not_wait_for_the_rate_limiter() {
     }
     assert!(bucket.consume() > Duration::ZERO);
 }
+
+#[test]
+fn mod_pages_load_in_time_after_update_checks_spent_the_burst() {
+    let requests_per_page = 4;
+    let mut bucket = TokenBucket::new(RATE_BURST, RATE_PER_SEC);
+    for _ in 0..RATE_BURST as usize {
+        bucket.consume();
+    }
+    for _ in 0..3 * requests_per_page {
+        assert!(bucket.consume() < OPTIONAL_PART_DEADLINE);
+    }
+}
