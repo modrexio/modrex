@@ -102,19 +102,7 @@ export function ModCard({
                     <h3 className="text-sm font-semibold leading-[20px] line-clamp-2 group-hover:text-accent-bright transition-colors">
                         {mod.name}
                     </h3>
-                    <p className="flex gap-2 text-xs leading-4 text-text-muted">
-                        <span className={mod.display_version ? 'truncate' : undefined}>
-                            {mod.user.name}
-                        </span>
-                        {mod.display_version && (
-                            <span
-                                className="ml-auto max-w-1/2 shrink-0 truncate"
-                                title={mod.display_version}
-                            >
-                                {mod.display_version}
-                            </span>
-                        )}
-                    </p>
+                    <p className="text-xs leading-4 text-text-muted">{mod.user.name}</p>
                     {locationNote && (
                         <p className="text-xs leading-4 text-text-subtle truncate">
                             {locationNote}

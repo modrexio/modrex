@@ -87,9 +87,9 @@ it('keeps the presence label for a loader with no record', () => {
     expect(screen.queryByRole('button', { name: t('common.install') })).toBeNull()
 })
 
-it('shows the Nexus page version alongside the author', () => {
+it('shows the author and no version, which only feeds update checks', () => {
     renderCard(undefined, { ...mod, display_version: '3.11' })
-    expect(screen.getByText('3.11')).toBeTruthy()
+    expect(screen.queryByText('3.11')).toBeNull()
     expect(screen.getByText('Nadz')).toBeTruthy()
 })
 
