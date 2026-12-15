@@ -18,12 +18,26 @@ interface NexusObservation {
     state: VersionState
     checkedAt: number
     files: NexusFileCheck[]
+    // The installed files it was made for. Until the effect replaces it, a mounted hook
+    // still holds the observation of files that have since changed on disk.
+    fileSet: string
+}
+
+// Every installed file of one Nexus mod, in a stable order. The records of one mod share
+// an id, and the installed list can change order without changing what is installed.
+function nexusFileSet(installed: InstalledMod[], id: number): string {
+    return installed
+        .filter((mod) => mod.source === 'nexus' && mod.id === id)
+        .map((mod) => nexusFileId(mod) ?? 0)
+        .sort((a, b) => a - b)
+        .join(',')
 }
 
 function readInstalledMeta(installed: InstalledMod[], gameId: GameId) {
     const attempted = new Map<number, number>()
     const initial = new Map<number, ModSummary>()
     const initialNexusVersions = new Map<number, NexusObservation>()
+    const unchecked = new Set<number>()
     for (const mod of installed) {
         const nexusEntry =
             mod.source === 'nexus'
@@ -38,14 +52,22 @@ function readInstalledMeta(installed: InstalledMod[], gameId: GameId) {
         initial.set(mod.id, entry.mod)
         if (
             !initialNexusVersions.has(mod.id) &&
+            !unchecked.has(mod.id) &&
             Date.now() - entry.fetchedAt < INSTALLED_META_TTL_MS
         ) {
             attempted.set(mod.id, entry.fetchedAt)
         }
         if (nexusEntry) {
             const id = nexusFileId(mod)
-            if (id !== undefined && !nexusEntry.files.some((file) => file.fileId === id))
+            // A file the cached checks do not cover waits for its own check. Compared with
+            // the page version alone, a current optional file would read as outdated.
+            if (id !== undefined && !nexusEntry.files.some((file) => file.fileId === id)) {
                 attempted.delete(mod.id)
+                unchecked.add(mod.id)
+                initialNexusVersions.delete(mod.id)
+                continue
+            }
+            if (unchecked.has(mod.id)) continue
             const state: VersionState =
                 nexusEntry.mod.version === ''
                     ? { status: 'unversioned' }
@@ -54,6 +76,7 @@ function readInstalledMeta(installed: InstalledMod[], gameId: GameId) {
                 state,
                 checkedAt: nexusEntry.fetchedAt,
                 files: nexusEntry.files,
+                fileSet: nexusFileSet(installed, mod.id),
             })
         }
     }
@@ -133,7 +156,12 @@ export function useModData(
                               ? { status: 'unversioned' }
                               : { status: 'known', version }
                     setNexusVersions((previous) =>
-                        new Map(previous).set(ins.id, { state, checkedAt: Date.now(), files })
+                        new Map(previous).set(ins.id, {
+                            state,
+                            checkedAt: Date.now(),
+                            files,
+                            fileSet: nexusFileSet(installed, ins.id),
+                        })
                     )
                 }
             }
@@ -196,7 +224,10 @@ export function useModData(
     const versions = new Map<number, VersionState>()
     for (const mod of workshop)
         versions.set(mod.id, remoteVersions.get(Number(mod.remoteId)) ?? { status: 'pending' })
-    for (const [id, entry] of nexusVersions) {
+    const observations = [...nexusVersions].filter(
+        ([id, entry]) => entry.fileSet === nexusFileSet(installed, id)
+    )
+    for (const [id, entry] of observations) {
         const state = entry.state
         versions.set(
             id,
@@ -207,7 +238,7 @@ export function useModData(
         )
     }
     const nexusFiles = new Map<number, NexusFileCheck[]>()
-    for (const [id, entry] of nexusVersions) {
+    for (const [id, entry] of observations) {
         if (entry.files.length) nexusFiles.set(id, entry.files)
     }
     const updatable = updatableMods(installed, versions, modData, nexusFiles)
