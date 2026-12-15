@@ -624,9 +624,17 @@ export const api = {
         query: string,
         sort: string,
         offset: number,
-        includeAdult: boolean
+        includeAdult: boolean,
+        includeTags: string[],
+        excludeTags: string[]
     ): Promise<Paginated<ModSummary>> {
-        return commands.nexusSearchMods(gameId, query, sort, offset, includeAdult)
+        return commands.nexusSearchMods(gameId, query, sort, offset, includeAdult, {
+            include: includeTags,
+            exclude: excludeTags,
+        })
+    },
+    nexusListTags(gameId: string, includeAdult: boolean): Promise<ModTag[]> {
+        return commands.nexusListTags(gameId, includeAdult)
     },
     nexusGetModDetail(gameId: string, modId: number): Promise<Mod> {
         return commands.nexusGetModDetail(gameId, modId)

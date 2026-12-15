@@ -42,6 +42,7 @@ fn ipc_builder() -> tauri_specta::Builder<tauri::Wry> {
             commands::api::list_categories,
             // nexus
             commands::nexus::nexus_search_mods,
+            commands::nexus::nexus_list_tags,
             commands::nexus::nexus_get_mod_detail,
             commands::nexus::nexus_list_mod_files,
             commands::nexus::nexus_installed_mods,

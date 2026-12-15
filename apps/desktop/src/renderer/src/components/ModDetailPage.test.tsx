@@ -452,3 +452,68 @@ it.each([
     const image = container.querySelector(`img[src="${file}"]`)!
     expect(image.classList.contains('blur-xl')).toBe(blurred)
 })
+
+describe('Nexus detail extras', () => {
+    const nexusMod: Mod = {
+        ...mod,
+        user: {
+            ...mod.user,
+            avatar: 'https://avatars.nexusmods.com/108159138/100',
+        },
+        tags: [{ id: 1075, name: "Modder's Resource", color: '' }],
+        nexus_requirements: [
+            { mod_id: 2380, name: 'RED4ext', url: null, other_game: false, notes: null },
+            {
+                mod_id: null,
+                name: 'Wiki',
+                url: 'https://wiki.example/x',
+                other_game: false,
+                notes: 'Read first',
+            },
+            { mod_id: null, name: 'Other game', url: null, other_game: true, notes: null },
+            // An external page whose link Modrex refused names nothing else about itself.
+            { mod_id: null, name: 'Refused link', url: null, other_game: false, notes: null },
+        ],
+    }
+
+    it('shows the uploader avatar as given and tags without a color in neutral tones', async () => {
+        transport.getNexusMod.mockResolvedValue(nexusMod)
+        showPage({ source: 'nexus' })
+        const tag = await screen.findByText("Modder's Resource")
+        expect(tag.getAttribute('style')).toBeNull()
+        expect(tag.className).toContain('text-text-muted')
+        const avatar = screen.getByRole<HTMLImageElement>('img', { name: 'Author' })
+        expect(avatar.getAttribute('src')).toBe('https://avatars.nexusmods.com/108159138/100')
+    })
+
+    it('lists requirements that open in Modrex, open their page, or only name the mod', async () => {
+        transport.getNexusMod.mockResolvedValue(nexusMod)
+        const onOpenDetail = vi.fn()
+        const installed = [
+            {
+                uid: 'red4ext',
+                installId: 'red4ext',
+                id: -1,
+                name: 'RED4ext',
+                version: '1',
+                filename: 'red4ext',
+                enabled: true,
+                installedAt: '',
+                source: 'nexus',
+                remoteId: '2380',
+            },
+        ]
+        showPage({ source: 'nexus', onOpenDetail, installed })
+        fireEvent.mouseDown(await screen.findByRole('tab', { name: t('detail.tabs.deps') }))
+        expect(screen.getByText('RED4ext')).toBeTruthy()
+        expect(screen.getByText(t('detail.deps.statusInstalled'))).toBeTruthy()
+        expect(screen.getByText('Read first')).toBeTruthy()
+        expect(screen.getAllByText(t('detail.deps.otherGame'))).toHaveLength(1)
+        expect(screen.getByText('Refused link')).toBeTruthy()
+        fireEvent.click(screen.getByRole('button', { name: t('detail.deps.openMod') }))
+        expect(onOpenDetail).toHaveBeenCalledWith(2380, 'nexus')
+        fireEvent.click(screen.getByRole('button', { name: t('common.openLink') }))
+        expect(transport.shellOpenExternal).toHaveBeenCalledWith('https://wiki.example/x')
+        expect(screen.getAllByRole('button', { name: t('common.openLink') })).toHaveLength(1)
+    })
+})

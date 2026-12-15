@@ -1,4 +1,4 @@
-import type { ModFolder } from './bindings'
+import type { ModFolder, NexusRequirement } from './bindings'
 
 export interface ModImage {
     id: number
@@ -46,6 +46,7 @@ export interface ModMember {
 export interface ModTag {
     id: number
     name: string
+    // Empty for a Nexus tag, which has no color of its own.
     color: string
 }
 
@@ -109,6 +110,7 @@ export interface Mod extends ModSummary {
     instructs_template: InstructsTemplate | null
     tags: ModTag[]
     members: ModMember[]
+    nexus_requirements?: NexusRequirement[]
 }
 
 export interface ModLink {
@@ -154,7 +156,14 @@ export type { GameId, GameSpec } from '@modrex/games'
 
 // Wire types owned by the Rust side and generated into bindings.ts; re-exported
 // here so renderer code keeps one import path for shared shapes.
-export type { ModFolder, TopLevelItem, IndexModFile, NewsItem, NewsResult } from './bindings'
+export type {
+    ModFolder,
+    NexusRequirement,
+    TopLevelItem,
+    IndexModFile,
+    NewsItem,
+    NewsResult,
+} from './bindings'
 export type { IdentityConfidence, IdentityEvidence, ModIdentity } from './bindings'
 
 import type { IdentityConfidence, IdentityEvidence } from './bindings'

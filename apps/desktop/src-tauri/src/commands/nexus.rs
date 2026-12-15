@@ -342,19 +342,19 @@ pub async fn nexus_get_mod_detail(
 ) -> Result<crate::commands::domain::ModDetail, String> {
     let game = sources::nexus_numeric_id(&game_id)
         .ok_or_else(|| format!("nexus: no numeric game id for '{game_id}'"))?;
-    // Spawned rather than awaited in place, so the deadline drops only the wait. A token
-    // refresh the request started finishes and stores the rotated token either way.
-    let request = tauri::async_runtime::spawn({
+    let changelog = optional_part({
         let app = app.clone();
         async move { nexus_changelog(&app, game, mod_id).await }
     });
-    let changelog = async {
-        tokio::time::timeout(CHANGELOG_DEADLINE, request)
-            .await
-            .map_err(|_| format!("no answer in {} seconds", CHANGELOG_DEADLINE.as_secs()))?
-            .map_err(|e| format!("changelog request ended early ({e})"))?
-    };
-    let (value, changelog) = futures::join!(nexus_get_mod(app.clone(), game_id, mod_id), changelog);
+    let extras = optional_part({
+        let app = app.clone();
+        async move { nexus_detail_extras(&app, game, mod_id).await }
+    });
+    let (value, changelog, extras) = futures::join!(
+        nexus_get_mod(app.clone(), game_id, mod_id),
+        changelog,
+        extras
+    );
     let mut detail = crate::commands::domain::parse_nexus_detail(value?)?;
     // Every v3 mods operation is Experimental in Nexus's spec, so a failure here costs
     // only the Changelog tab, never the page.
@@ -364,11 +364,65 @@ pub async fn nexus_get_mod_detail(
             log::warn!("nexus changelog for mod {mod_id} unavailable: {error}");
             None
         });
+    // A failure here costs the tags, the avatar and the requirements, never the page.
+    match extras.and_then(|value| crate::commands::domain::parse_nexus_detail_extras(value, game)) {
+        Ok(extras) => {
+            detail.tags = extras.tags;
+            detail.user.avatar = extras.avatar;
+            detail.nexus_requirements = extras.requirements;
+        }
+        Err(error) => {
+            log::warn!("nexus tags and requirements for mod {mod_id} unavailable: {error}")
+        }
+    }
     Ok(detail)
 }
 
-// The changelog is optional, so its retries can hold the page at most this long.
-const CHANGELOG_DEADLINE: Duration = Duration::from_secs(10);
+// The optional parts of a mod page, so their retries can hold the page at most this long.
+const OPTIONAL_PART_DEADLINE: Duration = Duration::from_secs(10);
+
+// Spawned rather than awaited in place, so the deadline drops only the wait. A token
+// refresh the request started finishes and stores the rotated token either way.
+async fn optional_part(
+    request: impl std::future::Future<Output = Result<Value, String>> + Send + 'static,
+) -> Result<Value, String> {
+    let request = tauri::async_runtime::spawn(request);
+    tokio::time::timeout(OPTIONAL_PART_DEADLINE, request)
+        .await
+        .map_err(|_| format!("no answer in {} seconds", OPTIONAL_PART_DEADLINE.as_secs()))?
+        .map_err(|e| format!("request ended early ({e})"))?
+}
+
+const DETAIL_EXTRAS_QUERY: &str = r#"
+query ModrexDetailExtras($uids: [ID!]!) {
+    modsByUid(uids: $uids, count: 1) {
+        nodes {
+            tags { id name }
+            uploader { avatar }
+            modRequirements {
+                nexusRequirements {
+                    nodes { modId modName url notes externalRequirement gameId }
+                }
+            }
+        }
+    }
+}
+"#;
+
+async fn nexus_detail_extras(app: &AppHandle, game: u32, mod_id: u32) -> Result<Value, String> {
+    let body = serde_json::json!({
+        "query": DETAIL_EXTRAS_QUERY,
+        "variables": { "uids": [mod_uid(game, mod_id)] },
+    });
+    send_with_retry(app, "modsByUid", |headers| {
+        let mut req = http_client().post(GRAPHQL_BASE).json(&body);
+        for (k, v) in headers {
+            req = req.header(*k, v);
+        }
+        req
+    })
+    .await
+}
 
 // The v1 changelogs.json object loses its release order through serde_json's sorted map,
 // and v3 returns a list. 100 is v3's largest page, so a mod with more releases shows its
@@ -550,7 +604,10 @@ fn validate_sort_field(sort: &str) -> Result<&str, String> {
     }
 }
 
-fn search_filter(domain: &str, query: &str, include_adult: bool) -> Value {
+// Nexus matches a tag predicate by tag name, never by id, and requires every predicate
+// in the list, so included tags must all be present and excluded ones all absent.
+// Verified live against the cyberpunk2077 catalog.
+fn search_filter(domain: &str, query: &str, include_adult: bool, tags: &TagFilter) -> Value {
     let mut filter = serde_json::json!({
         "op": "AND",
         "gameDomainName": [{ "op": "EQUALS", "value": domain }],
@@ -561,7 +618,58 @@ fn search_filter(domain: &str, query: &str, include_adult: bool) -> Value {
     if !query.trim().is_empty() {
         filter["name"] = serde_json::json!([{ "op": "WILDCARD", "value": query.trim() }]);
     }
+    let predicates: Vec<Value> = tags
+        .include
+        .iter()
+        .map(|name| serde_json::json!({ "op": "EQUALS", "value": name }))
+        .chain(
+            tags.exclude
+                .iter()
+                .map(|name| serde_json::json!({ "op": "NOT_EQUALS", "value": name })),
+        )
+        .collect();
+    if !predicates.is_empty() {
+        filter["tag"] = Value::Array(predicates);
+    }
     filter
+}
+
+/// Tag names a search requires and tag names it rules out.
+#[derive(Debug, Default, serde::Deserialize, specta::Type)]
+pub struct TagFilter {
+    pub include: Vec<String>,
+    pub exclude: Vec<String>,
+}
+
+const TAGS_QUERY: &str = r#"
+query ModrexTags($gameId: ID, $excludeAdult: Boolean) {
+    legacyTags(gameId: $gameId, excludeAdult: $excludeAdult) { id name parentId }
+}
+"#;
+
+/// The tags a game's Nexus mods can be filtered by.
+#[tauri::command]
+#[specta::specta]
+pub async fn nexus_list_tags(
+    app: AppHandle,
+    game_id: String,
+    include_adult: bool,
+) -> Result<Vec<crate::commands::domain::ModTag>, String> {
+    let game = sources::nexus_numeric_id(&game_id)
+        .ok_or_else(|| format!("nexus: no numeric game id for '{game_id}'"))?;
+    let body = serde_json::json!({
+        "query": TAGS_QUERY,
+        "variables": { "gameId": game.to_string(), "excludeAdult": !include_adult },
+    });
+    let value = send_with_retry(&app, "legacyTags", |headers| {
+        let mut req = http_client().post(GRAPHQL_BASE).json(&body);
+        for (k, v) in headers {
+            req = req.header(*k, v);
+        }
+        req
+    })
+    .await?;
+    crate::commands::domain::parse_nexus_tags(value)
 }
 
 // One query for both browse and search: an empty query string omits the
@@ -575,11 +683,12 @@ pub async fn nexus_search_mods(
     sort: String,
     offset: Option<u32>,
     include_adult: bool,
+    tags: TagFilter,
 ) -> Result<crate::commands::domain::ModPage, String> {
     let domain = nexus_domain(&game_id)?;
     let sort_field = validate_sort_field(&sort)?;
 
-    let filter = search_filter(&domain, &query, include_adult);
+    let filter = search_filter(&domain, &query, include_adult, &tags);
 
     // json! doesn't support a computed key, and the sort field name is one
     // of the four validated above, so build that one object by hand.

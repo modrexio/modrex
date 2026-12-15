@@ -29,7 +29,9 @@ export const commands = {
 	listModFiles: (modId: number) => __TAURI_INVOKE<FilePage>("list_mod_files", { modId }),
 	listModLinks: (modId: number) => __TAURI_INVOKE<LinkPage>("list_mod_links", { modId }),
 	listCategories: (gameId: number) => __TAURI_INVOKE<unknown>("list_categories", { gameId }),
-	nexusSearchMods: (gameId: string, query: string, sort: string, offset: number | null, includeAdult: boolean) => __TAURI_INVOKE<ModPage>("nexus_search_mods", { gameId, query, sort, offset, includeAdult }),
+	nexusSearchMods: (gameId: string, query: string, sort: string, offset: number | null, includeAdult: boolean, tags: TagFilter) => __TAURI_INVOKE<ModPage>("nexus_search_mods", { gameId, query, sort, offset, includeAdult, tags }),
+	/**  The tags a game's Nexus mods can be filtered by. */
+	nexusListTags: (gameId: string, includeAdult: boolean) => __TAURI_INVOKE<ModTag[]>("nexus_list_tags", { gameId, includeAdult }),
 	nexusGetModDetail: (gameId: string, modId: number) => __TAURI_INVOKE<ModDetail>("nexus_get_mod_detail", { gameId, modId }),
 	nexusListModFiles: (gameId: string, modId: number) => __TAURI_INVOKE<FilePage>("nexus_list_mod_files", { gameId, modId }),
 	nexusInstalledMods: (gameId: string, modIds: number[]) => __TAURI_INVOKE<ModSummary[]>("nexus_installed_mods", { gameId, modIds }),
@@ -972,6 +974,7 @@ export type ModDetail = {
 	instructs_template: InstructsTemplate | null,
 	tags: ModTag[],
 	members: ModMember[],
+	nexus_requirements?: NexusRequirement[],
 };
 
 /**
@@ -1197,6 +1200,21 @@ export type NexusHashMatch = {
 };
 
 export type NexusMembership = "premium" | "free";
+
+/**
+ *  A mod or page a Nexus mod lists as required. Its ids stay out of ModDependency, whose
+ *  ids every dependency check reads as ModWorkshop ids.
+ */
+export type NexusRequirement = {
+	/**  The required Nexus mod when it belongs to the same game, None otherwise. */
+	mod_id: number | null,
+	name: string,
+	/**  The page of a requirement hosted outside Nexus. */
+	url: string | null,
+	/**  A Nexus mod of another game, which has no page in this game to open. */
+	other_game: boolean,
+	notes: string | null,
+};
 
 export type NxmInstallFailure = {
 	gameId: string | null,
@@ -1562,6 +1580,12 @@ export type StorageUsage = {
 	thumbnails: number,
 	indexDb: number,
 	news: number,
+};
+
+/**  Tag names a search requires and tag names it rules out. */
+export type TagFilter = {
+	include: string[],
+	exclude: string[],
 };
 
 export type ThumbnailSize = "small" | "card" | "full";

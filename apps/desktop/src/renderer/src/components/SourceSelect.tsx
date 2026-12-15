@@ -109,7 +109,7 @@ async function fetchCount(
 ): Promise<number | null> {
     if (sourceId === 'nexus') {
         if (!(await api.isNexusSignedIn())) return null
-        const page = await api.nexusSearchMods(gameId, '', 'downloads', 0, includeAdult)
+        const page = await api.nexusSearchMods(gameId, '', 'downloads', 0, includeAdult, [], [])
         return page.meta.total
     }
     const workshopId = GAMES[gameId].workshopId

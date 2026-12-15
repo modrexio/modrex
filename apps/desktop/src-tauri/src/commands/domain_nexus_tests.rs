@@ -212,3 +212,118 @@ fn a_listed_optional_file_without_a_successor_is_current() {
         json!({"status": "current"})
     );
 }
+
+// The answer Nexus gave for ArchiveXL (Cyberpunk 2077, game 3333), plus an external page,
+// another game's mod and an avatar that is not https.
+fn extras_answer(avatar: &str) -> serde_json::Value {
+    serde_json::json!({"data":{"modsByUid":{"nodes":[{
+        "tags":[{"id":"1075","name":"Modder's Resource"},{"id":"4902","name":"AI Assisted"}],
+        "uploader":{"avatar":avatar},
+        "modRequirements":{"nexusRequirements":{"nodes":[
+            {"modId":"2380","modName":"RED4ext","url":"","notes":"","externalRequirement":false,"gameId":"3333"},
+            {"modId":"0","modName":"Wiki","url":"https://wiki.example/x","notes":"Read first","externalRequirement":true,"gameId":"3333"},
+            {"modId":"77","modName":"Other game","url":"","notes":null,"externalRequirement":false,"gameId":"1704"},
+            {"modId":"0","modName":"Script","url":"javascript:alert(1)","notes":"","externalRequirement":true,"gameId":"3333"}
+        ]}}
+    }]}}})
+}
+
+#[test]
+fn nexus_detail_extras_carry_tags_avatar_and_requirements() {
+    let extras = parse_nexus_detail_extras(
+        extras_answer("https://avatars.nexusmods.com/108159138/100"),
+        3333,
+    )
+    .unwrap();
+    assert_eq!(
+        extras
+            .tags
+            .iter()
+            .map(|t| (t.id, t.name.as_str(), t.color.as_str()))
+            .collect::<Vec<_>>(),
+        [(1075, "Modder's Resource", ""), (4902, "AI Assisted", "")]
+    );
+    assert_eq!(
+        extras.avatar.as_deref(),
+        Some("https://avatars.nexusmods.com/108159138/100")
+    );
+    let requirement =
+        |mod_id, name: &str, url: Option<&str>, other_game, notes: Option<&str>| NexusRequirement {
+            mod_id,
+            name: name.into(),
+            url: url.map(Into::into),
+            other_game,
+            notes: notes.map(Into::into),
+        };
+    assert_eq!(
+        extras.requirements,
+        [
+            requirement(Some(2380), "RED4ext", None, false, None),
+            requirement(
+                None,
+                "Wiki",
+                Some("https://wiki.example/x"),
+                false,
+                Some("Read first")
+            ),
+            requirement(None, "Other game", None, true, None),
+            requirement(None, "Script", None, false, None),
+        ]
+    );
+}
+
+#[test]
+fn nexus_detail_extras_refuse_what_the_page_cannot_use() {
+    let extras =
+        parse_nexus_detail_extras(extras_answer("http://avatars.example/1"), 3333).unwrap();
+    assert_eq!(extras.avatar, None);
+    let extras = parse_nexus_detail_extras(extras_answer("https://"), 3333).unwrap();
+    assert_eq!(extras.avatar, None);
+    let mut answer = extras_answer("");
+    requirement_node(&mut answer, 1)["url"] = serde_json::json!("https://");
+    let extras = parse_nexus_detail_extras(answer, 3333).unwrap();
+    assert_eq!(extras.requirements[1].url, None);
+    let mut answer = extras_answer("");
+    requirement_node(&mut answer, 0)["modId"] = serde_json::json!("-1");
+    assert!(parse_nexus_detail_extras(answer, 3333).is_err());
+    let mut answer = extras_answer("");
+    requirement_node(&mut answer, 0)["modId"] = serde_json::json!("4294967296");
+    assert!(parse_nexus_detail_extras(answer, 3333).is_err());
+    // The URL parser takes a quote in a path, and shell_open_external refuses it.
+    let mut answer = extras_answer("");
+    requirement_node(&mut answer, 1)["url"] = serde_json::json!("https://wiki.example/a\"b");
+    let extras = parse_nexus_detail_extras(answer, 3333).unwrap();
+    assert_eq!(extras.requirements[1].url, None);
+    let mut answer = extras_answer("");
+    answer["errors"] = serde_json::json!([{"message":"boom"}]);
+    assert!(parse_nexus_detail_extras(answer, 3333).is_err());
+    let empty = serde_json::json!({"data":{"modsByUid":{"nodes":[]}}});
+    assert!(parse_nexus_detail_extras(empty, 3333).is_err());
+}
+
+#[test]
+fn nexus_tags_leave_out_group_headings_and_sort_by_name() {
+    let answer = serde_json::json!({"data":{"legacyTags":[
+        {"id":"1019","name":"Resources","parentId":null},
+        {"id":"1080","name":"Utilities for Modders","parentId":"1019"},
+        {"id":"1075","name":"Modder's Resource","parentId":"1019"},
+        {"id":"4902","name":"AI Assisted","parentId":"4899"}
+    ]}});
+    let tags = parse_nexus_tags(answer).unwrap();
+    assert_eq!(
+        tags.iter()
+            .map(|t| (t.id, t.name.as_str(), t.color.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            (4902, "AI Assisted", ""),
+            (1075, "Modder's Resource", ""),
+            (1080, "Utilities for Modders", "")
+        ]
+    );
+    let failed = serde_json::json!({"errors":[{"message":"boom"}],"data":null});
+    assert!(parse_nexus_tags(failed).is_err());
+}
+
+fn requirement_node(answer: &mut serde_json::Value, i: usize) -> &mut serde_json::Value {
+    &mut answer["data"]["modsByUid"]["nodes"][0]["modRequirements"]["nexusRequirements"]["nodes"][i]
+}

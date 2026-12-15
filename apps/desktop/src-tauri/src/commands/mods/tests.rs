@@ -876,6 +876,7 @@ fn sample_nexus_detail() -> crate::commands::domain::ModDetail {
         instructs_template: None,
         tags: vec![],
         members: vec![],
+        nexus_requirements: vec![],
     }
 }
 

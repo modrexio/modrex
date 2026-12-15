@@ -82,7 +82,9 @@ import { markForegroundActivity } from '../requestPriority'
 import { DescriptionTab, ChangelogTab, LicenseTab } from './modDetail/textTabs'
 import { LightboxImage, ImagesTab } from './modDetail/ImagesTab'
 import { DownloadsTab } from './modDetail/DownloadsTab'
+import { TagChip } from './ui/TagChip'
 import { DepsTab } from './modDetail/DepsTab'
+import { NexusRequirements } from './modDetail/NexusRequirements'
 import { formatDate } from './modDetail/format'
 import { SkeletonBar } from './Skeleton'
 
@@ -231,7 +233,7 @@ interface Props {
     activeGame?: GameId
     onBack: () => void
     onRefreshInstalled: () => Promise<void>
-    onOpenDetail?: (modId: number) => void
+    onOpenDetail?: (modId: number, source?: 'nexus') => void
 }
 
 export function ModDetailPage({
@@ -684,8 +686,11 @@ export function ModDetailPage({
     // Owner's own donation link wins over the mod-level one, like on modworkshop.
     const ownerDonation = donationInfo(mod?.user.donation_url) ?? donationInfo(detail?.donation)
     const credits = (detail?.members ?? []).filter((m) => m.accepted && CREDIT_LEVELS.has(m.level))
+    const nexusRequirements = isNexus ? (detail?.nexus_requirements ?? []) : []
     const showDepsTab =
-        !!(detail?.instructs_template?.instructions || detail?.instructions) || allDeps.length > 0
+        !!(detail?.instructs_template?.instructions || detail?.instructions) ||
+        allDeps.length > 0 ||
+        nexusRequirements.length > 0
 
     // Nexus's mod-detail response carries no image gallery at all, just the one
     // thumbnail already shown as the banner. Unlike changelog, license and deps, this
@@ -1068,6 +1073,15 @@ export function ModDetailPage({
                                     />
                                 </Tabs.Content>
                                 <Tabs.Content value="deps" className="py-5 focus:outline-none">
+                                    {nexusRequirements.length > 0 && (
+                                        <NexusRequirements
+                                            requirements={nexusRequirements}
+                                            installed={installed}
+                                            onOpenNexusDetail={
+                                                onOpenDetail && ((id) => onOpenDetail(id, 'nexus'))
+                                            }
+                                        />
+                                    )}
                                     <DepsTab
                                         instructions={detail?.instructions ?? null}
                                         legacyMarkup={detail?.legacy_markup ?? false}
@@ -1169,17 +1183,7 @@ export function ModDetailPage({
                                     </div>
                                     <div className="flex flex-wrap gap-1.5">
                                         {detail.tags.map((tag) => (
-                                            <span
-                                                key={tag.id}
-                                                className="text-xs px-2 py-0.5 rounded-[calc(12px*var(--modrex-radius-scale))] border"
-                                                style={{
-                                                    borderColor: tag.color + '80',
-                                                    color: tag.color,
-                                                    backgroundColor: tag.color + '18',
-                                                }}
-                                            >
-                                                {tag.name}
-                                            </span>
+                                            <TagChip key={tag.id} tag={tag} />
                                         ))}
                                     </div>
                                 </>
@@ -1199,8 +1203,12 @@ export function ModDetailPage({
                                           ? `https://www.nexusmods.com/users/${mod.user.id}`
                                           : `https://modworkshop.net/user/${mod.user.id}`
                                 }
-                                avatar={mod.user.avatar ?? undefined}
-                                avatarHasThumb={mod.user.avatar_has_thumb ?? undefined}
+                                // Nexus gives a full avatar URL, ModWorkshop a CDN filename.
+                                avatarSrc={
+                                    isNexus
+                                        ? (mod.user.avatar ?? undefined)
+                                        : workshopAvatar(mod.user.avatar, mod.user.avatar_has_thumb)
+                                }
                                 fallbackIcon={
                                     isNexus ? (
                                         <NexusIcon className="w-4 h-4 text-text-subtle" />
@@ -1214,8 +1222,7 @@ export function ModDetailPage({
                                     name={m.name}
                                     role={creditLevelLabel(m.level)}
                                     profileUrl={`https://modworkshop.net/user/${m.id}`}
-                                    avatar={m.avatar ?? undefined}
-                                    avatarHasThumb={m.avatar_has_thumb ?? undefined}
+                                    avatarSrc={workshopAvatar(m.avatar, m.avatar_has_thumb)}
                                     donation={donationInfo(m.donation_url)}
                                 />
                             ))}
@@ -1306,29 +1313,30 @@ function InfoRow({ icon, label, value }: { icon: ReactNode; label: string; value
     )
 }
 
+function workshopAvatar(avatar: string | null, hasThumb: boolean | null): string | undefined {
+    return avatar ? `${AVATAR_BASE_URL}/${hasThumb ? 'thumbnail_' : ''}${avatar}` : undefined
+}
+
 function MemberRow({
     name,
     role,
     profileUrl,
-    avatar,
-    avatarHasThumb,
+    avatarSrc,
     fallbackIcon,
     donation,
 }: {
     name: string
     role: string
     profileUrl?: string
-    avatar?: string
-    avatarHasThumb?: boolean
+    avatarSrc?: string
     fallbackIcon?: ReactNode
     donation: { url: string; label: string } | null
 }) {
-    const src = avatar ? `${AVATAR_BASE_URL}/${avatarHasThumb ? 'thumbnail_' : ''}${avatar}` : null
     const person = (
         <>
-            {src ? (
+            {avatarSrc ? (
                 <img
-                    src={src}
+                    src={avatarSrc}
                     alt={name}
                     loading="lazy"
                     className="w-9 h-9 rounded-md object-cover shrink-0"

@@ -304,16 +304,39 @@ fn parse_hash_matches_drops_hashes_with_no_associated_mod_file() {
 #[test]
 fn browse_and_search_exclude_adult_mods_unless_enabled() {
     for query in ["", "hud"] {
-        let filter = search_filter("cyberpunk2077", query, false);
+        let filter = search_filter("cyberpunk2077", query, false, &TagFilter::default());
         assert_eq!(filter["op"], "AND");
         assert_eq!(
             filter["adultContent"],
             serde_json::json!([{ "op": "EQUALS", "value": false }])
         );
         assert_eq!(filter.get("name").is_some(), !query.is_empty());
-        let opted_in = search_filter("cyberpunk2077", query, true);
+        let opted_in = search_filter("cyberpunk2077", query, true, &TagFilter::default());
         assert!(opted_in.get("adultContent").is_none());
     }
+}
+
+#[test]
+fn search_requires_included_tags_and_rules_out_excluded_ones_by_name() {
+    let names = |list: &[&str]| list.iter().map(|name| name.to_string()).collect::<Vec<_>>();
+    let tags = TagFilter {
+        include: names(&["Modder's Resource"]),
+        exclude: names(&["AI Assisted", "Xbox"]),
+    };
+    let filter = search_filter("cyberpunk2077", "", true, &tags);
+    assert_eq!(
+        filter["tag"],
+        serde_json::json!([
+            { "op": "EQUALS", "value": "Modder's Resource" },
+            { "op": "NOT_EQUALS", "value": "AI Assisted" },
+            { "op": "NOT_EQUALS", "value": "Xbox" },
+        ])
+    );
+    assert!(
+        search_filter("cyberpunk2077", "", true, &TagFilter::default())
+            .get("tag")
+            .is_none()
+    );
 }
 
 #[test]

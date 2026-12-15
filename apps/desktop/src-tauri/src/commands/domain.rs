@@ -633,6 +633,24 @@ pub struct ModDetail {
     pub instructs_template: Option<InstructsTemplate>,
     pub tags: Vec<ModTag>,
     pub members: Vec<ModMember>,
+    // Optional to the renderer, because preview fixtures may omit it. It is always
+    // empty for ModWorkshop.
+    #[specta(optional)]
+    pub nexus_requirements: Vec<NexusRequirement>,
+}
+
+/// A mod or page a Nexus mod lists as required. Its ids stay out of ModDependency, whose
+/// ids every dependency check reads as ModWorkshop ids.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+pub struct NexusRequirement {
+    /// The required Nexus mod when it belongs to the same game, None otherwise.
+    pub mod_id: Option<i64>,
+    pub name: String,
+    /// The page of a requirement hosted outside Nexus.
+    pub url: Option<String>,
+    /// A Nexus mod of another game, which has no page in this game to open.
+    pub other_game: bool,
+    pub notes: Option<String>,
 }
 
 impl From<WireImage> for ModImage {
@@ -735,6 +753,7 @@ impl From<WireModDetail> for ModDetail {
             instructs_template: w.instructs_template.map(Into::into),
             tags: w.tags.into_iter().map(Into::into).collect(),
             members: w.members.into_iter().map(Into::into).collect(),
+            nexus_requirements: Vec::new(),
         }
     }
 }
@@ -909,10 +928,10 @@ pub fn parse_nexus_changelog(value: serde_json::Value) -> Result<Option<String>,
     Ok(Some(releases.join("<br /><br />")))
 }
 
-/// Parses a Nexus mod-detail response into the neutral detail shape. Nexus has no
-/// equivalent of modworkshop's images, dependencies, tags, members or license, and the
-/// changelog comes from a separate request, so those come back empty or None and ModDetailPage's tabs hide themselves, degrading to
-/// a smaller but still correct page. desc is Nexus BBCode, parsed by NexusDescription.
+/// Parses a Nexus REST mod-detail response into the neutral detail shape. REST carries
+/// no images, dependencies, tags, members or license, so those start empty or None and
+/// the changelog and parse_nexus_detail_extras fill what they can. desc is Nexus BBCode,
+/// parsed by NexusDescription.
 pub fn parse_nexus_detail(value: serde_json::Value) -> Result<ModDetail, String> {
     let w: WireNexusDetail = serde_json::from_value(value)
         .map_err(|e| format!("nexus mod detail did not parse: {e}"))?;
@@ -960,7 +979,189 @@ pub fn parse_nexus_detail(value: serde_json::Value) -> Result<ModDetail, String>
         instructs_template: None,
         tags: Vec::new(),
         members: Vec::new(),
+        nexus_requirements: Vec::new(),
     })
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireNexusLegacyTag {
+    id: String,
+    name: String,
+    parent_id: Option<String>,
+}
+
+/// Parses a legacyTags answer into the tags a search can filter by, sorted by name.
+pub fn parse_nexus_tags(mut value: serde_json::Value) -> Result<Vec<ModTag>, String> {
+    if let Some(errors) = value.get("errors") {
+        return Err(format!("nexus graphql error: {errors}"));
+    }
+    let list = value
+        .pointer_mut("/data/legacyTags")
+        .ok_or("nexus: missing legacyTags response")?
+        .take();
+    let wire: Vec<WireNexusLegacyTag> =
+        serde_json::from_value(list).map_err(|e| format!("nexus tags did not parse: {e}"))?;
+    // A tag without a parent is a group heading such as Attributes, and filtering by
+    // its name matches no mod.
+    let mut tags = wire
+        .into_iter()
+        .filter(|tag| tag.parent_id.is_some())
+        .map(|tag| nexus_tag(tag.id, tag.name))
+        .collect::<Result<Vec<_>, String>>()?;
+    tags.sort_by_key(|tag| tag.name.to_lowercase());
+    Ok(tags)
+}
+
+// Nexus tags carry no color. The renderer draws an empty one in neutral tones.
+fn nexus_tag(id: String, name: String) -> Result<ModTag, String> {
+    let id = id
+        .parse()
+        .map_err(|_| format!("nexus: tag id {id} is not a number"))?;
+    Ok(ModTag {
+        id,
+        name,
+        color: String::new(),
+    })
+}
+
+// The GraphQL fields REST v1's mod detail lacks, verified live against modsByUid.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireNexusExtras {
+    #[serde(deserialize_with = "null_default")]
+    tags: Vec<WireNexusTag>,
+    uploader: Option<WireNexusUploader>,
+    mod_requirements: Option<WireNexusRequirements>,
+}
+
+#[derive(Debug, Deserialize)]
+struct WireNexusTag {
+    id: String,
+    name: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct WireNexusUploader {
+    avatar: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireNexusRequirements {
+    nexus_requirements: Option<WireNexusRequirementPage>,
+}
+
+#[derive(Debug, Deserialize)]
+struct WireNexusRequirementPage {
+    #[serde(deserialize_with = "null_default")]
+    nodes: Vec<WireNexusRequirement>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireNexusRequirement {
+    mod_id: String,
+    mod_name: String,
+    url: String,
+    notes: Option<String>,
+    external_requirement: bool,
+    game_id: String,
+}
+
+/// What a Nexus mod page adds to its REST detail: tags, the uploader's avatar and the
+/// mods it requires.
+#[derive(Debug)]
+pub struct NexusDetailExtras {
+    pub tags: Vec<ModTag>,
+    pub avatar: Option<String>,
+    pub requirements: Vec<NexusRequirement>,
+}
+
+/// Parses a modsByUid answer for one mod of the Nexus game numbered game.
+pub fn parse_nexus_detail_extras(
+    mut value: serde_json::Value,
+    game: u32,
+) -> Result<NexusDetailExtras, String> {
+    if let Some(errors) = value.get("errors") {
+        return Err(format!("nexus graphql error: {errors}"));
+    }
+    let node = value
+        .pointer_mut("/data/modsByUid/nodes/0")
+        .ok_or("nexus: the mod was missing from modsByUid")?
+        .take();
+    let w: WireNexusExtras =
+        serde_json::from_value(node).map_err(|e| format!("nexus mod extras did not parse: {e}"))?;
+    let tags = w
+        .tags
+        .into_iter()
+        .map(|tag| nexus_tag(tag.id, tag.name))
+        .collect::<Result<_, String>>()?;
+    // The renderer puts it straight into an img src, so nothing but an https URL passes.
+    let avatar = w
+        .uploader
+        .and_then(|uploader| uploader.avatar)
+        .filter(|url| web_url(url, &["https"]));
+    let game = game.to_string();
+    let requirements = w
+        .mod_requirements
+        .and_then(|requirements| requirements.nexus_requirements)
+        .map(|page| page.nodes)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|node| nexus_requirement(node, &game))
+        .collect::<Result<_, String>>()?;
+    Ok(NexusDetailExtras {
+        tags,
+        avatar,
+        requirements,
+    })
+}
+
+// Nexus leaves url empty for a Nexus mod and fills it for an external page, which opens
+// through shell_open_external, so only a web URL that gate accepts is kept. A mod of another
+// game has no page in this game to open, so it keeps only its name.
+fn nexus_requirement(node: WireNexusRequirement, game: &str) -> Result<NexusRequirement, String> {
+    let notes = node.notes.filter(|notes| !notes.trim().is_empty());
+    if node.external_requirement {
+        let url = Some(node.url).filter(|url| {
+            web_url(url, &["https", "http"])
+                && crate::commands::launchers::sanitize_external_url(url).is_some()
+        });
+        return Ok(NexusRequirement {
+            mod_id: None,
+            name: node.mod_name,
+            url,
+            other_game: false,
+            notes,
+        });
+    }
+    if node.game_id != game {
+        return Ok(NexusRequirement {
+            mod_id: None,
+            name: node.mod_name,
+            url: None,
+            other_game: true,
+            notes,
+        });
+    }
+    // Opening it calls nexus_get_mod_detail, which takes a u32 mod id.
+    let id: u32 = node
+        .mod_id
+        .parse()
+        .map_err(|_| format!("nexus: required mod id {} is not a mod id", node.mod_id))?;
+    Ok(NexusRequirement {
+        mod_id: Some(id.into()),
+        name: node.mod_name,
+        url: None,
+        other_game: false,
+        notes,
+    })
+}
+
+// The parser refuses an http or https URL without a host, so a scheme check suffices.
+fn web_url(url: &str, schemes: &[&str]) -> bool {
+    reqwest::Url::parse(url).is_ok_and(|parsed| schemes.contains(&parsed.scheme()))
 }
 
 // REST v1's own IFileInfo shape (node-nexus-api's official client), verified against

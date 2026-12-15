@@ -604,7 +604,9 @@
             "statusNotInstalled": "Not installed",
             "badgeRequired": "Required",
             "badgeOptional": "Optional",
-            "openOnSite": "Open on modworkshop.net"
+            "openOnSite": "Open on modworkshop.net",
+            "openMod": "Open",
+            "otherGame": "A mod for another game"
         }
     },
     "embed": {

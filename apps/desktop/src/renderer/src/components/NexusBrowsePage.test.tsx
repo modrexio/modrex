@@ -16,6 +16,7 @@ import { api } from '../api'
 import { loadSourceRegistry } from '../sources'
 import { t } from '../i18n'
 import { NexusBrowsePage } from './NexusBrowsePage'
+import { TooltipProvider } from './Tooltip'
 import { resetNexusSignInForTests } from '../hooks/useNexusSignIn'
 
 beforeEach(async () => {
@@ -27,6 +28,7 @@ beforeEach(async () => {
     vi.mocked(api.onNexusOAuthSignedIn).mockImplementation(() => vi.fn())
     vi.mocked(api.onNexusSessionExpired).mockImplementation(() => vi.fn())
     vi.mocked(api.onNexusSignedOut).mockImplementation(() => vi.fn())
+    vi.mocked(api.nexusListTags).mockResolvedValue([])
     vi.mocked(api.listSources).mockResolvedValue([
         {
             id: 'nexus',
@@ -48,16 +50,18 @@ afterEach(() => {
 
 async function renderPage(activeGame: GameId = 'ron') {
     render(
-        <NexusBrowsePage
-            activeGame={activeGame}
-            isActive
-            source="nexus"
-            onSourceChange={vi.fn()}
-            gamePath={null}
-            installed={[]}
-            onRefreshInstalled={vi.fn()}
-            onOpenDetail={vi.fn()}
-        />
+        <TooltipProvider>
+            <NexusBrowsePage
+                activeGame={activeGame}
+                isActive
+                source="nexus"
+                onSourceChange={vi.fn()}
+                gamePath={null}
+                installed={[]}
+                onRefreshInstalled={vi.fn()}
+                onOpenDetail={vi.fn()}
+            />
+        </TooltipProvider>
     )
     const button = await screen.findByRole('button', { name: t('settings.nexusAccount.signIn') })
     // The prompt mounts after the async signed-in check, and the shared sign-in store
@@ -168,4 +172,100 @@ it('replaces opted-in results when the adult setting is switched off', async () 
     act(() => setIncludeAdultMods(false))
     expect(screen.queryByText(t('nexus.modCount', { total: 40 }))).toBeNull()
     await screen.findByText(t('nexus.modCount', { total: 35 }))
+})
+
+describe('Nexus browse tags', () => {
+    it('filters by tag name, requiring included tags and ruling out excluded ones', async () => {
+        await renderPage()
+        vi.mocked(api.nexusListTags).mockResolvedValue([
+            { id: 4902, name: 'AI Assisted', color: '' },
+            { id: 1075, name: "Modder's Resource", color: '' },
+        ])
+        vi.mocked(api.nexusSearchMods).mockResolvedValue({
+            data: [],
+            meta: { total: 0, current_page: 1, last_page: 1, per_page: 24 },
+        })
+        act(() => {
+            for (const [onSignedIn] of vi.mocked(api.onNexusOAuthSignedIn).mock.calls) onSignedIn()
+        })
+        fireEvent.click(await screen.findByRole('button', { name: t('browse.tags') }))
+        expect(api.nexusListTags).toHaveBeenCalledWith('ron', false)
+        fireEvent.click(screen.getByRole('button', { name: "Modder's Resource" }))
+        fireEvent.click(screen.getByRole('button', { name: 'AI Assisted' }))
+        fireEvent.click(screen.getByRole('button', { name: 'AI Assisted' }))
+        await waitFor(() =>
+            expect(api.nexusSearchMods).toHaveBeenLastCalledWith(
+                'ron',
+                '',
+                expect.any(String),
+                0,
+                false,
+                ["Modder's Resource"],
+                ['AI Assisted']
+            )
+        )
+    })
+
+    it('ignores results for earlier filters that answer while new ones wait', async () => {
+        await renderPage()
+        // Two pages, because the footer shows the count only when there is a second.
+        const meta = { total: 0, current_page: 1, last_page: 2, per_page: 24 }
+        let answerFirst!: () => void
+        vi.mocked(api.nexusSearchMods).mockReturnValueOnce(
+            new Promise((resolve) => {
+                answerFirst = () => resolve({ data: [], meta: { ...meta, total: 999 } })
+            })
+        )
+        vi.mocked(api.nexusSearchMods).mockResolvedValue({ data: [], meta: { ...meta, total: 5 } })
+        act(() => {
+            for (const [onSignedIn] of vi.mocked(api.onNexusOAuthSignedIn).mock.calls) onSignedIn()
+        })
+        await waitFor(() => expect(api.nexusSearchMods).toHaveBeenCalledTimes(1))
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: 'hud' } })
+        await act(async () => answerFirst())
+        expect(screen.queryByText(t('nexus.modCount', { total: 999 }))).toBeNull()
+        expect(await screen.findByText(t('nexus.modCount', { total: 5 }))).toBeTruthy()
+    })
+
+    it('asks for an empty tag list only once', async () => {
+        vi.mocked(api.isNexusSignedIn).mockResolvedValue(true)
+        vi.mocked(api.nexusSearchMods).mockResolvedValue({
+            data: [],
+            meta: { total: 0, current_page: 1, last_page: 1, per_page: 24 },
+        })
+        const page = (isActive: boolean) => (
+            <TooltipProvider>
+                <NexusBrowsePage
+                    activeGame="ron"
+                    isActive={isActive}
+                    source="nexus"
+                    onSourceChange={vi.fn()}
+                    gamePath={null}
+                    installed={[]}
+                    onRefreshInstalled={vi.fn()}
+                    onOpenDetail={vi.fn()}
+                />
+            </TooltipProvider>
+        )
+        const { rerender } = render(page(true))
+        await waitFor(() => expect(api.nexusListTags).toHaveBeenCalledTimes(1))
+        await act(async () => rerender(page(false)))
+        await act(async () => rerender(page(true)))
+        await waitFor(() => expect(api.isNexusSignedIn).toHaveBeenCalledTimes(2))
+        expect(api.nexusListTags).toHaveBeenCalledTimes(1)
+    })
+
+    it('reports a tag list that fails to load', async () => {
+        await renderPage()
+        vi.mocked(api.nexusListTags).mockRejectedValue('Nexus is unavailable')
+        vi.mocked(api.nexusSearchMods).mockResolvedValue({
+            data: [],
+            meta: { total: 0, current_page: 1, last_page: 1, per_page: 24 },
+        })
+        act(() => {
+            for (const [onSignedIn] of vi.mocked(api.onNexusOAuthSignedIn).mock.calls) onSignedIn()
+        })
+        expect(await screen.findByText(/Nexus is unavailable/)).toBeTruthy()
+        expect(screen.queryByRole('button', { name: t('browse.tags') })).toBeNull()
+    })
 })
