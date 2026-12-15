@@ -88,6 +88,13 @@ pub(super) struct ImportRow {
     lookup_failed: bool,
 }
 
+#[cfg(test)]
+impl ImportRow {
+    pub(super) fn file_id(&self) -> Option<u32> {
+        self.pending.file_id
+    }
+}
+
 fn newer_version(current: Option<&str>, shared: Option<&str>) -> bool {
     fn numeric(s: &str) -> Option<Vec<u64>> {
         let s = s.trim().trim_start_matches(['v', 'V']);
@@ -113,7 +120,7 @@ fn newer_version(current: Option<&str>, shared: Option<&str>) -> bool {
 // Only a lookup that got no answer keeps the shared Nexus file, since that file may still
 // download. A file Nexus reported gone, or one the user must replace with a choice, would
 // send the download queue after a file that cannot be had.
-pub(super) fn keeps_shared_pin(row: &SharePreviewRow) -> bool {
+fn keeps_shared_pin(row: &SharePreviewRow) -> bool {
     !row.shared_file_gone
         && matches!(
             row.resolution,

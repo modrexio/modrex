@@ -405,8 +405,9 @@ fn only_an_unanswered_lookup_keeps_the_shared_nexus_file() {
         let share =
             super::super::parse(&share(vec![nexus_member(Some(3), "A")]).to_string()).unwrap();
         let cfg = super::super::engine_for_game(&share.game_id).unwrap();
-        let rows = resolve(&share, cfg, &catalog, vec![]).rows;
-        super::super::import::keeps_shared_pin(&rows[0])
+        let preview = resolve(&share, cfg, &catalog, vec![]);
+        let rows = super::super::import::resolve_rows(&share, preview, Default::default());
+        rows.unwrap()[0].file_id() == Some(3)
     };
     let failed = || LookupIssue::Failed("request timed out".into());
     assert!(keeps(Err(failed()), Ok(vec![])));
