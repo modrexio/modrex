@@ -1,6 +1,8 @@
 mod commands;
 mod game_package;
 mod games;
+#[cfg(target_os = "linux")]
+mod linux_webkit;
 mod preview_fixtures;
 
 #[cfg(windows)]
@@ -192,15 +194,7 @@ fn ipc_builder() -> tauri_specta::Builder<tauri::Wry> {
 
 pub fn run() {
     #[cfg(target_os = "linux")]
-    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none()
-        && std::env::var_os("WEBKIT_DMABUF_RENDERER_FORCE_SHM").is_none()
-    {
-        // Shared memory avoids hardware buffer transport failures while retaining compositing.
-        // Set the environment before startup creates worker threads.
-        unsafe {
-            std::env::set_var("WEBKIT_DMABUF_RENDERER_FORCE_SHM", "1");
-        }
-    }
+    linux_webkit::configure_frame_transport();
 
     std::panic::set_hook(Box::new(|panic_info| {
         log::error!("PANIC: {panic_info}");
