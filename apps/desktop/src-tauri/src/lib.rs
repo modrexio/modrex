@@ -2,6 +2,8 @@ mod commands;
 mod game_package;
 mod games;
 #[cfg(target_os = "linux")]
+mod linux_frame;
+#[cfg(target_os = "linux")]
 mod linux_webkit;
 mod preview_fixtures;
 
@@ -283,6 +285,8 @@ pub fn run() {
             if let Some(window) = app.get_webview_window("main") {
                 windows_fullscreen::install(&window)?;
             }
+            #[cfg(target_os = "linux")]
+            linux_frame::install(app)?;
 
             // An unmarked Linux release comes from a package that installs its own desktop
             // entry. A handler written here would name this binary's absolute path, which

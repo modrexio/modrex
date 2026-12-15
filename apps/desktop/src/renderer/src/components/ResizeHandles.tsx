@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react'
 import { api, type ResizeDirection } from '../api'
 
-// Undecorated windows get native edge-resize hit-testing on Windows but not on
-// Linux/GTK, so these invisible edge strips call startResizeDragging manually.
-// Rendered on Linux only (see App.tsx).
+// GTK resizes a framed window from the area just outside its edge, and that area is only one
+// pixel wide on X11 without a compositor. These invisible strips inside the edge call
+// startResizeDragging to make it wide enough to grab. Rendered on Linux only (see App.tsx).
 const HANDLES: { direction: ResizeDirection; className: string }[] = [
     { direction: 'North', className: 'top-0 left-2 right-2 h-1 cursor-n-resize' },
     { direction: 'South', className: 'bottom-0 left-2 right-2 h-1 cursor-s-resize' },

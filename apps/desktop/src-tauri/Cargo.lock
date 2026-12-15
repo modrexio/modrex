@@ -3201,6 +3201,7 @@ dependencies = [
  "flate2",
  "futures",
  "glib 0.22.11",
+ "gtk",
  "hex",
  "image",
  "keyring",
