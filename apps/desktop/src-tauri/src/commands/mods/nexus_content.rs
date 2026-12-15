@@ -238,8 +238,9 @@ pub(crate) enum ContentMatch {
     Several(Vec<NexusMatch>),
     One {
         mod_id: u32,
-        file_id: u32,
-        version: String,
+        /// The upload's file id and version, or None when the installed files are not quite
+        /// any upload's.
+        release: Option<(u32, String)>,
         detail: Box<crate::commands::domain::ModDetail>,
     },
 }
@@ -281,6 +282,9 @@ enum Verdict {
 struct Upload {
     mod_id: u32,
     file_id: u32,
+    /// Every searched file has this upload's bytes. Otherwise the files tell the mod but not
+    /// the release, because releases share the files that did not change between them.
+    exact: bool,
 }
 
 struct Scored<'a> {
@@ -288,6 +292,8 @@ struct Scored<'a> {
     manifest: &'a [ManifestFile],
     same_bytes: usize,
     same_size: usize,
+    /// The installed files are most of what the upload holds.
+    mostly_installed: bool,
 }
 
 /// Picks the upload whose manifest holds the mod's own bytes. md5s belongs to the searched
@@ -298,6 +304,7 @@ fn verify(
     uploads: &Uploads,
     manifests: &[(u32, Vec<ManifestFile>)],
 ) -> Verdict {
+    let only_rewritten = query.files.iter().all(|f| is_often_rewritten(&f.rel));
     let mut scored: Vec<Scored> = manifests
         .iter()
         .filter_map(|(file_id, manifest)| {
@@ -328,14 +335,20 @@ fn verify(
             // says what the folder is unless it accounts for most of it.
             let enough =
                 same_bytes * 2 > query.searched().len() && same_size * 2 > query.files.len();
+            let telling = manifest
+                .iter()
+                .filter(|m| m.size > 0 && (only_rewritten || !is_often_rewritten(&m.path)))
+                .count();
             enough.then_some(Scored {
                 upload: Upload {
                     mod_id: *uploads.get(file_id)?,
                     file_id: *file_id,
+                    exact: same_bytes == query.searched().len(),
                 },
                 manifest,
                 same_bytes,
                 same_size,
+                mostly_installed: same_size * 2 > telling,
             })
         })
         .collect();
@@ -344,24 +357,31 @@ fn verify(
         return Verdict::None;
     };
     scored.retain(|s| (s.same_bytes, s.same_size) == best);
-    let mut best = best_of_each_mod(&scored);
-    if best.len() > 1 {
-        // The same files posted under two mods can still sit in differently named folders.
-        scored.retain(|s| {
-            query.searched().iter().all(|file| {
-                s.manifest.iter().any(|member| {
-                    member.path == file.rel || member.path.ends_with(&format!("/{}", file.rel))
-                })
+    // Several mods can hold the same files. The same files can sit in differently named
+    // folders, and a modpack holds far more than the one mod it includes.
+    let in_place = |s: &Scored| {
+        query.searched().iter().all(|file| {
+            s.manifest.iter().any(|member| {
+                member.path == file.rel || member.path.ends_with(&format!("/{}", file.rel))
             })
-        });
-        let same_place = best_of_each_mod(&scored);
-        if !same_place.is_empty() {
-            best = same_place;
-        }
-    }
+        })
+    };
+    prefer(&mut scored, in_place);
+    prefer(&mut scored, |s| s.mostly_installed);
+    let best = best_of_each_mod(&scored);
     match best.as_slice() {
         [upload] => Verdict::One(*upload),
         _ => Verdict::Several(best),
+    }
+}
+
+/// Drops the uploads that fail a rule while several mods are left, unless all of them fail it.
+fn prefer(scored: &mut Vec<Scored>, rule: impl Fn(&Scored) -> bool) {
+    let several = scored
+        .iter()
+        .any(|s| s.upload.mod_id != scored[0].upload.mod_id);
+    if several && scored.iter().any(&rule) {
+        scored.retain(rule);
     }
 }
 
@@ -413,13 +433,16 @@ pub(crate) async fn look_up_content(
         verdict => verdict,
     };
     match verdict {
-        Verdict::One(Upload { mod_id, file_id }) => {
+        Verdict::One(Upload {
+            mod_id,
+            file_id,
+            exact,
+        }) => {
             let (detail, version) =
                 nexus::nexus_upload_detail(app, game_id, mod_id, file_id).await?;
             Ok(ContentMatch::One {
                 mod_id,
-                file_id,
-                version,
+                release: exact.then_some((file_id, version)),
                 detail: Box::new(detail),
             })
         }
@@ -502,7 +525,7 @@ pub(crate) fn record_content_match(
 // A miss is recorded with its time, so the same mod is not asked again on every refresh but
 // is asked again later. Nexus lists a new upload hours after it appears.
 fn apply_content_match(m: &mut InstalledMod, found: ContentMatch) -> NexusContentIdentifyOutcome {
-    let (mod_id, file_id, version, detail) = match found {
+    let (mod_id, release, detail) = match found {
         ContentMatch::None => {
             m.nexus_missed_at = Some(Utc::now().to_rfc3339());
             return NexusContentIdentifyOutcome::NotFound;
@@ -513,17 +536,21 @@ fn apply_content_match(m: &mut InstalledMod, found: ContentMatch) -> NexusConten
         }
         ContentMatch::One {
             mod_id,
-            file_id,
-            version,
+            release,
             detail,
-        } => (mod_id, file_id, version, detail),
+        } => (mod_id, release, detail),
     };
     m.attach_catalog("nexus", mod_id.to_string(), IdentityEvidence::CatalogHash);
     m.name = detail.name;
-    m.version = version;
-    m.update_status = UpdateStatus::Known;
-    m.file_id = Some(file_id.into());
-    m.file_remote_id = Some(file_id.to_string());
+    (m.update_status, m.file_id, m.file_remote_id, m.version) = match release {
+        Some((file_id, version)) => (
+            UpdateStatus::Known,
+            Some(file_id.into()),
+            Some(file_id.to_string()),
+            version,
+        ),
+        None => (UpdateStatus::Unknown, None, None, String::new()),
+    };
     m.author = Some(detail.user.name);
     m.thumbnail_url = detail.thumbnail.map(|t| t.file);
     m.nexus_missed_at = None;

@@ -1644,9 +1644,9 @@ export type UpdateStatus =
 /**  version holds a real, comparable value. */
 "known" | 
 /**
- *  No comparable version: a mod with no catalog entry to compare against, or an
- *  embedded-id mod that declares none. Never surfaces an update, since it would nag
- *  forever with nothing to compare.
+ *  No comparable version: a mod with no catalog entry to compare against, an embedded-id
+ *  mod that declares none, or a Nexus mod whose files match no single release. Never
+ *  surfaces an update, since it would nag forever with nothing to compare.
  */
 "unknown" | 
 /**

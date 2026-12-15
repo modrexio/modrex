@@ -72,8 +72,7 @@ fn a_match_records_the_exact_upload_and_keeps_the_installation() {
         &asked,
         ContentMatch::One {
             mod_id: 52,
-            file_id: 900,
-            version: "2.1".to_string(),
+            release: Some((900, "2.1".to_string())),
             detail: Box::new(detail),
         },
     );
@@ -122,7 +121,11 @@ fn md5s(values: &[&str]) -> Vec<String> {
 }
 
 fn one(mod_id: u32, file_id: u32) -> Verdict {
-    Verdict::One(Upload { mod_id, file_id })
+    Verdict::One(Upload {
+        mod_id,
+        file_id,
+        exact: true,
+    })
 }
 
 #[test]
@@ -192,10 +195,12 @@ fn the_same_files_under_two_mods_are_left_to_the_user() {
         Upload {
             mod_id: 1,
             file_id: 10,
+            exact: true,
         },
         Upload {
             mod_id: 2,
             file_id: 20,
+            exact: true,
         },
     ]);
     assert_eq!(verify(&q, &md5s(&["aa"]), &uploads, &same), both);
@@ -206,6 +211,86 @@ fn the_same_files_under_two_mods_are_left_to_the_user() {
         (20, vec![member("mods/Foo/a.lua", 10, "aa")]),
     ];
     assert_eq!(verify(&q, &md5s(&["aa"]), &uploads, &renamed), one(2, 20));
+}
+
+#[test]
+fn files_shared_between_releases_do_not_tell_the_installed_one() {
+    // The installed release is not on Nexus, and only its main file changed.
+    let q = query(&[("Foo/main.dll", 30), ("Foo/a.dat", 20), ("Foo/b.dat", 10)]);
+    let manifest = vec![
+        member("Foo/main.dll", 31, "old"),
+        member("Foo/a.dat", 20, "aa"),
+        member("Foo/b.dat", 10, "bb"),
+    ];
+    assert_eq!(
+        verify(
+            &q,
+            &md5s(&["new", "aa", "bb"]),
+            &Uploads::from([(10, 1)]),
+            &[(10, manifest)]
+        ),
+        Verdict::One(Upload {
+            mod_id: 1,
+            file_id: 10,
+            exact: false,
+        })
+    );
+
+    let mut mods = vec![record("a", "Foo.pak")];
+    let asked = AskedRecord::of(&mods[0]);
+    let detail = crate::commands::domain::parse_nexus_detail(serde_json::json!({
+        "mod_id": 1, "name": "Foo", "version": "3.0", "author": "Someone", "available": true
+    }))
+    .unwrap();
+    record_content_match(
+        &mut mods,
+        &asked,
+        ContentMatch::One {
+            mod_id: 1,
+            release: None,
+            detail: Box::new(detail),
+        },
+    );
+    let m = &mods[0];
+    assert_eq!(m.remote_id.as_deref(), Some("1"));
+    assert_eq!((m.file_id, m.file_remote_id.as_deref()), (None, None));
+    assert_eq!(
+        (m.version.as_str(), m.update_status),
+        ("", UpdateStatus::Unknown)
+    );
+}
+
+#[test]
+fn a_modpack_does_not_compete_with_the_mod_it_includes() {
+    let q = query(&[("Foo/a.lua", 10)]);
+    let uploads = Uploads::from([(10, 1), (20, 2)]);
+    let a = member("Foo/a.lua", 10, "aa");
+    let others = |n: u64| (0..n).map(|i| member(&format!("Other/{i}.lua"), i + 1, "cc"));
+    let pack: Vec<_> = std::iter::once(a.clone()).chain(others(5)).collect();
+    let manifests = [
+        // Notes and settings do not make an upload a pack.
+        (
+            10,
+            vec![
+                a.clone(),
+                member("readme.txt", 5, "dd"),
+                member("Foo/config.json", 5, "ee"),
+            ],
+        ),
+        (20, pack.clone()),
+    ];
+    assert_eq!(verify(&q, &md5s(&["aa"]), &uploads, &manifests), one(1, 10));
+
+    // Two packs are no better than each other, and a pack alone still matches.
+    let packs = [(10, pack.clone()), (20, pack.clone())];
+    assert!(matches!(
+        verify(&q, &md5s(&["aa"]), &uploads, &packs),
+        Verdict::Several(_)
+    ));
+    assert_eq!(
+        verify(&q, &md5s(&["aa"]), &uploads, &packs[1..]),
+        one(2, 20)
+    );
 }
 
 #[test]
