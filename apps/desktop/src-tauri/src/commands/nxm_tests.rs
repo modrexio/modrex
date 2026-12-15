@@ -230,3 +230,21 @@ fn reviews_staged_before_the_renderer_listens_wait_for_it() {
     );
     assert!(early.queue_until_listening(review()).is_some());
 }
+
+#[test]
+fn one_install_of_a_nexus_file_runs_at_a_time() {
+    let file = NexusFile {
+        game_id: "running-test".into(),
+        mod_id: 7,
+        file_id: 9,
+    };
+    let other = NexusFile {
+        file_id: 10,
+        ..file.clone()
+    };
+    let first = RunningFile::claim(&file).expect("nothing runs yet");
+    assert!(RunningFile::claim(&file).is_none());
+    let _other = RunningFile::claim(&other).expect("another file of the mod is separate");
+    drop(first);
+    assert!(RunningFile::claim(&file).is_some());
+}

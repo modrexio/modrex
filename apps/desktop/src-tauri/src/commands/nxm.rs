@@ -83,6 +83,40 @@ static EARLY_REVIEWS: Mutex<EarlyFailures<NxmResourceReview>> = Mutex::new(Early
     queued: Vec::new(),
 });
 
+// The files with a download or install running. A website link and a Premium direct
+// download can both name one file at once, and the renderer follows one install per file,
+// so a second run would finish or fail that row while the first still works.
+static RUNNING: Mutex<Vec<NexusFile>> = Mutex::new(Vec::new());
+
+/// A file's place in RUNNING, given up when dropped.
+struct RunningFile(NexusFile);
+
+impl RunningFile {
+    /// None when the file is already downloading, installing or waiting on its review.
+    fn claim_for_install(app: &AppHandle, file: &NexusFile) -> Option<Self> {
+        let claim = Self::claim(file)?;
+        let reviewing =
+            crate::commands::mods::nexus_review_open(app, &file.game_id, file.mod_id, file.file_id);
+        (!reviewing).then_some(claim)
+    }
+
+    fn claim(file: &NexusFile) -> Option<Self> {
+        let mut running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+        if running.contains(file) {
+            return None;
+        }
+        running.push(file.clone());
+        Some(Self(file.clone()))
+    }
+}
+
+impl Drop for RunningFile {
+    fn drop(&mut self) {
+        let mut running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+        running.retain(|file| file != &self.0);
+    }
+}
+
 /// Hands the renderer the reviews that were staged before it listened. Call it only after
 /// the nxm:resource-review listener is registered. Later reviews arrive as that event.
 #[tauri::command]
@@ -375,6 +409,10 @@ fn configured_game_path(app: &AppHandle, game_id: &str) -> Result<String, String
 
 async fn handle_nxm_link(app: &AppHandle, link: &NxmLink) -> Result<(), String> {
     let file = link.file();
+    let Some(_running) = RunningFile::claim_for_install(app, &file) else {
+        log::info!("nxm link for a file already being installed, leaving it to that install");
+        return Ok(());
+    };
     emit_install_started(app, &file);
     let game_path = configured_game_path(app, &file.game_id)?;
     let resolved = nexus_get_download_link(
@@ -413,6 +451,9 @@ pub async fn nexus_install_direct(
         mod_id,
         file_id,
     };
+    let Some(running) = RunningFile::claim_for_install(&app, &file) else {
+        return Ok(DirectDownload::Started);
+    };
     let game_path = configured_game_path(&app, &file.game_id)?;
     let resolved = match nexus_get_download_link(
         app.clone(),
@@ -430,6 +471,7 @@ pub async fn nexus_install_direct(
     };
     emit_install_started(&app, &file);
     tauri::async_runtime::spawn(async move {
+        let _running = running;
         if let Err(message) = install_resolved(&app, &file, &game_path, resolved).await {
             report_handoff_failure(&app, Some(&file), false, message);
         }

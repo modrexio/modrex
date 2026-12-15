@@ -37,6 +37,7 @@ pub(crate) use self::resource_state::write_atomic;
 pub use self::resource_state::{PendingGameLaunch, ResourceLocks};
 pub(crate) use self::resources::ensure_not_running as require_resource_game_idle;
 pub(crate) use self::resources::launch_preflight as resource_launch_preflight;
+pub(crate) use self::resources::nexus_review_open;
 pub(crate) use self::resources::refuse_resource_uid;
 pub use self::resources::{IniLocations, ResourceReviews};
 pub(crate) use self::staging_tokens::StagingRegistry;
