@@ -19,6 +19,7 @@ import {
 import { getLocale, t } from '../i18n'
 import { Tooltip } from './Tooltip'
 import { useInstallChoiceOpen } from '../installChoices'
+import { clearInstallError, useFailedSourceInstall } from '../installState'
 import { Ue4ssRemoveModal } from './Ue4ssRemoveModal'
 import { MoveCrimeBossTargetModal } from './MoveCrimeBossTargetModal'
 import { UpdatesModal } from './UpdatesModal'
@@ -301,6 +302,9 @@ export function InstalledPage({
     } = useModActions(gamePath, onRefreshInstalled, activeGame)
 
     const choiceOpen = useInstallChoiceOpen()
+    // A Nexus download fails after its start returned, often once the Updates dialog that
+    // started it has closed, so this page reports it.
+    const failedNexusInstall = useFailedSourceInstall(activeGame, 'nexus')
 
     const folderActions = useFolderActions(gamePath, folders, onRefreshInstalled, activeGame)
 
@@ -738,6 +742,20 @@ export function InstalledPage({
                         </span>
                         <button
                             onClick={clearReinstallError}
+                            aria-label={t('common.dismiss')}
+                            className="shrink-0 hover:opacity-70 transition-opacity"
+                        >
+                            <X className="w-3.5 h-3.5" />
+                        </button>
+                    </div>
+                )}
+                {failedNexusInstall && (
+                    <div className="px-6 py-2 shrink-0 flex items-center justify-between gap-3 bg-danger/10 border-b border-danger/30 text-danger text-xs">
+                        <span className="truncate">
+                            {t('nexus.handoff.failed', { error: failedNexusInstall.error! })}
+                        </span>
+                        <button
+                            onClick={() => clearInstallError(failedNexusInstall.id)}
                             aria-label={t('common.dismiss')}
                             className="shrink-0 hover:opacity-70 transition-opacity"
                         >

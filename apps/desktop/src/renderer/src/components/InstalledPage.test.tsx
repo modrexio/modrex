@@ -260,4 +260,17 @@ describe('InstalledPage banner dismissal', () => {
             expect(banner.dismiss).toHaveBeenCalledOnce()
         }
     )
+    it('reports a Nexus download that failed after its dialog closed', async () => {
+        // The page was imported after a module reset, so this must be its own copy.
+        const { beginInstall, getInstallOperations, updateInstall } =
+            await import('../installState')
+        const operation = beginInstall({ gameId: 'raid', source: 'nexus', modId: 27, fileId: 11 })
+        updateInstall(operation.id, { phase: 'failed', error: 'Archive is damaged' })
+        renderPage()
+        const message = t('nexus.handoff.failed', { error: 'Archive is damaged' })
+        await screen.findByText(message)
+        fireEvent.click(screen.getByRole('button', { name: t('common.dismiss') }))
+        expect(screen.queryByText(message)).toBeNull()
+        expect(getInstallOperations('raid')).toHaveLength(0)
+    })
 })

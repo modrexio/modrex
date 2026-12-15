@@ -225,6 +225,7 @@ test('browser waiting expires while an accepted Nexus handoff survives the same 
     expect(state.getInstallOperations('ron')).toHaveLength(1)
     expect(state.getInstallOperations('ron')[0]!.target.modId).toBe(12)
     expect(state.getInstallOperations('ron')[0]!.phase).toBe('preparing')
+    expect(mocks.reportProblem).toHaveBeenCalledOnce()
 })
 
 test('ordinary prompts stay active across multiple archive entries and end on discard', async () => {
@@ -316,4 +317,15 @@ test('resource review keeps the command pending and exposes review instead of st
     review.finishResourceReview('review', false)
     await expect(installing).resolves.toBe('cancelled')
     expect(state.getInstallOperations('ron')).toEqual([])
+})
+
+test('a failed list refresh after a Nexus install reports the list, not the download', async () => {
+    const { api } = await import('./api')
+    const state = await import('./installState')
+    api.observeInstalls()
+    emit('nxm:install-started', { gameId: 'pd3', modId: 12, fileId: 34 })
+    mocks.commands.getInstalled.mockRejectedValueOnce(new Error('disk unreadable'))
+    emit('nxm:install-complete', { gameId: 'pd3', modId: 12, fileId: 34 })
+    await vi.waitFor(() => expect(mocks.reportProblem).toHaveBeenCalledOnce())
+    expect(state.getInstallOperations('pd3')).toEqual([])
 })

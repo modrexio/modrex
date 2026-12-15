@@ -355,13 +355,18 @@ function observeInstalls(): () => void {
                         if (operation && !operation.reviewHandle) finishInstall(operation.id)
                     },
                     (error) => {
-                        if (operation) {
-                            updateInstall(operation.id, {
-                                phase: operation.reviewHandle ? 'review' : 'failed',
-                                error: String(error),
-                            })
-                        }
                         void logError('Installed refresh failed: ' + String(error))
+                        // The install finished, so its row must not read as a failed
+                        // download. The stale list is what went wrong, and the app banner
+                        // says so wherever the user is.
+                        if (operation?.reviewHandle) {
+                            updateInstall(operation.id, { phase: 'review' })
+                        } else if (operation) {
+                            finishInstall(operation.id)
+                        }
+                        reportNexusHandoffProblem(
+                            t('installed.refreshFailed', { error: String(error) })
+                        )
                     }
                 )
             }

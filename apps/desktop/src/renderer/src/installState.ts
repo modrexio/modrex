@@ -115,6 +115,23 @@ export function useSourceInstallError(gameId: string, source: string): string | 
     return useInstallSelection(gameId, select)
 }
 
+export function useFailedSourceInstall(
+    gameId: string,
+    source: string
+): InstallOperation | undefined {
+    const select = useCallback(
+        (values: readonly InstallOperation[]) =>
+            values.find(
+                (operation) =>
+                    operation.target.source === source &&
+                    operation.phase === 'failed' &&
+                    operation.error
+            ),
+        [source]
+    )
+    return useInstallSelection(gameId, select)
+}
+
 export function isInstallBusy(
     operation: InstallOperation | undefined
 ): operation is InstallOperation {
