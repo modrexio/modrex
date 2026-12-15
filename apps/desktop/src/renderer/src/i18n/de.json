@@ -251,12 +251,28 @@
         }
     },
     "nexus": {
+        "revealImage": "! Reveal image",
+        "includeAdult": "! Show adult mods in Browse and search. Images stay blurred until revealed.",
         "searchPlaceholder": "Mods durchsuchen...",
         "noMods": "Keine Mods gefunden",
         "loadFailed": "Mods konnten nicht geladen werden",
         "modCount": "{total} Mods",
         "signInRequired": "Melde dich bei Nexus Mods an, um Mods von Nexus zu durchsuchen.",
         "sessionExpiredHint": "Deine Nexus Mods-Anmeldung ist abgelaufen. Melde dich erneut an, um weiter zu stöbern.",
+        "errors": {
+            "rateLimited": "! Nexus Mods is limiting requests right now. Try again in a few minutes.",
+            "unavailable": "! Nexus Mods is not responding right now. Try again later.",
+            "forbidden": "! Nexus Mods refused this request. Sign in again, or check whether this download needs Premium.",
+            "signInRequired": "! Sign in with Nexus Mods in Settings to continue.",
+            "sessionExpired": "! Your Nexus Mods sign-in has expired. Sign in again in Settings.",
+            "signInInterrupted": "! The sign-in did not finish. Start it again from Settings.",
+            "noGamePath": "! Set this game's folder in Settings before installing from Nexus Mods.",
+            "unexpectedResponse": "! Nexus Mods sent a response Modrex could not read. Try again later."
+        },
+        "handoff": {
+            "failed": "! A Nexus Mods download could not be installed: {error}",
+            "timedOut": "! No download arrived from Nexus Mods. Click Mod Manager Download on the mod's Files page, then try again."
+        },
         "goToSettings": "In den Einstellungen konfigurieren",
         "sort": {
             "lastUpdated": "Zuletzt aktualisiert",
@@ -346,8 +362,8 @@
                 "loaders": "Installiert auch: {names}",
                 "loadersPresent": "Schon installiert: {names}",
                 "size": "Benötigt {size} zum herunterladen",
-                "includeNexus": "Nexus Mods miteinbeziehen ({count}, ein Klick auf nexusmods.com)",
-                "includeNexusSingle": "Nexus Mods miteinbeziehen ({count}, ein Klick auf nexusmods.com)",
+                "includeNexus": "? Nexus Mods miteinbeziehen ({count}, ein Klick auf nexusmods.com)",
+                "includeNexusSingle": "? Nexus Mods miteinbeziehen ({count}, ein Klick auf nexusmods.com)",
                 "download": "Alle Mods herunterladen",
                 "installing": "Installation von {total} ({done} fertig)",
                 "doneTitle": "{name} wurde importiert",
@@ -357,7 +373,7 @@
                 "newerSingle": "{count} dieser Mods hat eine neuere Version als die geteilte. Nutze „Updates überprüfen“ auf der Seite „Installiert“, um sie zu erhalten.",
                 "loaderViaMod": "{name} wird nicht automatisch installiert. Installiere es über die Mod-Seite.",
                 "loaderFailed": "{name} konnte nicht installiert werden: {error}",
-                "nexusWaiting": "Warte auf {name}. Klicke auf nexusmods.com auf „Mod Manager Download“.",
+                "nexusWaiting": "? Warte auf {name}. Klicke auf nexusmods.com auf „Mod Manager Download“.",
                 "nexusStop": "Stoppen",
                 "done": "Fertig",
                 "failed": "Das Profil konnte nicht importiert werden: {error}"
@@ -588,7 +604,9 @@
             "statusNotInstalled": "Nicht installiert",
             "badgeRequired": "Erforderlich",
             "badgeOptional": "Optional",
-            "openOnSite": "Auf modworkshop.net öffnen"
+            "openOnSite": "Auf modworkshop.net öffnen",
+            "openMod": "! Open",
+            "otherGame": "! A mod for another game"
         }
     },
     "embed": {
@@ -770,18 +788,24 @@
         },
         "nexusAccount": {
             "title": "Nexus Mods-Konto",
-            "description": "Melde dich in deinem Browser mit deinem Nexus Mods-Konto an. Token werden lokal gespeichert und verlassen dieses Gerät niemals.",
+            "description": "? Melde dich in deinem Browser mit deinem Nexus Mods-Konto an. Token werden lokal gespeichert und verlassen dieses Gerät niemals.",
             "signIn": "Mit Nexus Mods anmelden",
             "awaitingBrowser": "Führe es fort in deinem Browser. Sollte gefragt werden ob Modrex geöffnet werden soll, wähle „Öffnen“.",
             "finishing": "Beende Anmeldung...",
             "interrupted": "Anmeldung konnte nicht vollführt werden. Wenn dein Browser dich fragt ob Modrex geöffnet werden soll, wähle „Öffnen“.",
             "signOut": "Abmelden",
-            "signedIn": "Bei Nexus Mods angemeldet.",
+            "signedIn": "? Bei Nexus Mods angemeldet.",
+            "membership": {
+                "premium": "! Premium: downloads run in Modrex.",
+                "free": "! Free account: downloads start from the Nexus Mods website.",
+                "unknown": "! Couldn't check membership: downloads start from the Nexus Mods website."
+            },
             "failed": "Anmeldung fehlgeschlagen: {error}",
-            "sessionExpired": "Deine Anmeldung ist abgelaufen und wurde gelöscht. Dies passiert, wenn die Sitzung widerrufen wird, sich das Passwort ändert oder Modrex lange genug ungenutzt bleibt.",
+            "sessionExpired": "? Deine Anmeldung ist abgelaufen und wurde gelöscht. Dies passiert, wenn die Sitzung widerrufen wird, sich das Passwort ändert oder Modrex lange genug ungenutzt bleibt.",
             "signOutConfirmTitle": "Von Nexus Mods abmelden?",
             "signOutConfirmBody": "Du musst dich im Browser erneut anmelden, um Nexus-Mods zu durchsuchen und zu installieren.",
             "signOutConfirm": "Abmelden",
+            "signOutFailed": "! You are still signed in, because sign-out failed: {error}",
             "insecureStorage": "Deine Nexus Mods-Anmeldung wird weniger sicher gespeichert, da kein Betriebssystem-Anmeldedatenstore verfügbar ist. Installiere und aktiviere unter Linux einen Secret-Service-Anbieter wie gnome-keyring oder KWallet und starte Modrex neu, um dies zu beheben."
         },
         "folders": {

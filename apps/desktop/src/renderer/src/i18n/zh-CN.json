@@ -251,12 +251,28 @@
         }
     },
     "nexus": {
+        "revealImage": "! Reveal image",
+        "includeAdult": "! Show adult mods in Browse and search. Images stay blurred until revealed.",
         "searchPlaceholder": "搜索模组...",
         "noMods": "未找到模组",
         "loadFailed": "无法加载模组",
         "modCount": "{total} 个模组",
         "signInRequired": "登录 Nexus Mods 以浏览来自 Nexus 的模组。",
         "sessionExpiredHint": "你的 Nexus Mods 登录状态已过期。请重新登录以继续浏览。",
+        "errors": {
+            "rateLimited": "! Nexus Mods is limiting requests right now. Try again in a few minutes.",
+            "unavailable": "! Nexus Mods is not responding right now. Try again later.",
+            "forbidden": "! Nexus Mods refused this request. Sign in again, or check whether this download needs Premium.",
+            "signInRequired": "! Sign in with Nexus Mods in Settings to continue.",
+            "sessionExpired": "! Your Nexus Mods sign-in has expired. Sign in again in Settings.",
+            "signInInterrupted": "! The sign-in did not finish. Start it again from Settings.",
+            "noGamePath": "! Set this game's folder in Settings before installing from Nexus Mods.",
+            "unexpectedResponse": "! Nexus Mods sent a response Modrex could not read. Try again later."
+        },
+        "handoff": {
+            "failed": "! A Nexus Mods download could not be installed: {error}",
+            "timedOut": "! No download arrived from Nexus Mods. Click Mod Manager Download on the mod's Files page, then try again."
+        },
         "goToSettings": "前往设置进行配置",
         "sort": {
             "lastUpdated": "最近更新",
@@ -346,8 +362,8 @@
                 "loaders": "还将安装：{names}",
                 "loadersPresent": "已安装：{names}",
                 "size": "需下载 {size}",
-                "includeNexus": "包含来自 Nexus 的模组（共 {count} 个，需在 nexusmods.com 上逐个点击下载）",
-                "includeNexusSingle": "包含来自 Nexus 的模组（共 {count} 个，需在 nexusmods.com 上点击一次下载）",
+                "includeNexus": "? 包含来自 Nexus 的模组（共 {count} 个，需在 nexusmods.com 上逐个点击下载）",
+                "includeNexusSingle": "? 包含来自 Nexus 的模组（共 {count} 个，需在 nexusmods.com 上点击一次下载）",
                 "download": "下载全部模组",
                 "installing": "正在安装（{done}/{total}）",
                 "doneTitle": "已导入“{name}”",
@@ -357,7 +373,7 @@
                 "newerSingle": "其中有 {count} 个模组的可用版本比分享时更新。请在“已安装”页面点击“查看更新”获取新版本。",
                 "loaderViaMod": "{name} 需要手动安装。请前往其模组页面安装。",
                 "loaderFailed": "无法安装 {name}：{error}",
-                "nexusWaiting": "正在等待 {name}。请在 nexusmods.com 上点击“Mod Manager Download”。",
+                "nexusWaiting": "? 正在等待 {name}。请在 nexusmods.com 上点击“Mod Manager Download”。",
                 "nexusStop": "停止",
                 "done": "完成",
                 "failed": "无法导入配置方案：{error}"
@@ -588,7 +604,9 @@
             "statusNotInstalled": "未安装",
             "badgeRequired": "必需",
             "badgeOptional": "可选",
-            "openOnSite": "在 modworkshop.net 上打开"
+            "openOnSite": "在 modworkshop.net 上打开",
+            "openMod": "! Open",
+            "otherGame": "! A mod for another game"
         }
     },
     "embed": {
@@ -770,18 +788,24 @@
         },
         "nexusAccount": {
             "title": "Nexus Mods 账户",
-            "description": "请在浏览器中登录你的 Nexus Mods 账户。令牌仅存储在本地，不会离开此设备。",
+            "description": "? 请在浏览器中登录你的 Nexus Mods 账户。令牌仅存储在本地，不会离开此设备。",
             "signIn": "登录 Nexus Mods",
             "awaitingBrowser": "请在浏览器中继续。如果浏览器询问是否打开 Modrex，请选择“打开”。",
             "finishing": "正在完成登录...",
             "interrupted": "登录未能完成。浏览器询问是否打开 Modrex 时，请选择“打开”。",
             "signOut": "退出登录",
-            "signedIn": "已登录 Nexus Mods。",
+            "signedIn": "? 已登录 Nexus Mods。",
+            "membership": {
+                "premium": "! Premium: downloads run in Modrex.",
+                "free": "! Free account: downloads start from the Nexus Mods website.",
+                "unknown": "! Couldn't check membership: downloads start from the Nexus Mods website."
+            },
             "failed": "登录失败：{error}",
-            "sessionExpired": "你的登录状态已过期并被清除。这可能是因为会话被撤销、账户密码发生变化，或 Modrex 长时间未使用导致会话失效。",
+            "sessionExpired": "? 你的登录状态已过期并被清除。这可能是因为会话被撤销、账户密码发生变化，或 Modrex 长时间未使用导致会话失效。",
             "signOutConfirmTitle": "退出 Nexus Mods？",
             "signOutConfirmBody": "之后你需要在浏览器中重新登录，才能浏览和安装 Nexus Mods。",
             "signOutConfirm": "退出登录",
+            "signOutFailed": "! You are still signed in, because sign-out failed: {error}",
             "insecureStorage": "由于系统没有可用的凭据存储，你的 Nexus Mods 登录信息将以较低安全级别保存。在 Linux 上，请安装并启用 Secret Service 提供程序（例如 gnome-keyring 或 KWallet），然后重启 Modrex 以解决此问题。"
         },
         "folders": {

@@ -251,12 +251,28 @@
         }
     },
     "nexus": {
+        "revealImage": "! Reveal image",
+        "includeAdult": "! Show adult mods in Browse and search. Images stay blurred until revealed.",
         "searchPlaceholder": "Cerca mod...",
         "noMods": "Nessuna mod trovata",
         "loadFailed": "Impossibile caricare le mod",
         "modCount": "{total} mod",
         "signInRequired": "Accedi su Nexus Mods per sfogliare le mod su Nexus.",
         "sessionExpiredHint": "La tua sessione su Nexus mods è scaduta. Accedi di nuovo per continuare a sfogliare.",
+        "errors": {
+            "rateLimited": "! Nexus Mods is limiting requests right now. Try again in a few minutes.",
+            "unavailable": "! Nexus Mods is not responding right now. Try again later.",
+            "forbidden": "! Nexus Mods refused this request. Sign in again, or check whether this download needs Premium.",
+            "signInRequired": "! Sign in with Nexus Mods in Settings to continue.",
+            "sessionExpired": "! Your Nexus Mods sign-in has expired. Sign in again in Settings.",
+            "signInInterrupted": "! The sign-in did not finish. Start it again from Settings.",
+            "noGamePath": "! Set this game's folder in Settings before installing from Nexus Mods.",
+            "unexpectedResponse": "! Nexus Mods sent a response Modrex could not read. Try again later."
+        },
+        "handoff": {
+            "failed": "! A Nexus Mods download could not be installed: {error}",
+            "timedOut": "! No download arrived from Nexus Mods. Click Mod Manager Download on the mod's Files page, then try again."
+        },
         "goToSettings": "Configura in impostazioni",
         "sort": {
             "lastUpdated": "Recentemente aggiornate",
@@ -346,8 +362,8 @@
                 "loaders": "! Also installs: {names}",
                 "loadersPresent": "! Already installed: {names}",
                 "size": "! {size} to download",
-                "includeNexus": "! Include Nexus mods ({count}, one click each on nexusmods.com)",
-                "includeNexusSingle": "! Include Nexus mods ({count}, one click on nexusmods.com)",
+                "includeNexus": "! Include Nexus mods ({count}, one click each on nexusmods.com without Premium)",
+                "includeNexusSingle": "! Include Nexus mods ({count}, one click on nexusmods.com without Premium)",
                 "download": "! Download all mods",
                 "installing": "! Installing {done} of {total}",
                 "doneTitle": "! {name} imported",
@@ -357,7 +373,7 @@
                 "newerSingle": "! {count} of these mods has a newer version than the shared one. Use Review updates on the Installed page to get it.",
                 "loaderViaMod": "! {name} is not installed automatically. Install it from its mod page.",
                 "loaderFailed": "! {name} could not be installed: {error}",
-                "nexusWaiting": "! Waiting for {name}. Click Mod Manager Download on nexusmods.com.",
+                "nexusWaiting": "! Waiting for {name}. Without Premium, click Mod Manager Download on nexusmods.com.",
                 "nexusStop": "! Stop",
                 "done": "! Done",
                 "failed": "! Could not import the profile: {error}"
@@ -588,7 +604,9 @@
             "statusNotInstalled": "Non installato",
             "badgeRequired": "Richiesto",
             "badgeOptional": "Opzionale",
-            "openOnSite": "Apri su modworkshop.net"
+            "openOnSite": "Apri su modworkshop.net",
+            "openMod": "! Open",
+            "otherGame": "! A mod for another game"
         }
     },
     "embed": {
@@ -770,18 +788,24 @@
         },
         "nexusAccount": {
             "title": "Account di Nexus Mods",
-            "description": "Accedi col tuo account di Nexus Mods nel tuo browser. I Tokens sono tenuti nel tuo dispositivo senza mai lasciarlo.",
+            "description": "? Accedi col tuo account di Nexus Mods nel tuo browser. I Tokens sono tenuti nel tuo dispositivo senza mai lasciarlo.",
             "signIn": "Accedi con Nexus Mods",
             "awaitingBrowser": "! Continue in your browser. If it asks to open Modrex, choose Open.",
             "finishing": "! Finishing sign-in...",
             "interrupted": "! Sign-in didn't finish. When your browser asks to open Modrex, choose Open.",
             "signOut": "Scollegati",
-            "signedIn": "accesso effettuato su Nexus Mods.",
+            "signedIn": "? accesso effettuato su Nexus Mods.",
+            "membership": {
+                "premium": "! Premium: downloads run in Modrex.",
+                "free": "! Free account: downloads start from the Nexus Mods website.",
+                "unknown": "! Couldn't check membership: downloads start from the Nexus Mods website."
+            },
             "failed": "Accesso fallito: {error}",
-            "sessionExpired": "Il tuo accesso è scaduto e cancellato. Questo accedo perchè la sessione è stata revocata, la password dell'account viene cambiata, o se Modrex non viene utilizzato per molto tempo.",
+            "sessionExpired": "? Il tuo accesso è scaduto e cancellato. Questo accedo perchè la sessione è stata revocata, la password dell'account viene cambiata, o se Modrex non viene utilizzato per molto tempo.",
             "signOutConfirmTitle": "Scollegarsi da Nexus Mods?",
             "signOutConfirmBody": "Devi accedere di nuovo dal tuo browser per sfogliare e installare su Nexus Mods.",
             "signOutConfirm": "Scollegati",
+            "signOutFailed": "! You are still signed in, because sign-out failed: {error}",
             "insecureStorage": "Le tue credenziali di accesso a Nexus Mods sono memorizzate in modo meno sicuro perché non è disponibile alcun archivio credenziali del sistema operativo. Su linux, installa e abilita un Secret Service provider such come gnome-keyring o KWallet, poi riavvia modrex."
         },
         "folders": {

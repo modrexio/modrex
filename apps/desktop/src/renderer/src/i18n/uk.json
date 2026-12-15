@@ -251,12 +251,28 @@
         }
     },
     "nexus": {
+        "revealImage": "! Reveal image",
+        "includeAdult": "! Show adult mods in Browse and search. Images stay blurred until revealed.",
         "searchPlaceholder": "Шукати моди...",
         "noMods": "Модів не знайдено",
         "loadFailed": "Не вдалося завантажити моди",
         "modCount": "Модів: {total}",
         "signInRequired": "Увійдіть у Nexus Mods, щоб переглядати моди з Nexus.",
         "sessionExpiredHint": "Термін дії вашого входу в Nexus Mods минув. Увійдіть знову, щоб продовжити перегляд.",
+        "errors": {
+            "rateLimited": "! Nexus Mods is limiting requests right now. Try again in a few minutes.",
+            "unavailable": "! Nexus Mods is not responding right now. Try again later.",
+            "forbidden": "! Nexus Mods refused this request. Sign in again, or check whether this download needs Premium.",
+            "signInRequired": "! Sign in with Nexus Mods in Settings to continue.",
+            "sessionExpired": "! Your Nexus Mods sign-in has expired. Sign in again in Settings.",
+            "signInInterrupted": "! The sign-in did not finish. Start it again from Settings.",
+            "noGamePath": "! Set this game's folder in Settings before installing from Nexus Mods.",
+            "unexpectedResponse": "! Nexus Mods sent a response Modrex could not read. Try again later."
+        },
+        "handoff": {
+            "failed": "! A Nexus Mods download could not be installed: {error}",
+            "timedOut": "! No download arrived from Nexus Mods. Click Mod Manager Download on the mod's Files page, then try again."
+        },
         "goToSettings": "Налаштувати в параметрах",
         "sort": {
             "lastUpdated": "Нещодавно оновлені",
@@ -346,8 +362,8 @@
                 "loaders": "Буде також встановлено: {names}",
                 "loadersPresent": "Уже встановлено: {names}",
                 "size": "До завантаження: {size}",
-                "includeNexus": "Додати моди з Nexus ({count}, для кожного потрібне одне натискання на nexusmods.com)",
-                "includeNexusSingle": "Додати мод із Nexus ({count}, потрібне одне натискання на nexusmods.com)",
+                "includeNexus": "? Додати моди з Nexus ({count}, для кожного потрібне одне натискання на nexusmods.com)",
+                "includeNexusSingle": "? Додати мод із Nexus ({count}, потрібне одне натискання на nexusmods.com)",
                 "download": "Завантажити всі моди",
                 "installing": "Встановлення: {done} із {total}",
                 "doneTitle": "Профіль «{name}» імпортовано",
@@ -357,7 +373,7 @@
                 "newerSingle": "Доступна новіша версія для {count} мода з профілю. Щоб її отримати, натисніть «Переглянути оновлення» на сторінці «Встановлені».",
                 "loaderViaMod": "{name} потрібно встановити вручну зі сторінки мода.",
                 "loaderFailed": "Не вдалося встановити {name}: {error}",
-                "nexusWaiting": "Очікуємо на {name}. Натисніть «Mod Manager Download» на nexusmods.com.",
+                "nexusWaiting": "? Очікуємо на {name}. Натисніть «Mod Manager Download» на nexusmods.com.",
                 "nexusStop": "Зупинити",
                 "done": "Готово",
                 "failed": "Не вдалося імпортувати профіль: {error}"
@@ -588,7 +604,9 @@
             "statusNotInstalled": "Не встановлено",
             "badgeRequired": "Обов’язкова",
             "badgeOptional": "Необов’язкова",
-            "openOnSite": "Відкрити на modworkshop.net"
+            "openOnSite": "Відкрити на modworkshop.net",
+            "openMod": "! Open",
+            "otherGame": "! A mod for another game"
         }
     },
     "embed": {
@@ -770,18 +788,24 @@
         },
         "nexusAccount": {
             "title": "Обліковий запис Nexus Mods",
-            "description": "Увійдіть в обліковий запис Nexus Mods у браузері. Токени зберігаються локально й ніколи не залишають цей пристрій.",
+            "description": "? Увійдіть в обліковий запис Nexus Mods у браузері. Токени зберігаються локально й ніколи не залишають цей пристрій.",
             "signIn": "Увійти через Nexus Mods",
             "awaitingBrowser": "Продовжте в браузері. Якщо з’явиться запит відкрити Modrex, виберіть «Відкрити».",
             "finishing": "Завершення входу...",
             "interrupted": "Не вдалося завершити вхід. Коли браузер запропонує відкрити Modrex, виберіть «Відкрити».",
             "signOut": "Вийти",
-            "signedIn": "Вхід у Nexus Mods виконано.",
+            "signedIn": "? Вхід у Nexus Mods виконано.",
+            "membership": {
+                "premium": "! Premium: downloads run in Modrex.",
+                "free": "! Free account: downloads start from the Nexus Mods website.",
+                "unknown": "! Couldn't check membership: downloads start from the Nexus Mods website."
+            },
             "failed": "Не вдалося ввійти: {error}",
-            "sessionExpired": "Термін дії входу минув, і його дані видалено. Це трапляється, коли сеанс відкликано, пароль облікового запису змінено або Modrex не використовувався достатньо довго, щоб термін дії сеансу минув.",
+            "sessionExpired": "? Термін дії входу минув, і його дані видалено. Це трапляється, коли сеанс відкликано, пароль облікового запису змінено або Modrex не використовувався достатньо довго, щоб термін дії сеансу минув.",
             "signOutConfirmTitle": "Вийти з Nexus Mods?",
             "signOutConfirmBody": "Щоб переглядати й установлювати моди Nexus, вам доведеться знову ввійти в браузері.",
             "signOutConfirm": "Вийти",
+            "signOutFailed": "! You are still signed in, because sign-out failed: {error}",
             "insecureStorage": "Дані вашого входу в Nexus Mods зберігаються менш безпечно, оскільки сховище облікових даних ОС недоступне. У Linux установіть і ввімкніть постачальника Secret Service, як-от gnome-keyring або KWallet, а потім перезапустіть Modrex."
         },
         "folders": {
