@@ -78,6 +78,7 @@ tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 glib = { version = "0.22", default-features = false }
+webkit2gtk-sys = "2"
 zbus = { version = "6.6", default-features = false, features = ["tokio"] }
 
 [target.'cfg(windows)'.dependencies]
