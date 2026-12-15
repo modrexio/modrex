@@ -23,17 +23,21 @@ interface NexusObservation {
     fileSet: string
 }
 
-// Every installed file of one Nexus mod, in a stable order. The records of one mod share
+// Every installed file of each Nexus mod, in a stable order. The records of one mod share
 // an id, and the installed list can change order without changing what is installed.
-function nexusFileSet(installed: InstalledMod[], id: number): string {
-    return installed
-        .filter((mod) => mod.source === 'nexus' && mod.id === id)
-        .map((mod) => nexusFileId(mod) ?? 0)
-        .sort((a, b) => a - b)
-        .join(',')
+function nexusFileSets(installed: InstalledMod[]): Map<number, string> {
+    const files = new Map<number, number[]>()
+    for (const mod of installed) {
+        if (mod.source !== 'nexus') continue
+        const ids = files.get(mod.id) ?? []
+        ids.push(nexusFileId(mod) ?? 0)
+        files.set(mod.id, ids)
+    }
+    return new Map([...files].map(([id, ids]) => [id, ids.sort((a, b) => a - b).join(',')]))
 }
 
 function readInstalledMeta(installed: InstalledMod[], gameId: GameId) {
+    const fileSets = nexusFileSets(installed)
     const attempted = new Map<number, number>()
     const initial = new Map<number, ModSummary>()
     const initialNexusVersions = new Map<number, NexusObservation>()
@@ -76,11 +80,11 @@ function readInstalledMeta(installed: InstalledMod[], gameId: GameId) {
                 state,
                 checkedAt: nexusEntry.fetchedAt,
                 files: nexusEntry.files,
-                fileSet: nexusFileSet(installed, mod.id),
+                fileSet: fileSets.get(mod.id)!,
             })
         }
     }
-    return { initial, initialNexusVersions, attempted }
+    return { initial, initialNexusVersions, attempted, fileSets }
 }
 
 export function useModData(
@@ -112,7 +116,10 @@ export function useModData(
     useEffect(() => {
         let cancelled = false
         let running = false
-        const { initial, initialNexusVersions, attempted } = readInstalledMeta(installed, gameId)
+        const { initial, initialNexusVersions, attempted, fileSets } = readInstalledMeta(
+            installed,
+            gameId
+        )
         for (const mod of initial.values()) {
             if (mod.thumbnail?.file)
                 void getLocalImage(mod.thumbnail.file, 'card').catch((error) => {
@@ -160,7 +167,7 @@ export function useModData(
                             state,
                             checkedAt: Date.now(),
                             files,
-                            fileSet: nexusFileSet(installed, ins.id),
+                            fileSet: fileSets.get(ins.id)!,
                         })
                     )
                 }
@@ -224,8 +231,9 @@ export function useModData(
     const versions = new Map<number, VersionState>()
     for (const mod of workshop)
         versions.set(mod.id, remoteVersions.get(Number(mod.remoteId)) ?? { status: 'pending' })
+    const currentFileSets = nexusFileSets(installed)
     const observations = [...nexusVersions].filter(
-        ([id, entry]) => entry.fileSet === nexusFileSet(installed, id)
+        ([id, entry]) => entry.fileSet === currentFileSets.get(id)
     )
     for (const [id, entry] of observations) {
         const state = entry.state

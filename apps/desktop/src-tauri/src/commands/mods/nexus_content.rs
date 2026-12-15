@@ -94,7 +94,6 @@ pub(crate) async fn content_query(
     ))
 }
 
-/// What Nexus's content index answered for one query.
 pub(crate) enum ContentMatch {
     None,
     Several,

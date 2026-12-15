@@ -290,7 +290,8 @@ async fn write_download_fails_when_the_server_stops_sending() {
         socket
             .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc")
             .unwrap();
-        // Holds the connection open without sending the rest of the body.
+        // The connection must outlive the 200 ms stall window, or a close would end the
+        // download as a short body instead of a stall.
         std::thread::sleep(Duration::from_secs(2));
     });
     let response = crate::commands::api::http_client()

@@ -4,7 +4,7 @@ import { api } from './api'
 
 // unknown means the lookup failed. Downloads then use the website handoff, and Settings
 // says so instead of silently presenting a Premium account as free.
-export type Membership = 'premium' | 'free' | 'unknown'
+type Membership = 'premium' | 'free' | 'unknown'
 
 // Asked once per sign-in. A membership change mid-session only costs the website
 // handoff, since a refused direct download falls back to it.
@@ -54,7 +54,7 @@ function subscribe(listener: () => void): () => void {
     return () => listeners.delete(listener)
 }
 
-/** The membership once looked up, or null before that. */
+/** Null until a lookup for this session settles. */
 export function useNexusMembership(): Membership | null {
     return useSyncExternalStore(subscribe, () => known)
 }

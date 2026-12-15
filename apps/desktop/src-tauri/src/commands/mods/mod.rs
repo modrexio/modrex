@@ -1667,6 +1667,7 @@ async fn replaced_file_checks(
         }
     };
     let file_ids: Vec<u32> = decisions::nexus_records(&saved.mods, mod_id, location)
+        .into_iter()
         .filter_map(|m| decisions::nexus_file_id(m).and_then(|id| u32::try_from(id).ok()))
         .collect();
     if file_ids.is_empty() {

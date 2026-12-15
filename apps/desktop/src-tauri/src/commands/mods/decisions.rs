@@ -231,13 +231,13 @@ pub fn nexus_install_target<'a>(
     uid: &str,
     mod_id: u32,
     file_id: u32,
-    location: Option<&'a str>,
+    location: Option<&str>,
     checks: &[NexusFileCheck],
 ) -> Option<&'a InstalledMod> {
     if let Some(record) = mods.iter().find(|m| m.uid == uid) {
         return Some(record);
     }
-    let of_mod: Vec<_> = nexus_records(mods, mod_id, location).collect();
+    let of_mod = nexus_records(mods, mod_id, location);
     let file = i64::from(file_id);
     let replaced: Vec<_> = checks
         .iter()
@@ -267,19 +267,21 @@ pub fn nexus_file_id(m: &InstalledMod) -> Option<i64> {
     }
 }
 
-/// The installed files of a Nexus mod at one location, which nexus_install_target reads.
+/// The installed files of a Nexus mod at one location, outside bundle deployments.
 pub fn nexus_records<'a>(
     mods: &'a [InstalledMod],
     mod_id: u32,
-    location: Option<&'a str>,
-) -> impl Iterator<Item = &'a InstalledMod> {
+    location: Option<&str>,
+) -> Vec<&'a InstalledMod> {
     let remote_id = mod_id.to_string();
-    mods.iter().filter(move |m| {
-        m.source == "nexus"
-            && m.deployment.is_none()
-            && m.remote_id.as_deref() == Some(remote_id.as_str())
-            && m.location.as_deref() == location
-    })
+    mods.iter()
+        .filter(|m| {
+            m.source == "nexus"
+                && m.deployment.is_none()
+                && m.remote_id.as_deref() == Some(remote_id.as_str())
+                && m.location.as_deref() == location
+        })
+        .collect()
 }
 
 pub fn shared_nexus_update<'a>(
@@ -291,16 +293,7 @@ pub fn shared_nexus_update<'a>(
     location: Option<&str>,
     filename_is_unique: bool,
 ) -> Result<Option<&'a InstalledMod>, String> {
-    let remote_id = mod_id.to_string();
-    let prior: Vec<_> = mods
-        .iter()
-        .filter(|record| {
-            record.source == "nexus"
-                && record.deployment.is_none()
-                && record.remote_id.as_deref() == Some(&remote_id)
-                && record.location.as_deref() == location
-        })
-        .collect();
+    let prior = nexus_records(mods, mod_id, location);
     let member_suffix = member.map(|name| format!("entry:{}", name.replace('\\', "/")));
     let exact: Vec<_> = prior
         .iter()

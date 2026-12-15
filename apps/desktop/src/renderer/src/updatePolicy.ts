@@ -25,11 +25,10 @@ export function updatableMods(
         // Without a successor only the ordinary version comparison is available, unless
         // Nexus lists the file as one the page version does not describe.
         const checks = nexusFiles.get(id)
-        const statusOf = (mod: InstalledMod) =>
-            checks?.find((check) => check.fileId === nexusFileId(mod))?.update
+        const statusOf = (mod: InstalledMod) => nexusFileUpdate(mod, checks)?.status
         const installedFiles = new Set(present.map(nexusFileId))
         const replaced = present.find((mod) => {
-            const update = statusOf(mod)
+            const update = nexusFileUpdate(mod, checks)
             // A replacement the user already installed beside the old file is no update.
             return update?.status === 'replaced' && !installedFiles.has(update.fileId)
         })
@@ -46,8 +45,8 @@ export function updatableMods(
             (mod) =>
                 mod.updateStatus !== 'unknown' &&
                 mod.version &&
-                statusOf(mod)?.status !== 'current' &&
-                statusOf(mod)?.status !== 'replaced'
+                statusOf(mod) !== 'current' &&
+                statusOf(mod) !== 'replaced'
         )
         if (
             comparable.length &&
@@ -87,8 +86,12 @@ export function nexusReplacement(
     mod: InstalledMod,
     checks: readonly NexusFileCheck[] | undefined
 ): { fileId: number; version: string } | undefined {
-    const update = checks?.find((check) => check.fileId === nexusFileId(mod))?.update
+    const update = nexusFileUpdate(mod, checks)
     return update?.status === 'replaced' ? update : undefined
+}
+
+function nexusFileUpdate(mod: InstalledMod, checks: readonly NexusFileCheck[] | undefined) {
+    return checks?.find((check) => check.fileId === nexusFileId(mod))?.update
 }
 
 export function nexusFileId(mod: InstalledMod): number | undefined {
