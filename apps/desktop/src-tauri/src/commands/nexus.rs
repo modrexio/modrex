@@ -22,7 +22,9 @@ const V3_BASE: &str = "https://api.nexusmods.com/v3";
 
 // Nexus reports both daily and hourly quotas. Either can run low even
 // when requests stay within the local token bucket.
-const RATE_BURST: f64 = 2.0;
+// A mod page sends four requests at once. The burst must cover several pages in a row,
+// or their optional parts wait here past OPTIONAL_PART_DEADLINE and go missing.
+const RATE_BURST: f64 = 20.0;
 const RATE_PER_SEC: f64 = 0.5;
 
 static RATE_REMAINING: AtomicI64 = AtomicI64::new(-1);

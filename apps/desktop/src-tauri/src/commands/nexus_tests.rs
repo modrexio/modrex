@@ -517,3 +517,13 @@ fn an_installed_batch_with_errors_fails_whole() {
     let answered = serde_json::json!({ "data": { "modsByUid": { "nodes": [] } } });
     assert_eq!(parse_installed_mods(answered, 2).unwrap().len(), 0);
 }
+
+#[test]
+fn several_mod_pages_in_a_row_do_not_wait_for_the_rate_limiter() {
+    let requests_per_page = 4;
+    let mut bucket = TokenBucket::new(RATE_BURST, RATE_PER_SEC);
+    for _ in 0..5 * requests_per_page {
+        assert_eq!(bucket.consume(), Duration::ZERO);
+    }
+    assert!(bucket.consume() > Duration::ZERO);
+}
