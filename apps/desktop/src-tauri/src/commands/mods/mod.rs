@@ -1559,6 +1559,12 @@ pub(crate) async fn install_nexus_download(
         Ok(v) => v,
     };
     let target = cfg.target_for(location_tag.as_deref());
+    // Asked before the state lock, since it waits on Nexus.
+    let checks = if target.shared_paks.is_some() {
+        Vec::new()
+    } else {
+        replaced_file_checks(app, cfg, game_path, nexus_mod_id, location_tag.as_deref()).await
+    };
 
     let result = async {
         let sha256 = staged_content_sha256(target, &tmp).await?;
@@ -1587,7 +1593,14 @@ pub(crate) async fn install_nexus_download(
                     true,
                 )?
             } else {
-                saved.mods.iter().find(|m| m.uid == uid)
+                decisions::nexus_install_target(
+                    &saved.mods,
+                    &uid,
+                    nexus_mod_id,
+                    nexus_file_id,
+                    location_tag.as_deref(),
+                    &checks,
+                )
             };
             if let Some(existing) = existing {
                 uid = existing.uid.clone();
@@ -1634,6 +1647,42 @@ pub(crate) async fn install_nexus_download(
         log::warn!("install_nexus_download {nexus_mod_id}/{nexus_file_id}: {e}");
     }
     result.map(|()| NexusInstallOutcome::Installed)
+}
+
+// Which installed files of this mod Nexus lists as replaced, so a newer file takes the
+// place of the one it replaces instead of loading beside it. Without an answer the
+// download installs beside them, as it would for an unrelated file of the same mod.
+async fn replaced_file_checks(
+    app: &AppHandle,
+    cfg: &ModEngineConfig,
+    game_path: &str,
+    mod_id: u32,
+    location: Option<&str>,
+) -> Vec<crate::commands::domain::NexusFileCheck> {
+    let saved = match state::read_state_for_game(game_path, &get_state_path(game_path, cfg), cfg) {
+        Ok(saved) => saved,
+        Err(e) => {
+            log::warn!("install_nexus_download {mod_id}: could not read installed files ({e})");
+            return Vec::new();
+        }
+    };
+    let file_ids: Vec<u32> = decisions::nexus_records(&saved.mods, mod_id, location)
+        .filter_map(|m| decisions::nexus_file_id(m).and_then(|id| u32::try_from(id).ok()))
+        .collect();
+    if file_ids.is_empty() {
+        return Vec::new();
+    }
+    let checks = crate::commands::nexus::nexus_check_installed(
+        app.clone(),
+        cfg.game_id.to_string(),
+        mod_id,
+        file_ids,
+    )
+    .await;
+    checks.unwrap_or_else(|e| {
+        log::warn!("install_nexus_download {mod_id}: could not ask Nexus which file this replaces, installing beside it ({e})");
+        Vec::new()
+    })
 }
 
 /// Removes the download once the loader installer has taken it.

@@ -7,6 +7,7 @@ use super::naming;
 use super::staged::NameSource;
 use super::types::InstalledMod;
 use super::unit_filename;
+use crate::commands::domain::{NexusFileCheck, NexusFileUpdate};
 use std::path::Path;
 
 /// How a chosen archive entry is laid out in the temp area before installation.
@@ -217,6 +218,68 @@ pub fn loose_published_filename(target: &ScanTarget, name: &str) -> Result<Strin
         ));
     }
     Ok(name.to_string())
+}
+
+/// The record a Nexus download of one file installs over, outside shared pak targets.
+///
+/// That is the record installed from this file, or else the one installed file Nexus lists
+/// as replaced by it. A file installed over its predecessor keeps the predecessor's uid,
+/// so a record of this file can carry another file's uid. With no answer from Nexus, or
+/// more than one candidate, the download installs beside the files already there.
+pub fn nexus_install_target<'a>(
+    mods: &'a [InstalledMod],
+    uid: &str,
+    mod_id: u32,
+    file_id: u32,
+    location: Option<&'a str>,
+    checks: &[NexusFileCheck],
+) -> Option<&'a InstalledMod> {
+    if let Some(record) = mods.iter().find(|m| m.uid == uid) {
+        return Some(record);
+    }
+    let of_mod: Vec<_> = nexus_records(mods, mod_id, location).collect();
+    let file = i64::from(file_id);
+    let replaced: Vec<_> = checks
+        .iter()
+        .filter(|check| {
+            matches!(check.update, NexusFileUpdate::Replaced { file_id, .. } if file_id == file)
+        })
+        .map(|check| i64::from(check.file_id))
+        .collect();
+    for wanted in [vec![file], replaced] {
+        let matches: Vec<_> = of_mod
+            .iter()
+            .filter(|m| nexus_file_id(m).is_some_and(|id| wanted.contains(&id)))
+            .collect();
+        if let [record] = matches.as_slice() {
+            return Some(record);
+        }
+    }
+    None
+}
+
+/// The Nexus file a record was installed from. Records migrated from the uid carry only
+/// file_remote_id, which the renderer's nexusFileId reads first for the same reason.
+pub fn nexus_file_id(m: &InstalledMod) -> Option<i64> {
+    match m.file_remote_id.as_deref() {
+        Some(id) => id.parse().ok(),
+        None => m.file_id,
+    }
+}
+
+/// The installed files of a Nexus mod at one location, which nexus_install_target reads.
+pub fn nexus_records<'a>(
+    mods: &'a [InstalledMod],
+    mod_id: u32,
+    location: Option<&'a str>,
+) -> impl Iterator<Item = &'a InstalledMod> {
+    let remote_id = mod_id.to_string();
+    mods.iter().filter(move |m| {
+        m.source == "nexus"
+            && m.deployment.is_none()
+            && m.remote_id.as_deref() == Some(remote_id.as_str())
+            && m.location.as_deref() == location
+    })
 }
 
 pub fn shared_nexus_update<'a>(

@@ -1106,6 +1106,7 @@ pub(super) fn copy_file_with_sidecars(
     main_ext: &str,
     companions: &[&str],
 ) -> Result<(), String> {
+    remove_stale_companions(src, dest, main_ext, companions)?;
     let dest_existed = dest.exists();
     fs::copy(src, dest).map_err(|e| format!("could not copy {}: {e}", log_name(src)))?;
     let mut created: Vec<std::path::PathBuf> = Vec::new();
@@ -1145,6 +1146,35 @@ pub(super) fn copy_file_with_sidecars(
         if !sidecar_existed {
             created.push(dest_sidecar);
         }
+    }
+    Ok(())
+}
+
+// A companion is only valid beside the pak it was built with, so one at the destination
+// that the incoming pak does not ship would load the old container with the new pak. It
+// goes before anything is copied, so a removal that fails leaves the old set whole.
+fn remove_stale_companions(
+    src: &Path,
+    dest: &Path,
+    main_ext: &str,
+    companions: &[&str],
+) -> Result<(), String> {
+    for ext in companions {
+        let (Some(sidecar), Some(dest_sidecar)) = (
+            sidecar_path(src, main_ext, ext),
+            sidecar_path(dest, main_ext, ext),
+        ) else {
+            continue;
+        };
+        let check = |path: &Path| {
+            path.try_exists()
+                .map_err(|e| format!("could not check {}: {e}", log_name(path)))
+        };
+        if check(&sidecar)? || !check(&dest_sidecar)? {
+            continue;
+        }
+        fs::remove_file(&dest_sidecar)
+            .map_err(|e| format!("could not remove the old {}: {e}", log_name(&dest_sidecar)))?;
     }
     Ok(())
 }

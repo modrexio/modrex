@@ -1,6 +1,8 @@
 use super::decisions::*;
 use super::engine::{engine_for_game, ModEngineConfig, ScanTarget};
 use super::staged::NameSource;
+use super::types::InstalledMod;
+use crate::commands::domain::{NexusFileCheck, NexusFileUpdate};
 use std::path::PathBuf;
 
 fn target<'a>(cfg: &'a ModEngineConfig, tag: &str) -> &'a ScanTarget {
@@ -428,4 +430,85 @@ fn dropped_archive_entries_are_named_after_themselves() {
         local_entry_name(pd3, pd3.primary(), false, "CoolSkin_P", "CoolSkin_P.pak"),
         "CoolSkin_P"
     );
+}
+
+fn nexus_file(uid: &str, file_id: i64) -> InstalledMod {
+    InstalledMod {
+        uid: uid.to_string(),
+        source: "nexus".to_string(),
+        remote_id: Some("27".to_string()),
+        file_id: Some(file_id),
+        ..InstalledMod::default()
+    }
+}
+
+fn replaced(old: u32, new: i64) -> NexusFileCheck {
+    NexusFileCheck {
+        file_id: old,
+        update: NexusFileUpdate::Replaced {
+            file_id: new,
+            version: "2".to_string(),
+        },
+    }
+}
+
+#[test]
+fn a_nexus_update_installs_over_the_file_it_replaces() {
+    let main = nexus_file("nexus:27:10", 10);
+    let optional = nexus_file("nexus:27:20", 20);
+    let mods = [main.clone(), optional];
+    let target = |file_id, checks: &[NexusFileCheck]| {
+        nexus_install_target(
+            &mods,
+            &format!("nexus:27:{file_id}"),
+            27,
+            file_id,
+            None,
+            checks,
+        )
+        .map(|m| m.uid.clone())
+    };
+    assert_eq!(target(11, &[replaced(10, 11)]), Some(main.uid.clone()));
+    // Nexus gave no answer, or the new file replaces nothing installed.
+    assert_eq!(target(11, &[]), None);
+    assert_eq!(target(30, &[replaced(10, 11)]), None);
+    // The same file again, now under the uid of the file it replaced.
+    let mods = [InstalledMod {
+        file_id: Some(11),
+        ..main
+    }];
+    let again = nexus_install_target(&mods, "nexus:27:11", 27, 11, None, &[]);
+    assert_eq!(again.map(|m| m.uid.as_str()), Some("nexus:27:10"));
+}
+
+#[test]
+fn a_nexus_update_with_more_than_one_candidate_installs_beside_them() {
+    let mods = [
+        nexus_file("nexus:27:10", 10),
+        nexus_file("nexus:27:10:b", 10),
+    ];
+    let target = nexus_install_target(&mods, "nexus:27:11", 27, 11, None, &[replaced(10, 11)]);
+    assert!(target.is_none());
+    // A record of another mod or location is never the one it replaces.
+    let other = [InstalledMod {
+        location: Some("ue4ss_mods".to_string()),
+        ..nexus_file("nexus:27:10", 10)
+    }];
+    assert!(
+        nexus_install_target(&other, "nexus:27:11", 27, 11, None, &[replaced(10, 11)]).is_none()
+    );
+}
+
+#[test]
+fn a_nexus_update_finds_a_record_migrated_from_its_uid() {
+    // Migrated from a nexus uid, and renamed since, so only file_remote_id names its file.
+    let legacy = InstalledMod {
+        uid: "pak-name".to_string(),
+        file_id: None,
+        file_remote_id: Some("10".to_string()),
+        ..nexus_file("", 0)
+    };
+    let mods = [legacy];
+    let target = nexus_install_target(&mods, "nexus:27:11", 27, 11, None, &[replaced(10, 11)]);
+    assert_eq!(target.map(|m| m.uid.as_str()), Some("pak-name"));
 }
