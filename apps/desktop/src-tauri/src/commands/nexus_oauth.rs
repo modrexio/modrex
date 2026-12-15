@@ -648,10 +648,37 @@ pub(crate) fn membership_from_claims(
     Ok(NexusMembership::Free)
 }
 
-/// The signed-in account's membership, read from the OIDC userinfo endpoint.
+/// The signed-in account as the OIDC userinfo endpoint describes it.
+#[derive(Debug, PartialEq, serde::Serialize, specta::Type)]
+pub struct NexusAccount {
+    pub membership: NexusMembership,
+    pub name: Option<String>,
+    /// An https URL, the only kind the renderer puts in an img src.
+    pub avatar: Option<String>,
+}
+
+// Nexus's own client reads name and avatar from the same userinfo answer, which the
+// profile scope grants. Either can be missing without the sign-in being wrong.
+pub(crate) fn account_from_claims(claims: &serde_json::Value) -> Result<NexusAccount, String> {
+    let text = |key: &str| {
+        claims[key]
+            .as_str()
+            .filter(|value| !value.trim().is_empty())
+            .map(String::from)
+    };
+    let avatar = text("avatar")
+        .filter(|url| reqwest::Url::parse(url).is_ok_and(|parsed| parsed.scheme() == "https"));
+    Ok(NexusAccount {
+        membership: membership_from_claims(claims)?,
+        name: text("name"),
+        avatar,
+    })
+}
+
+/// The signed-in account, read from the OIDC userinfo endpoint.
 #[tauri::command]
 #[specta::specta]
-pub async fn nexus_membership(app: AppHandle) -> Result<NexusMembership, String> {
+pub async fn nexus_account(app: AppHandle) -> Result<NexusAccount, String> {
     let token = access_token(&app).await?;
     let res = http_client()
         .get(format!("{OAUTH_BASE}/userinfo"))
@@ -665,7 +692,7 @@ pub async fn nexus_membership(app: AppHandle) -> Result<NexusMembership, String>
         return Err(format!("nexus oauth: userinfo HTTP {}", res.status()));
     }
     let claims: serde_json::Value = res.json().await.map_err(|e| e.to_string())?;
-    membership_from_claims(&claims)
+    account_from_claims(&claims)
 }
 
 #[tauri::command]

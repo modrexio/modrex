@@ -788,20 +788,20 @@
         },
         "nexusAccount": {
             "title": "Nexus Mods Account",
-            "description": "Sign in with your Nexus Mods account in your browser. Modrex keeps the sign-in on this device and sends it only to Nexus Mods.",
+            "description": "Sign in through your browser. Your sign-in stays on this device and is sent only to Nexus Mods.",
             "signIn": "Sign in with Nexus Mods",
             "awaitingBrowser": "Continue in your browser. If it asks to open Modrex, choose Open.",
             "finishing": "Finishing sign-in...",
             "interrupted": "Sign-in didn't finish. When your browser asks to open Modrex, choose Open.",
             "signOut": "Sign out",
-            "signedIn": "Signed in to Nexus Mods.",
+            "signedIn": "Signed in",
             "membership": {
-                "premium": "Premium: downloads start in Modrex.",
+                "premium": "Premium: downloads run in Modrex.",
                 "free": "Free account: downloads start from the Nexus Mods website.",
-                "unknown": "Membership unknown: downloads start from the Nexus Mods website."
+                "unknown": "Couldn't check membership: downloads start from the Nexus Mods website."
             },
             "failed": "Sign-in failed: {error}",
-            "sessionExpired": "Your sign-in expired and was cleared. This happens when the session is revoked, the account password changes, or Modrex goes unused long enough for it to lapse.",
+            "sessionExpired": "Your sign-in expired. Sign in again to keep using Nexus Mods.",
             "signOutConfirmTitle": "Sign out of Nexus Mods?",
             "signOutConfirmBody": "You'll need to sign in again in your browser to browse and install Nexus Mods.",
             "signOutConfirm": "Sign out",

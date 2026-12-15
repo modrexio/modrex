@@ -6,7 +6,7 @@ import { SettingsSection as Section } from './SettingsSection'
 import NexusIcon from '../../../../assets/icons/nexusmods.svg?react'
 import { useNexusSignIn } from '../hooks/useNexusSignIn'
 import { NexusSignInStatus } from './NexusSignInStatus'
-import { NexusMembershipStatus } from './NexusMembershipStatus'
+import { NexusAccountSummary } from './NexusAccountSummary'
 import { TITLE_ROW_MIN_H } from './pageHeader'
 import { Button } from './ui/Button'
 import {
@@ -591,16 +591,14 @@ export function SettingsPage({
                                     icon={<NexusIcon className="w-4 h-4 shrink-0" />}
                                     description={t('settings.nexusAccount.description')}
                                 >
-                                    <div className="flex items-center gap-3 mt-1">
+                                    <div className="flex items-center justify-between gap-3 mt-1">
                                         {nexusSignedIn === true ? (
                                             <>
-                                                <span className="text-xs text-success-text">
-                                                    {t('settings.nexusAccount.signedIn')}
-                                                </span>
-                                                <NexusMembershipStatus />
+                                                <NexusAccountSummary />
                                                 <Button
                                                     variant="secondary"
                                                     size="md"
+                                                    className="shrink-0 whitespace-nowrap"
                                                     onClick={() => setConfirmNexusSignOut(true)}
                                                 >
                                                     {t('settings.nexusAccount.signOut')}

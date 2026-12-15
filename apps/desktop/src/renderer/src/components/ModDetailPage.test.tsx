@@ -30,7 +30,7 @@ vi.mock('@tauri-apps/plugin-log', () => ({ error: vi.fn() }))
 vi.mock('../../../shared/bindings', () => ({
     commands: {
         takeEarlyNxmFailures: async () => [],
-        nexusMembership: async () => 'free',
+        nexusAccount: async () => ({ membership: 'free', name: null, avatar: null }),
         nexusOauthSignedIn: transport.isNexusSignedIn,
         installFile: transport.installFile,
         installMod: transport.installMod,

@@ -46,8 +46,8 @@ export const commands = {
 	nexusOauthStart: () => __TAURI_INVOKE<null>("nexus_oauth_start"),
 	nexusOauthSignedIn: () => __TAURI_INVOKE<boolean>("nexus_oauth_signed_in"),
 	nexusOauthSignOut: () => __TAURI_INVOKE<null>("nexus_oauth_sign_out"),
-	/**  The signed-in account's membership, read from the OIDC userinfo endpoint. */
-	nexusMembership: () => __TAURI_INVOKE<NexusMembership>("nexus_membership"),
+	/**  The signed-in account, read from the OIDC userinfo endpoint. */
+	nexusAccount: () => __TAURI_INVOKE<NexusAccount>("nexus_account"),
 	/**
 	 *  Hands the renderer the failures that happened before it listened. Call it only after
 	 *  the nxm:install-failed listener is registered. Later failures arrive as that event.
@@ -1157,6 +1157,14 @@ export type NewsItem = {
 export type NewsResult = {
 	items: NewsItem[],
 	totalPages: number,
+};
+
+/**  The signed-in account as the OIDC userinfo endpoint describes it. */
+export type NexusAccount = {
+	membership: NexusMembership,
+	name: string | null,
+	/**  An https URL, the only kind the renderer puts in an img src. */
+	avatar: string | null,
 };
 
 /**

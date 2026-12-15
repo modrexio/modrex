@@ -149,6 +149,7 @@ beforeEach(() => {
     vi.mocked(api.onProfileShareProgress).mockReturnValue(() => {})
     vi.mocked(api.onProfileImportProgress).mockReturnValue(() => {})
     vi.mocked(api.requestNexusDownload).mockResolvedValue(undefined)
+    vi.mocked(api.nexusAccount).mockResolvedValue({ membership: 'free', name: null, avatar: null })
     vi.mocked(api.openExternal).mockResolvedValue(undefined)
 })
 afterEach(() => {

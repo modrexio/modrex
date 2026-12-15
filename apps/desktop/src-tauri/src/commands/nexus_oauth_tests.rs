@@ -257,3 +257,27 @@ fn membership_reads_the_premium_role() {
 fn membership_without_roles_is_an_error() {
     assert!(membership_from_claims(&serde_json::json!({ "name": "someone" })).is_err());
 }
+
+#[test]
+fn account_reads_name_and_an_https_avatar_beside_the_membership() {
+    let claims = serde_json::json!({
+        "sub": "3386513",
+        "name": "Tannin42",
+        "avatar": "https://avatars.nexusmods.com/3386513/100",
+        "membership_roles": ["member", "premium"],
+    });
+    assert_eq!(
+        account_from_claims(&claims),
+        Ok(NexusAccount {
+            membership: NexusMembership::Premium,
+            name: Some("Tannin42".into()),
+            avatar: Some("https://avatars.nexusmods.com/3386513/100".into()),
+        })
+    );
+    for avatar in ["http://avatars.example/1", "https://", ""] {
+        let claims = serde_json::json!({ "name": " ", "avatar": avatar, "membership_roles": [] });
+        let account = account_from_claims(&claims).unwrap();
+        assert_eq!((account.name, account.avatar), (None, None), "{avatar}");
+    }
+    assert!(account_from_claims(&serde_json::json!({ "name": "x" })).is_err());
+}

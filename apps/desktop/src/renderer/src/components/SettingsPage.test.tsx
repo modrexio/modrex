@@ -6,7 +6,11 @@ vi.mock('../api')
 vi.mock('@tauri-apps/plugin-log', () => ({ error: vi.fn() }))
 vi.mock('./StorageSettings', () => ({ StorageSettings: () => null }))
 vi.mock('./SisrSettings', () => ({ SisrSettings: () => null }))
-vi.mock('./NexusMembershipStatus', () => ({ NexusMembershipStatus: () => null }))
+// The summary asks Nexus about the account, so it stands in with the line it always shows.
+vi.mock('./NexusAccountSummary', async () => {
+    const { t } = await import('../i18n')
+    return { NexusAccountSummary: () => <span>{t('settings.nexusAccount.signedIn')}</span> }
+})
 vi.mock('./TranslationStatusDialog', () => ({ TranslationStatusDialog: () => null }))
 vi.mock('../appVersion', () => ({ isNightlyBuild: false }))
 
