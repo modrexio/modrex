@@ -480,7 +480,9 @@
             "identified": "Zidentyfikowano jako \"{name}\"",
             "notFound": "Nie znaleziono dopasowania na Nexus",
             "ambiguous": "Znaleziono wiele możliwych dopasowań na Nexus",
-            "alreadyChecked": "Sprawdzono już na Nexus; nie znaleziono dopasowania",
+            "alreadyChecked": "? Sprawdzono już na Nexus; nie znaleziono dopasowania",
+            "chooseTitle": "! Which mod is this?",
+            "chooseBody": "! These Nexus mods have the same files as {name}.",
             "error": "Identyfikacja nie powiodła się: {error}"
         },
         "nexusBadge": "Nexus",

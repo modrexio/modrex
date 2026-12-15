@@ -480,7 +480,9 @@
             "identified": "已识别为“{name}”",
             "notFound": "在 Nexus 上未找到匹配项",
             "ambiguous": "在 Nexus 上找到多个可能的匹配项",
-            "alreadyChecked": "已在 Nexus 上检查过，但未找到匹配项",
+            "alreadyChecked": "? 已在 Nexus 上检查过，但未找到匹配项",
+            "chooseTitle": "! Which mod is this?",
+            "chooseBody": "! These Nexus mods have the same files as {name}.",
             "error": "识别失败：{error}"
         },
         "nexusBadge": "Nexus",

@@ -480,7 +480,9 @@
             "identified": "Identificato come \"{name}\"",
             "notFound": "Nessuna corrispondenza su Nexus",
             "ambiguous": "Corrispondenze multiple trovate su Nexus",
-            "alreadyChecked": "Gia verificato rispetto a Nexus; Nessuna corrispondeza trovata",
+            "alreadyChecked": "? Gia verificato rispetto a Nexus; Nessuna corrispondeza trovata",
+            "chooseTitle": "! Which mod is this?",
+            "chooseBody": "! These Nexus mods have the same files as {name}.",
             "error": "Identificazione fallita: {error}"
         },
         "nexusBadge": "Nexus",

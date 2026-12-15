@@ -480,7 +480,9 @@
             "identified": "Als „{name}“ identifiziert",
             "notFound": "Keine Übereinstimmung auf Nexus gefunden",
             "ambiguous": "Mehrere mögliche Übereinstimmungen auf Nexus gefunden",
-            "alreadyChecked": "Bereits mit Nexus abgeglichen – keine Übereinstimmung gefunden",
+            "alreadyChecked": "? Bereits mit Nexus abgeglichen – keine Übereinstimmung gefunden",
+            "chooseTitle": "! Which mod is this?",
+            "chooseBody": "! These Nexus mods have the same files as {name}.",
             "error": "Identifikation fehlgeschlagen: {error}"
         },
         "nexusBadge": "Nexus",

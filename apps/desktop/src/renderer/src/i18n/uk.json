@@ -480,7 +480,9 @@
             "identified": "Розпізнано як «{name}»",
             "notFound": "Збігів на Nexus не знайдено",
             "ambiguous": "На Nexus знайдено кілька можливих збігів",
-            "alreadyChecked": "Уже перевірено на Nexus — збігів не знайдено",
+            "alreadyChecked": "? Уже перевірено на Nexus — збігів не знайдено",
+            "chooseTitle": "! Which mod is this?",
+            "chooseBody": "! These Nexus mods have the same files as {name}.",
             "error": "Не вдалося розпізнати: {error}"
         },
         "nexusBadge": "Nexus",
