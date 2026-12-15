@@ -7,13 +7,26 @@ import { requestInstallChoice } from '../installChoices'
 import { archiveHandleForOutcome } from '../installState'
 import { matchReinstallEntries } from './installedUtils'
 import { t } from '../i18n'
-import { api, type InstallOutcome } from '../api'
+import { api, type InstallOutcome, type NexusContentIdentifyOutcome, type NexusMatch } from '../api'
 import { runBulkAction } from '../bulkAction'
 import { getCachedModFiles, refreshModDetail } from '../modCache'
 import { defaultFileIsUnambiguous } from '../updatePolicy'
 import { describeNexusError } from '../nexusErrors'
 
 export type IdentifyNexusResult = { kind: 'done' | 'error'; message: string }
+
+function describeIdentifyOutcome(outcome: NexusContentIdentifyOutcome): string {
+    switch (outcome.kind) {
+        case 'identified':
+            return t('installed.identifyNexus.identified', { name: outcome.name })
+        case 'ambiguous':
+            return t('installed.identifyNexus.ambiguous')
+        case 'notFound':
+            return t('installed.identifyNexus.notFound')
+        case 'skipped':
+            return t('installed.identifyNexus.alreadyChecked')
+    }
+}
 
 export interface ModActions {
     loadingMod: string | null
@@ -37,7 +50,9 @@ export interface ModActions {
     handleEnable: (mods: ModGroup) => Promise<void>
     handleDisable: (mods: ModGroup) => Promise<void>
     handleReinstall: (mods: ModGroup) => Promise<string | null>
-    handleIdentifyViaNexus: (mod: InstalledMod) => Promise<void>
+    handleIdentifyViaNexus: (mod: InstalledMod, chosenFile?: number) => Promise<void>
+    nexusChoice: { mod: InstalledMod; matches: NexusMatch[] } | null
+    clearNexusChoice: () => void
     requestMoveCrimeBossTarget: (mod: InstalledMod) => void
     confirmMoveCrimeBossTarget: () => Promise<void>
     cancelMoveCrimeBossTarget: () => void
@@ -61,6 +76,7 @@ export function useModActions(
     const [crimeBossMoveBusy, setCrimeBossMoveBusy] = useState(false)
     const [crimeBossMoveError, setCrimeBossMoveError] = useState<string | null>(null)
     const [identifyNexusResult, setIdentifyNexusResult] = useState<IdentifyNexusResult | null>(null)
+    const [nexusChoice, setNexusChoice] = useState<ModActions['nexusChoice']>(null)
     const identifyNexusResultTimer = useRef<number | null>(null)
 
     function showIdentifyNexusResult(r: IdentifyNexusResult) {
@@ -121,40 +137,23 @@ export function useModActions(
         await runOnEach(mods, (m) => api.disableMod(m.uid, gamePath!, activeGame))
     }
 
-    // Tier 3 identification (see nexus_content.rs): a miss or an ambiguous result is
-    // expected for roughly a quarter of mods, so both surface as an info toast, not an
-    // error. Only a genuine request failure does.
-    async function handleIdentifyViaNexus(mod: InstalledMod) {
+    async function handleIdentifyViaNexus(mod: InstalledMod, chosenFile?: number) {
         if (!gamePath) return
+        setNexusChoice(null)
         setLoadingMod(mod.uid)
         try {
-            const outcome = await api.identifyModViaNexusContent(mod.uid, gamePath, activeGame)
+            const outcome = await api.identifyModViaNexusContent(
+                mod.uid,
+                gamePath,
+                activeGame,
+                chosenFile
+            )
             await onRefreshInstalled()
-            if (outcome === 'notFound') {
-                showIdentifyNexusResult({
-                    kind: 'done',
-                    message: t('installed.identifyNexus.notFound'),
-                })
-            } else if (outcome === 'skipped') {
-                // Reached when a permanent miss was already recorded on an earlier attempt
-                // (identify_mod_via_nexus_content never re-queries once nexus_content_missed is
-                // set) - still worth a toast, since a click that visibly does nothing reads as
-                // broken rather than as "nothing new to check".
-                showIdentifyNexusResult({
-                    kind: 'done',
-                    message: t('installed.identifyNexus.alreadyChecked'),
-                })
-            } else if (outcome === 'ambiguous') {
-                showIdentifyNexusResult({
-                    kind: 'done',
-                    message: t('installed.identifyNexus.ambiguous'),
-                })
-            } else if (outcome === 'identified') {
-                showIdentifyNexusResult({
-                    kind: 'done',
-                    message: t('installed.identifyNexus.identified', { name: mod.name }),
-                })
+            if (outcome.kind === 'ambiguous' && outcome.matches.length > 0) {
+                setNexusChoice({ mod, matches: outcome.matches })
+                return
             }
+            showIdentifyNexusResult({ kind: 'done', message: describeIdentifyOutcome(outcome) })
         } catch (e) {
             showIdentifyNexusResult({
                 kind: 'error',
@@ -355,6 +354,8 @@ export function useModActions(
         handleDisable,
         handleReinstall,
         handleIdentifyViaNexus,
+        nexusChoice,
+        clearNexusChoice: () => setNexusChoice(null),
         requestMoveCrimeBossTarget,
         confirmMoveCrimeBossTarget,
         cancelMoveCrimeBossTarget,

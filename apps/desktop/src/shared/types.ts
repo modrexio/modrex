@@ -199,9 +199,8 @@ export interface InstalledMod {
     // Whether version is comparable. Kept out of the version string so "unknown" and
     // "outdated" are never mistaken for real version values.
     updateStatus?: 'known' | 'unknown' | 'outdated'
-    // Nexus content-index lookup already found nothing (or an ambiguous result) for
-    // this mod, a permanent miss until Nexus indexes it, so it is never re-queried.
-    nexusContentMissed?: boolean
+    // When Nexus last had no single match for this mod's files.
+    nexusMissedAt?: string
     // Which project this is, independent of any catalog, and how that was established.
     // Present for mods whose own files say what they are, whether or not ModWorkshop or
     // Nexus has ever heard of them. namespace is a field, never a prefix to parse out of key.

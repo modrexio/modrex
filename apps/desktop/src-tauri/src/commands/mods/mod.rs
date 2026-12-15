@@ -114,8 +114,7 @@ pub(crate) use self::crimeboss_settings::{
 pub(crate) use self::engine::{disabled_dir, mods_dir, Activation};
 #[cfg(test)]
 pub(crate) use self::naming::{
-    apply_priority_prefix, derive_content_segment, install_file_id, make_uid, mod_folder_name,
-    recover_published_filename,
+    apply_priority_prefix, install_file_id, make_uid, mod_folder_name, published_names,
 };
 #[cfg(test)]
 pub(crate) use self::ue4ss_modstxt::{
@@ -2377,19 +2376,9 @@ pub async fn install_dropped_file(
     // Identification needs the matched file's upload version, not the current mod version.
     let nexus_detail = match &nexus_match {
         Some(m) => {
-            let metadata = async {
-                let value =
-                    crate::commands::nexus::nexus_get_mod(app.clone(), game_id.clone(), m.mod_id)
-                        .await?;
-                let detail = crate::commands::domain::parse_nexus_detail(value)?;
-                let file =
-                    crate::commands::nexus::nexus_get_file(&app, &game_id, m.mod_id, m.file_id)
-                        .await?;
-                let version =
-                    crate::commands::domain::nexus_installed_file_version(&file, &detail.version);
-                Ok::<_, String>((detail, version))
-            }
-            .await;
+            let metadata =
+                crate::commands::nexus::nexus_upload_detail(&app, &game_id, m.mod_id, m.file_id)
+                    .await;
             match metadata {
                 Ok(metadata) => Some(metadata),
                 Err(e) => {
@@ -3698,11 +3687,9 @@ pub async fn disable_mod(
     Ok(())
 }
 
-/// User-initiated Tier 3 identification (see nexus_content.rs): looks up one already-
-/// installed, unidentified mod against Nexus's content index. Never called from
-/// get_installed. The renderer calls this per-mod from an explicit "Identify" action,
-/// same shape as the ModWorkshop identification pipeline being automatic (SHA256) while
-/// this one, lacking a hash to key on, cannot safely be.
+/// Looks up one installed, unidentified mod on Nexus by its own files (nexus_content.rs). The
+/// renderer calls it for mods it has not asked about lately and from the Identify action.
+/// chosen_file answers an earlier ambiguous outcome.
 #[tauri::command]
 #[specta::specta]
 pub async fn identify_mod_via_nexus_content(
@@ -3710,6 +3697,7 @@ pub async fn identify_mod_via_nexus_content(
     game_path: String,
     uid: String,
     game_id: String,
+    chosen_file: Option<u32>,
 ) -> Result<nexus_content::NexusContentIdentifyOutcome, String> {
     resources::refuse_resource_uid(&uid, "Nexus identification")?;
     let cfg = engine_for_game(game_id.as_str())?;
@@ -3741,7 +3729,7 @@ pub async fn identify_mod_via_nexus_content(
                 m.enabled,
             ))?;
         }
-        let query = nexus_content::content_query(&game_path, &state.folders, target, m).await?;
+        let query = nexus_content::content_query(&game_path, &state.folders, target, m)?;
         let Some(query) = query else {
             return Ok(nexus_content::NexusContentIdentifyOutcome::Skipped);
         };
@@ -3750,7 +3738,7 @@ pub async fn identify_mod_via_nexus_content(
 
     // The lookup can wait out Nexus rate limits, so it runs without the state lock, which
     // would otherwise hold back every install and refresh for this game meanwhile.
-    let found = nexus_content::look_up_content(&app, game_id.as_str(), query).await?;
+    let found = nexus_content::look_up_content(&app, game_id.as_str(), query, chosen_file).await?;
 
     let _state_guard = lock_game_state(&app, game_id.as_str()).await;
     let mut state =

@@ -46,6 +46,7 @@ import { useDragDrop } from '../hooks/useDragDrop'
 import { useFolderActions } from '../hooks/useFolderActions'
 import { useModActions } from '../hooks/useModActions'
 import { UpdateFileModal } from './UpdateFileModal'
+import { NexusMatchModal } from './NexusMatchModal'
 import {
     computeChildren,
     groupChildren,
@@ -296,6 +297,8 @@ export function InstalledPage({
         handleDisable,
         handleReinstall,
         handleIdentifyViaNexus,
+        nexusChoice,
+        clearNexusChoice,
         requestMoveCrimeBossTarget,
         confirmMoveCrimeBossTarget,
         cancelMoveCrimeBossTarget,
@@ -513,6 +516,14 @@ export function InstalledPage({
                         installed={reinstallChoice.mods}
                         onChoose={(fileId) => void chooseReinstallFile(fileId)}
                         onCancel={clearReinstallChoice}
+                    />
+                )}
+                {nexusChoice && (
+                    <NexusMatchModal
+                        modName={nexusChoice.mod.name}
+                        matches={nexusChoice.matches}
+                        onChoose={(fileId) => void handleIdentifyViaNexus(nexusChoice.mod, fileId)}
+                        onCancel={clearNexusChoice}
                     />
                 )}
                 {removingLoader && gamePath && (

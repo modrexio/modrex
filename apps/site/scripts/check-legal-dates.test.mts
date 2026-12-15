@@ -89,8 +89,8 @@ describe('checkLegalDates', () => {
         })
     }
 
-    function check(today: string) {
-        return checkLegalDates(repo, today, base).failures
+    function check(today: string, merged = false) {
+        return checkLegalDates(repo, today, base, merged).failures
     }
 
     beforeEach(() => {
@@ -183,6 +183,39 @@ describe('checkLegalDates', () => {
         expect(check('2026-01-02')).toEqual([])
         commit('2026-01-02')
         expect(check('2026-01-02')).toEqual([])
+    })
+
+    it('accepts a second wording change on the day the page was published', () => {
+        writeFileSync(join(repo, TERMS), PAGE.replace('no data', 'usage data'))
+        expect(check('2026-01-01')).toEqual([])
+        commit('2026-01-01')
+
+        // A later run or merge does not change when the wording was written.
+        expect(check('2026-01-01')).toEqual([])
+        expect(check('2026-01-05')).toEqual([])
+    })
+
+    it('rejects a kept date when a later commit changes the wording again', () => {
+        const second = PAGE.replace('no data', 'usage data')
+        writeFileSync(join(repo, TERMS), second)
+        commit('2026-01-01')
+        writeFileSync(join(repo, TERMS), second.replace('usage data', 'anonymous usage data'))
+        commit('2026-01-03')
+
+        expect(check('2026-01-03')).toHaveLength(1)
+    })
+
+    it('accepts a same-day change that a squash merge dated later', () => {
+        writeFileSync(join(repo, TERMS), PAGE.replace('no data', 'usage data'))
+        commit('2026-01-04')
+
+        expect(check('2026-01-04', true)).toEqual([])
+        writeFileSync(
+            join(repo, TERMS),
+            PAGE.replace('no data', 'usage data').replace('2026-01-01', '2025-12-31')
+        )
+        commit('2026-01-04')
+        expect(check('2026-01-04', true)).toHaveLength(1)
     })
 
     it('rejects a committed date in the future', () => {

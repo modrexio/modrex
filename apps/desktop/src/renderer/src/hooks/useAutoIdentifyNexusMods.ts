@@ -7,6 +7,12 @@ import { useNexusAuthEpoch } from '../nexusModCache'
 import { api } from '../api'
 
 const STAGGER_MS = 2000
+// Nexus can take hours to list a new upload, so a miss is asked about again later.
+const RETRY_MISS_MS = 3 * 24 * 60 * 60 * 1000
+
+function missedLately(mod: InstalledMod): boolean {
+    return !!mod.nexusMissedAt && Date.now() - Date.parse(mod.nexusMissedAt) < RETRY_MISS_MS
+}
 
 interface Options {
     installed: InstalledMod[]
@@ -15,13 +21,10 @@ interface Options {
     onRefreshInstalled: () => Promise<void>
 }
 
-// Background counterpart to useModActions' manual "Identify" action: the first time a
-// mod appears unidentified, try Nexus's content index once, automatically. Never
-// re-attempts a mod that already has an outcome recorded (a real identity, or
-// nexusContentMissed) - this only ever covers a mod's first appearance, same
-// precondition identify_mod_via_nexus_content itself enforces server-side. Staggered and
-// yielding to foreground activity so it never competes with the user's own browsing or
-// install actions on the shared rate-limited Nexus connection.
+// Background counterpart to useModActions' manual Identify action, for mods that have no
+// catalog entry and were not asked about lately. Staggered and yielding to foreground
+// activity, so it never competes with the user's own browsing or installs on the shared
+// rate-limited Nexus connection.
 export function useAutoIdentifyNexusMods({
     installed,
     gamePath,
@@ -49,7 +52,7 @@ export function useAutoIdentifyNexusMods({
             (m) =>
                 !m.deployment &&
                 !hasCatalogLink(m) &&
-                m.nexusContentMissed !== true &&
+                !missedLately(m) &&
                 !m.missing &&
                 !attempted.current.has(m.uid)
         )
