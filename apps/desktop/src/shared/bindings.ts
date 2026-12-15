@@ -127,13 +127,11 @@ export const commands = {
 	 */
 	installDroppedFile: (path: string, gamePath: string, folderId: string | null, gameId: string) => __TAURI_INVOKE<InstallOutcome_Serialize>("install_dropped_file", { path, gamePath, folderId, gameId }),
 	/**
-	 *  User-initiated Tier 3 identification (see nexus_content.rs): looks up one already-
-	 *  installed, unidentified mod against Nexus's content index. Never called from
-	 *  get_installed. The renderer calls this per-mod from an explicit "Identify" action,
-	 *  same shape as the ModWorkshop identification pipeline being automatic (SHA256) while
-	 *  this one, lacking a hash to key on, cannot safely be.
+	 *  Looks up one installed, unidentified mod on Nexus by its own files (nexus_content.rs). The
+	 *  renderer calls it for mods it has not asked about lately and from the Identify action.
+	 *  chosen_file answers an earlier ambiguous outcome.
 	 */
-	identifyModViaNexusContent: (gamePath: string, uid: string, gameId: string) => __TAURI_INVOKE<NexusContentIdentifyOutcome>("identify_mod_via_nexus_content", { gamePath, uid, gameId }),
+	identifyModViaNexusContent: (gamePath: string, uid: string, gameId: string, chosenFile: number | null) => __TAURI_INVOKE<NexusContentIdentifyOutcome>("identify_mod_via_nexus_content", { gamePath, uid, gameId, chosenFile }),
 	/**  Carries out a replacement the user confirmed after being shown what it removes and keeps. */
 	installConfirmedLoader: (args: ConfirmLoaderArgs) => __TAURI_INVOKE<null>("install_confirmed_loader", { args }),
 	/**  Prepares the selected entries of a staged compressed archive in one pass. */
@@ -546,14 +544,14 @@ export type IdentityEvidence =
 "installProvenance" | 
 /**
  *  The installed bytes matched a catalog file by content hash: SHA256 against the mod
- *  index, MD5 against Nexus's own file-hash index.
+ *  index, or MD5 against Nexus's own file-hash index or an archive's manifest.
  */
 "catalogHash" | 
 /**  A catalog id the mod declares in its own metadata, checked against the index. */
 "embeddedCatalogId" | 
 /**
- *  The provider's own content listing matched this install's published file name and
- *  size, or its content folder segment. Neither a hash nor a title match.
+ *  Carried only by older state files. The provider's content listing matched this
+ *  install's published file name or its folder name, without comparing any bytes.
  */
 "catalogContentMatch" | 
 /**
@@ -685,7 +683,7 @@ export type InstalledMod_Deserialize = {
 	containerMissing?: boolean | null,
 	location?: string | null,
 	updateStatus?: UpdateStatus,
-	nexusContentMissed?: boolean | null,
+	nexusMissedAt?: string | null,
 	identity?: ModIdentity | null,
 	declared?: DeclaredMetadata_Deserialize | null,
 	deployment?: ResourceDeployment | null,
@@ -721,7 +719,7 @@ export type InstalledMod_Serialize = {
 	containerMissing?: boolean | null,
 	location?: string | null,
 	updateStatus?: UpdateStatus,
-	nexusContentMissed?: boolean | null,
+	nexusMissedAt?: string | null,
 	identity?: ModIdentity | null,
 	declared?: DeclaredMetadata_Serialize | null,
 	deployment?: ResourceDeployment | null,
@@ -1183,11 +1181,15 @@ export type NexusArchiveIdentity = "notFound" | ({ identified: NexusHashMatch })
 /**  What attempting Nexus content identification for one installed mod produced. */
 export type NexusContentIdentifyOutcome = 
 /**
- *  Already identified, already carrying a permanent miss, or nothing queryable could
- *  be derived (no folder segment, or the file could not be found on disk). Nothing was
+ *  Already identified, or none of its files could be found on disk. Nothing was
  *  attempted, so nothing was recorded.
  */
-"skipped" | "notFound" | "ambiguous" | "identified";
+{ kind: "skipped" } | { kind: "notFound" } | 
+/**
+ *  Several mods hold the same files, so only the user can tell. The list is empty when
+ *  Nexus has more of them than it shows at once.
+ */
+{ kind: "ambiguous"; matches: NexusMatch[] } | { kind: "identified"; name: string };
 
 export type NexusFileCheck = {
 	fileId: number,
@@ -1205,6 +1207,14 @@ export type NexusHashMatch = {
 	version: string,
 	fileName: string,
 	fileSize: number,
+};
+
+/**  One of several mods an installed mod's files could have come from. */
+export type NexusMatch = {
+	modId: number,
+	fileId: number,
+	name: string,
+	author: string,
 };
 
 export type NexusMembership = "premium" | "free";

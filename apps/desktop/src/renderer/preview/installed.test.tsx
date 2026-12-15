@@ -24,7 +24,7 @@ function localMod(uid: string, id: number, name: string, priority: number): Inst
         version: '1',
         source: 'local',
         enabled: true,
-        nexusContentMissed: true,
+        nexusMissedAt: new Date().toISOString(),
     }
 }
 

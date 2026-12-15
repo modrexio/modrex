@@ -1408,69 +1408,20 @@ fn apply_prefix_already_prefixed() {
     assert_eq!(apply_priority_prefix("012_foo.pak", 3), "003_foo.pak");
 }
 
-// ── recover_published_filename ────────────────────────────────────────────
+// ── published_names ───────────────────────────────────────────────────────
 
 #[test]
-fn recover_published_filename_strips_priority_prefix() {
+fn published_names_undo_what_modrex_adds_to_a_file_name() {
     assert_eq!(
-        recover_published_filename("003_Foo.pak", ".disabled"),
-        "Foo.pak"
+        published_names("003_Foo.pak.disabled", ".disabled", true),
+        ["Foo.pak", "003_Foo.pak"]
     );
-}
-
-#[test]
-fn recover_published_filename_strips_disabled_suffix() {
+    assert_eq!(published_names("Foo.pak", ".disabled", true), ["Foo.pak"]);
+    // Without priority prefixes the number can only be the author's own.
     assert_eq!(
-        recover_published_filename("Foo.pak.disabled", ".disabled"),
-        "Foo.pak"
+        published_names("000_Foo.archive", ".disabled", false),
+        ["000_Foo.archive"]
     );
-}
-
-#[test]
-fn recover_published_filename_strips_both() {
-    assert_eq!(
-        recover_published_filename("003_Foo.pak.disabled", ".disabled"),
-        "Foo.pak"
-    );
-}
-
-#[test]
-fn recover_published_filename_leaves_a_plain_name_alone() {
-    assert_eq!(
-        recover_published_filename("Foo.pak", ".disabled"),
-        "Foo.pak"
-    );
-}
-
-// ── derive_content_segment ────────────────────────────────────────────────
-
-#[test]
-fn derive_content_segment_passes_through_a_bare_folder_name() {
-    assert_eq!(derive_content_segment("Welrod"), Some("Welrod"));
-}
-
-#[test]
-fn derive_content_segment_strips_mod_overrides_prefix() {
-    assert_eq!(
-        derive_content_segment("assets/mod_overrides/Welrod"),
-        Some("Welrod")
-    );
-}
-
-#[test]
-fn derive_content_segment_is_none_for_no_usable_segment() {
-    assert_eq!(derive_content_segment(""), None);
-    assert_eq!(derive_content_segment("assets/mod_overrides/"), None);
-}
-
-#[test]
-fn apply_prefix_zero() {
-    assert_eq!(apply_priority_prefix("foo.pak", 0), "000_foo.pak");
-}
-
-#[test]
-fn apply_prefix_large_number() {
-    assert_eq!(apply_priority_prefix("foo.pak", 999), "999_foo.pak");
 }
 
 // ── pak_filename ──────────────────────────────────────────────────────────
@@ -1769,10 +1720,10 @@ fn read_state_missing_location_is_none() {
     assert_eq!(state.mods[0].location, None);
 }
 
-// ── InstalledMod.nexus_content_missed field ───────────────────────────────
+// ── InstalledMod.nexus_missed_at field ───────────────────────────────
 
 #[test]
-fn read_state_without_nexus_content_missed_still_deserializes() {
+fn read_state_without_nexus_missed_at_still_deserializes() {
     let json = r#"{
         "folders": [],
         "mods": [{
@@ -1788,11 +1739,11 @@ fn read_state_without_nexus_content_missed_still_deserializes() {
     let mut f = NamedTempFile::new().unwrap();
     write!(f, "{}", json).unwrap();
     let state = read_state(f.path()).unwrap();
-    assert_eq!(state.mods[0].nexus_content_missed, None);
+    assert_eq!(state.mods[0].nexus_missed_at, None);
 }
 
 #[test]
-fn nexus_content_missed_survives_a_save_and_read_round_trip() {
+fn nexus_missed_at_survives_a_save_and_read_round_trip() {
     let temp = TempDir::new().unwrap();
     let state_path = temp.path().join(".modrex.json");
     let mods = vec![InstalledMod {
@@ -1801,7 +1752,7 @@ fn nexus_content_missed_survives_a_save_and_read_round_trip() {
         name: "Unidentified".to_string(),
         filename: "Unidentified".to_string(),
         installed_at: "2024-01-01T00:00:00Z".to_string(),
-        nexus_content_missed: Some(true),
+        nexus_missed_at: Some("2026-12-15T00:00:00Z".to_string()),
         ..InstalledMod::default()
     }];
     save_state(
@@ -1814,7 +1765,10 @@ fn nexus_content_missed_survives_a_save_and_read_round_trip() {
     .unwrap();
 
     let state = read_state(&state_path).unwrap();
-    assert_eq!(state.mods[0].nexus_content_missed, Some(true));
+    assert_eq!(
+        state.mods[0].nexus_missed_at.as_deref(),
+        Some("2026-12-15T00:00:00Z")
+    );
 }
 
 #[test]

@@ -894,131 +894,107 @@ pub async fn identify_dropped_archive(
     identify_archive_by_md5(app, game_id, std::path::Path::new(&path)).await
 }
 
-// modFileContents carries no hash, unlike fileHash(es) above, so this is the closest
-// legal equivalent to a SHA256 lookup Nexus permits, matching on the file(s) Modrex
-// already has extracted on disk instead of an archive it may no longer hold. Which
-// variant applies is a ModUnit decision, made by the caller in mods/, not here: this
-// module only knows how to ask Nexus each shape of question, not which one a given
-// game's mods need.
-const CONTENT_QUERY: &str = r#"
-query ModrexFileContents($filter: ModFileContentSearchFilter, $count: Int) {
-    modFileContents(filter: $filter, count: $count) {
-        totalCount
-        nodes { modId fileSize }
+/// One installed file as Nexus would list it. A file can have been renamed on disk, so it
+/// carries every name its author may have published it under.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ContentKey {
+    pub names: Vec<String>,
+    pub size: u64,
+}
+
+/// An uploaded file that holds a member with the name and size a ContentKey asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ContentHit {
+    pub mod_id: u32,
+    pub file_id: u32,
+}
+
+// The largest page modFileContents returns, whatever count asks for.
+const CONTENT_PAGE_SIZE: usize = 80;
+
+// modFileContents has no hash, so this only finds candidates. Their archive manifests
+// decide. Each key is its own aliased search, because a filter describes one member and two
+// members of an archive are two rows.
+fn content_search_body(game: u32, keys: &[ContentKey]) -> Value {
+    let mut variables = serde_json::Map::new();
+    let mut params = Vec::new();
+    let mut searches = Vec::new();
+    for (i, key) in keys.iter().enumerate() {
+        let names: Vec<Value> = key
+            .names
+            .iter()
+            .map(|name| serde_json::json!({ "value": name, "op": "EQUALS" }))
+            .collect();
+        variables.insert(
+            format!("f{i}"),
+            serde_json::json!({
+                "gameId": [{ "value": game, "op": "EQUALS" }],
+                // A number is refused here. The size travels as a string.
+                "fileSize": [{ "value": key.size.to_string(), "op": "EQUALS" }],
+                // Values of one field are combined with AND unless a nested filter says OR.
+                "filter": [{ "op": "OR", "fileNameWildcard": names }],
+            }),
+        );
+        params.push(format!("$f{i}: ModFileContentSearchFilter"));
+        searches.push(format!(
+            "f{i}: modFileContents(filter: $f{i}, count: {CONTENT_PAGE_SIZE}) \
+             {{ totalCount nodes {{ modId fileId }} }}"
+        ));
     }
-}
-"#;
-
-const CONTENT_PAGE_SIZE: u32 = 50;
-
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum NexusContentQuery {
-    /// File-unit games (PD3, Crime Boss): the .pak's published name. fileSize is not
-    /// sent as a filter (see content_filter_json), being used client-side only, and only
-    /// when the name alone is ambiguous.
-    FileNameAndSize { file_name: String, file_size: i64 },
-    /// Directory-unit games (PD2, PDTH, RAID): the mod's folder name as a path segment.
-    FolderSegment { segment: String },
+    serde_json::json!({
+        "query": format!("query ModrexFileContents({}) {{ {} }}", params.join(", "), searches.join(" ")),
+        "variables": variables,
+    })
 }
 
-// fileSize is deliberately never sent as a Nexus-side filter for FileNameAndSize: a
-// mod's currently-published file is often a newer upload than what's installed
-// locally, so an exact byte-size match against the live index silently rejects a
-// fileName match that is otherwise unique (confirmed live: a real installed archive's
-// byte size no longer matched Nexus's current index for that same mod, even though
-// its fileName alone resolved to exactly one mod). fileSize is still requested in the
-// response and used to disambiguate client-side, only when fileName alone returns
-// more than one candidate. See parse_content_mod_ids.
-fn content_filter_json(want_game_id: u32, query: &NexusContentQuery) -> Value {
-    let mut filter = serde_json::json!({
-        "gameId": [{ "value": want_game_id, "op": "EQUALS" }],
-    });
-    match query {
-        NexusContentQuery::FileNameAndSize { file_name, .. } => {
-            filter["fileNameWildcard"] =
-                serde_json::json!([{ "value": file_name, "op": "EQUALS" }]);
-        }
-        NexusContentQuery::FolderSegment { segment } => {
-            filter["filePathPartsExact"] =
-                serde_json::json!([{ "value": segment, "op": "EQUALS" }]);
-        }
-    }
-    filter
-}
-
-fn content_node_ids(nodes: &[Value]) -> Vec<u32> {
-    let mut ids: Vec<u32> = nodes
-        .iter()
-        .filter_map(|n| n.get("modId").and_then(Value::as_u64))
-        .map(|id| id as u32)
-        .collect();
-    ids.sort_unstable();
-    ids.dedup();
-    ids
-}
-
-/// disambiguate_by_size is the local file's byte size for a FileNameAndSize query, and
-/// None for FolderSegment, which has no analogous per-node signal to fall back on. Only
-/// consulted when fileName alone returns more than one distinct mod. See
-/// content_filter_json for why fileSize is never sent as a request filter.
-fn parse_content_mod_ids(
+/// The hits for each key in order. None marks a key with more hits than one page holds,
+/// since a partial page can show one mod and hide the others that ship the same file.
+fn parse_content_search(
     value: &Value,
-    disambiguate_by_size: Option<i64>,
-) -> Result<Vec<u32>, String> {
+    keys: usize,
+) -> Result<Vec<Option<Vec<ContentHit>>>, String> {
     if let Some(errors) = value.get("errors") {
         return Err(format!("nexus graphql error: {errors}"));
     }
-
-    let nodes = value
-        .get("data")
-        .and_then(|d| d.get("modFileContents"))
-        .and_then(|c| c.get("nodes"))
-        .and_then(|n| n.as_array())
-        .ok_or_else(|| "nexus: malformed graphql response".to_string())?;
-
-    let ids = content_node_ids(nodes);
-    let (Some(target_size), true) = (disambiguate_by_size, ids.len() > 1) else {
-        return Ok(ids);
-    };
-
-    let size_matched_nodes: Vec<Value> = nodes
-        .iter()
-        .filter(|n| {
-            n.get("fileSize")
-                .and_then(parse_big_int)
-                .is_some_and(|s| s == target_size)
+    let malformed = || "nexus: malformed graphql response".to_string();
+    (0..keys)
+        .map(|i| {
+            let page = value
+                .pointer(&format!("/data/f{i}"))
+                .ok_or_else(malformed)?;
+            let total = page["totalCount"].as_u64().ok_or_else(malformed)?;
+            let nodes = page["nodes"].as_array().ok_or_else(malformed)?;
+            if total > nodes.len() as u64 {
+                return Ok(None);
+            }
+            nodes
+                .iter()
+                .map(|node| {
+                    let id = |field: &str| {
+                        node[field]
+                            .as_u64()
+                            .and_then(|id| u32::try_from(id).ok())
+                            .ok_or_else(malformed)
+                    };
+                    Ok(ContentHit {
+                        mod_id: id("modId")?,
+                        file_id: id("fileId")?,
+                    })
+                })
+                .collect::<Result<_, String>>()
+                .map(Some)
         })
-        .cloned()
-        .collect();
-    let by_size = content_node_ids(&size_matched_nodes);
-    // A miss here just means the fileSize signal did not narrow it down further
-    // (e.g. none of the candidates' currently-indexed size matches), so fall back to
-    // the full name-matched set rather than manufacturing a false empty result.
-    Ok(if by_size.len() == 1 { by_size } else { ids })
+        .collect()
 }
 
-/// Distinct Nexus mod ids whose published content matches query. Zero is a normal,
-/// expected outcome, since roughly a quarter of mods are never indexed, so an empty result
-/// is never an error. More than one means the match was not unique, and the caller must not
-/// guess which mod it is.
-pub(crate) async fn nexus_lookup_content_mod_ids(
-    app: AppHandle,
-    game_id: String,
-    query: NexusContentQuery,
-) -> Result<Vec<u32>, String> {
-    let want = nexus_numeric_game_id(&game_id)?;
-    let filter = content_filter_json(want, &query);
-    let disambiguate_by_size = match &query {
-        NexusContentQuery::FileNameAndSize { file_size, .. } => Some(*file_size),
-        NexusContentQuery::FolderSegment { .. } => None,
-    };
-
-    let body = serde_json::json!({
-        "query": CONTENT_QUERY,
-        "variables": { "filter": filter, "count": CONTENT_PAGE_SIZE },
-    });
-
-    let value = send_with_retry(&app, "modFileContents", |headers| {
+/// Uploads that hold a file with each key's name and exact size.
+pub(crate) async fn nexus_search_content(
+    app: &AppHandle,
+    game_id: &str,
+    keys: &[ContentKey],
+) -> Result<Vec<Option<Vec<ContentHit>>>, String> {
+    let body = content_search_body(nexus_numeric_game_id(game_id)?, keys);
+    let value = send_with_retry(app, "modFileContents", |headers| {
         let mut req = http_client().post(GRAPHQL_BASE).json(&body);
         for (k, v) in headers {
             req = req.header(*k, v);
@@ -1026,8 +1002,180 @@ pub(crate) async fn nexus_lookup_content_mod_ids(
         req
     })
     .await?;
+    parse_content_search(&value, keys.len())
+}
 
-    parse_content_mod_ids(&value, disambiguate_by_size)
+/// One file of an uploaded archive, as the archive's manifest lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ManifestFile {
+    /// Slash separated, inside the archive.
+    pub path: String,
+    pub size: u64,
+    pub md5: String,
+}
+
+impl ManifestFile {
+    pub fn name(&self) -> &str {
+        self.path.rsplit('/').next().unwrap_or(&self.path)
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct WireManifest {
+    files: Vec<WireManifestFile>,
+}
+
+#[derive(serde::Deserialize)]
+struct WireManifestFile {
+    file_path: String,
+    file_size: u64,
+    file_hashes: WireManifestHashes,
+}
+
+#[derive(serde::Deserialize)]
+struct WireManifestHashes {
+    #[serde(rename = "MD5")]
+    md5: String,
+}
+
+fn parse_manifest(bytes: &[u8]) -> Result<Vec<ManifestFile>, String> {
+    let wire: WireManifest = serde_json::from_slice(bytes)
+        .map_err(|e| format!("nexus: archive manifest did not parse: {e}"))?;
+    Ok(wire
+        .files
+        .into_iter()
+        .map(|file| ManifestFile {
+            path: file.file_path.replace('\\', "/"),
+            size: file.file_size,
+            md5: file.file_hashes.md5,
+        })
+        // Resource forks macOS adds to a zip. No install ever places them.
+        .filter(|file| !file.path.starts_with("__MACOSX/"))
+        .collect())
+}
+
+// The manifest URL arrives in an API answer, so it is followed only to Nexus itself.
+fn is_nexus_url(url: &str) -> bool {
+    reqwest::Url::parse(url).is_ok_and(|parsed| {
+        parsed.scheme() == "https"
+            && parsed
+                .host_str()
+                .is_some_and(|host| host.ends_with(".nexusmods.com"))
+    })
+}
+
+// Far above any real file list, and low enough that a broken answer cannot fill memory.
+const MANIFEST_MAX_BYTES: usize = 64 * 1024 * 1024;
+
+// The manifest host is public, so the sign-in is not sent there.
+async fn fetch_manifest(app: &AppHandle, url: &str) -> Result<Option<Vec<ManifestFile>>, String> {
+    if !is_nexus_url(url) {
+        return Err("nexus: the archive manifest is not on a Nexus address".into());
+    }
+    let mut response = http_client()
+        .get(url)
+        .header("User-Agent", user_agent(app))
+        .timeout(Duration::from_secs(30))
+        .send()
+        .await
+        .map_err(|e| describe_request_error(&e))?;
+    // A new upload has no manifest until Nexus has processed it.
+    if response.status() == 404 {
+        return Ok(None);
+    }
+    if !response.status().is_success() {
+        return Err(format!(
+            "nexus: archive manifest HTTP {}",
+            response.status()
+        ));
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|e| describe_request_error(&e))?
+    {
+        if body.len() + chunk.len() > MANIFEST_MAX_BYTES {
+            return Err("nexus: archive manifest is too large".into());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    parse_manifest(&body).map(Some)
+}
+
+fn parse_manifest_urls(
+    value: &Value,
+    game: u32,
+    file_ids: &[u32],
+) -> Result<Vec<(u32, String)>, String> {
+    let versions = value
+        .pointer("/data/versions")
+        .and_then(Value::as_array)
+        .ok_or("nexus: malformed mod file versions response")?;
+    Ok(file_ids
+        .iter()
+        .filter_map(|&file_id| {
+            let uid = mod_uid(game, file_id);
+            let version = versions
+                .iter()
+                .find(|version| version["id"].as_str() == Some(uid.as_str()))?;
+            Some((file_id, version["manifest_url"].as_str()?.to_string()))
+        })
+        .collect())
+}
+
+const MANIFESTS_AT_ONCE: usize = 8;
+
+/// The file list of each upload that has one. An upload Nexus hides, or has not processed
+/// yet, is absent from the answer.
+pub(crate) async fn nexus_archive_manifests(
+    app: &AppHandle,
+    game_id: &str,
+    file_ids: &[u32],
+) -> Result<Vec<(u32, Vec<ManifestFile>)>, String> {
+    use futures::{StreamExt, TryStreamExt};
+
+    let game = nexus_numeric_game_id(game_id)?;
+    let uids: Vec<_> = file_ids.iter().map(|&id| mod_uid(game, id)).collect();
+    let body = serde_json::json!({ "version_ids": uids });
+    let url = format!("{V3_BASE}/mod-file-versions/batch");
+    let value = send_with_retry(app, "mod-file-versions", |headers| {
+        let mut req = http_client()
+            .post(&url)
+            .header("Accept", "application/json")
+            .json(&body);
+        for (k, v) in headers {
+            req = req.header(*k, v);
+        }
+        req
+    })
+    .await?;
+    let manifests: Vec<_> = futures::stream::iter(parse_manifest_urls(&value, game, file_ids)?)
+        .map(|(file_id, url)| async move {
+            Ok::<_, String>((file_id, fetch_manifest(app, &url).await?))
+        })
+        .buffer_unordered(MANIFESTS_AT_ONCE)
+        .try_collect()
+        .await?;
+    Ok(manifests
+        .into_iter()
+        .filter_map(|(file_id, files)| Some((file_id, files?)))
+        .collect())
+}
+
+/// The mod page of an identified upload, and the version of that upload, which can be older
+/// than the version its page shows.
+pub(crate) async fn nexus_upload_detail(
+    app: &AppHandle,
+    game_id: &str,
+    mod_id: u32,
+    file_id: u32,
+) -> Result<(crate::commands::domain::ModDetail, String), String> {
+    let page = nexus_get_mod(app.clone(), game_id.to_string(), mod_id).await?;
+    let detail = crate::commands::domain::parse_nexus_detail(page)?;
+    let file = nexus_get_file(app, game_id, mod_id, file_id).await?;
+    let version = crate::commands::domain::nexus_installed_file_version(&file, &detail.version);
+    Ok((detail, version))
 }
 
 #[cfg(test)]

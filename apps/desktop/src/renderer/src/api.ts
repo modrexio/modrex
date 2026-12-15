@@ -40,6 +40,7 @@ export type {
     NexusFileCheck,
     NexusHashMatch,
     NexusContentIdentifyOutcome,
+    NexusMatch,
     PakAsset,
     SisrLaunchIssue,
     SisrStatus,
@@ -889,15 +890,14 @@ export const api = {
     async disableMod(uid: string, gamePath: string, gameId: string): Promise<void> {
         await commands.disableMod(gamePath, uid, gameId)
     },
-    // Tier 3 identification, gated behind an explicit user action - never call this
-    // from a background/automatic refresh. A miss is expected for roughly a quarter
-    // of mods and is not an error.
+    // chosenFile answers an earlier ambiguous outcome with one of its matches.
     identifyModViaNexusContent(
         uid: string,
         gamePath: string,
-        gameId: string
+        gameId: string,
+        chosenFile?: number
     ): Promise<NexusContentIdentifyOutcome> {
-        return commands.identifyModViaNexusContent(gamePath, uid, gameId)
+        return commands.identifyModViaNexusContent(gamePath, uid, gameId, chosenFile ?? null)
     },
     async moveCrimeBossModTarget(uid: string, gamePath: string): Promise<void> {
         await commands.moveCrimebossModTarget(gamePath, uid)

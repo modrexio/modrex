@@ -181,107 +181,6 @@ fn resolve_archive_identity_stays_ambiguous_when_size_matches_none() {
 }
 
 #[test]
-fn content_filter_json_sends_game_id_unquoted_and_never_filters_on_file_size() {
-    // fileSize must never be sent as a Nexus-side filter for FileNameAndSize - see
-    // content_filter_json's own doc comment for why (a real installed file's byte size
-    // can legitimately differ from Nexus's currently-indexed version of the same mod).
-    let filter = content_filter_json(
-        648,
-        &NexusContentQuery::FileNameAndSize {
-            file_name: "Foo.pak".to_string(),
-            file_size: 1234,
-        },
-    );
-    assert_eq!(filter["gameId"][0]["value"], serde_json::json!(648));
-    assert_eq!(filter["fileNameWildcard"][0]["value"], "Foo.pak");
-    assert!(filter.get("fileSize").is_none());
-}
-
-#[test]
-fn content_filter_json_folder_segment_uses_file_path_parts_exact() {
-    let filter = content_filter_json(
-        648,
-        &NexusContentQuery::FolderSegment {
-            segment: "Welrod".to_string(),
-        },
-    );
-    assert_eq!(filter["filePathPartsExact"][0]["value"], "Welrod");
-    assert!(filter.get("fileNameWildcard").is_none());
-}
-
-#[test]
-fn parse_content_mod_ids_returns_distinct_sorted_ids() {
-    let value = serde_json::json!({
-        "data": { "modFileContents": { "totalCount": 3, "nodes": [
-            { "modId": 101 }, { "modId": 202 }, { "modId": 101 }
-        ] } }
-    });
-    assert_eq!(parse_content_mod_ids(&value, None).unwrap(), vec![101, 202]);
-}
-
-#[test]
-fn parse_content_mod_ids_empty_is_not_an_error() {
-    let value = serde_json::json!({
-        "data": { "modFileContents": { "totalCount": 0, "nodes": [] } }
-    });
-    assert_eq!(
-        parse_content_mod_ids(&value, None).unwrap(),
-        Vec::<u32>::new()
-    );
-}
-
-#[test]
-fn parse_content_mod_ids_surfaces_graphql_errors() {
-    let value = serde_json::json!({ "errors": [{ "message": "boom" }] });
-    let err = parse_content_mod_ids(&value, None).unwrap_err();
-    assert!(err.contains("boom"));
-}
-
-#[test]
-fn parse_content_mod_ids_a_unique_name_match_needs_no_size_disambiguation() {
-    // The real bug this guards against: fileName alone resolved to exactly one mod,
-    // but that mod's currently-indexed fileSize no longer matches the local file (a
-    // newer upload since the user's copy was downloaded). Must still return the id.
-    let value = serde_json::json!({
-        "data": { "modFileContents": { "totalCount": 1, "nodes": [
-            { "modId": 52, "fileSize": "1363148" }
-        ] } }
-    });
-    assert_eq!(
-        parse_content_mod_ids(&value, Some(1340430)).unwrap(),
-        vec![52]
-    );
-}
-
-#[test]
-fn parse_content_mod_ids_disambiguates_multiple_name_matches_by_size() {
-    let value = serde_json::json!({
-        "data": { "modFileContents": { "totalCount": 2, "nodes": [
-            { "modId": 101, "fileSize": "468" },
-            { "modId": 202, "fileSize": "900" }
-        ] } }
-    });
-    assert_eq!(parse_content_mod_ids(&value, Some(468)).unwrap(), vec![101]);
-}
-
-#[test]
-fn parse_content_mod_ids_stays_ambiguous_when_size_matches_none_or_several() {
-    let value = serde_json::json!({
-        "data": { "modFileContents": { "totalCount": 2, "nodes": [
-            { "modId": 101, "fileSize": "468" },
-            { "modId": 202, "fileSize": "900" }
-        ] } }
-    });
-    // No candidate has this size: falls back to the full name-matched set.
-    assert_eq!(
-        parse_content_mod_ids(&value, Some(111)).unwrap(),
-        vec![101, 202]
-    );
-    // No target size at all (FolderSegment queries): same fallback.
-    assert_eq!(parse_content_mod_ids(&value, None).unwrap(), vec![101, 202]);
-}
-
-#[test]
 fn parse_hash_matches_drops_hashes_with_no_associated_mod_file() {
     let value = serde_json::json!({
         "data": {
@@ -538,4 +437,87 @@ fn mod_pages_load_in_time_after_update_checks_spent_the_burst() {
     for _ in 0..3 * requests_per_page {
         assert!(bucket.consume() < OPTIONAL_PART_DEADLINE);
     }
+}
+
+#[test]
+fn content_search_asks_for_each_file_by_name_and_size() {
+    let key = |names: &[&str], size| ContentKey {
+        names: names.iter().map(|n| n.to_string()).collect(),
+        size,
+    };
+    let body = content_search_body(5717, &[key(&["Foo.pak", "1_Foo.pak"], 10), key(&["a"], 2)]);
+    let filter = &body["variables"]["f0"];
+    assert_eq!(filter["gameId"][0]["value"], 5717);
+    assert_eq!(filter["fileSize"][0]["value"], "10");
+    assert_eq!(filter["filter"][0]["op"], "OR");
+    assert_eq!(
+        filter["filter"][0]["fileNameWildcard"],
+        serde_json::json!([
+            { "value": "Foo.pak", "op": "EQUALS" },
+            { "value": "1_Foo.pak", "op": "EQUALS" }
+        ])
+    );
+    let query = body["query"].as_str().unwrap();
+    assert!(query.contains("f1: modFileContents(filter: $f1"));
+}
+
+#[test]
+fn content_search_marks_a_partial_page_as_no_answer() {
+    let node = serde_json::json!({ "modId": 1, "fileId": 10 });
+    let value = serde_json::json!({ "data": {
+        "f0": { "totalCount": 1, "nodes": [node] },
+        "f1": { "totalCount": 81, "nodes": [node] },
+        "f2": { "totalCount": 0, "nodes": [] },
+    } });
+    let hit = ContentHit {
+        mod_id: 1,
+        file_id: 10,
+    };
+    assert_eq!(
+        parse_content_search(&value, 3).unwrap(),
+        [Some(vec![hit]), None, Some(vec![])]
+    );
+    let failed = serde_json::json!({ "errors": [{ "message": "boom" }], "data": value["data"] });
+    assert!(parse_content_search(&failed, 3)
+        .unwrap_err()
+        .contains("boom"));
+}
+
+#[test]
+fn manifest_lists_the_archive_members_with_their_hashes() {
+    let file = |path: &str| {
+        serde_json::json!({
+            "file_path": path, "file_size": 3, "file_hashes": { "MD5": "AB", "SHA1": "x" }
+        })
+    };
+    let bytes = serde_json::to_vec(&serde_json::json!({
+        "version": 1,
+        "files": [file("Foo\\a.lua"), file("__MACOSX/Foo/._a.lua")]
+    }))
+    .unwrap();
+    let files = parse_manifest(&bytes).unwrap();
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].path, "Foo/a.lua");
+    assert_eq!(files[0].name(), "a.lua");
+    assert!(parse_manifest(b"<html>").is_err());
+}
+
+#[test]
+fn manifest_urls_are_taken_only_for_uploads_that_have_one() {
+    let value = serde_json::json!({ "data": { "versions": [
+        { "id": mod_uid(5717, 11), "manifest_url": null },
+        { "id": mod_uid(5717, 10), "manifest_url": "https://mod-file-manifests.nexusmods.com/x" },
+    ] } });
+    assert_eq!(
+        parse_manifest_urls(&value, 5717, &[10, 11, 12]).unwrap(),
+        [(10, "https://mod-file-manifests.nexusmods.com/x".to_string())]
+    );
+}
+
+#[test]
+fn manifests_are_read_only_from_nexus() {
+    assert!(is_nexus_url("https://mod-file-manifests.nexusmods.com/a"));
+    assert!(!is_nexus_url("http://mod-file-manifests.nexusmods.com/a"));
+    assert!(!is_nexus_url("https://evilnexusmods.com/a"));
+    assert!(!is_nexus_url("https://nexusmods.com.evil.test/a"));
 }

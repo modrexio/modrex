@@ -102,31 +102,20 @@ pub fn install_file_id(uid: &str) -> Option<i64> {
     digits.parse().ok().filter(|id| *id > 0)
 }
 
-/// Recovers a File-unit mod's published filename from its on-disk name, for querying
-/// Nexus's content index. Modrex rewrites the name on disk (a numeric priority prefix,
-/// and a disabled_suffix appended when the mod is off); querying either as-is returns
-/// zero matches because Nexus indexed the archive's original filename.
-pub fn recover_published_filename(on_disk_name: &str, disabled_suffix: &str) -> String {
-    let without_prefix = strip_priority_prefix(on_disk_name);
-    without_prefix
+/// The names an author may have published a File-unit mod's file under. Modrex renames the
+/// file on disk, with a numeric priority prefix and a suffix while it is off. An author can
+/// use a numeric prefix too, so both readings are returned where Modrex adds one.
+pub fn published_names(
+    on_disk_name: &str,
+    disabled_suffix: &str,
+    priority_prefix: bool,
+) -> Vec<String> {
+    let name = on_disk_name
         .strip_suffix(disabled_suffix)
-        .unwrap_or(without_prefix)
-        .to_string()
-}
-
-/// Derives the folder-name segment to query Nexus's content index with, for a
-/// Directory-unit mod. Nexus paths appear both as <Name>/main.xml and
-/// assets/mod_overrides/<Name>/main.xml, so a leading assets/mod_overrides/ is stripped
-/// when present. None means nothing usable remains: an archive shipping a bare root-level
-/// marker file has no wrapper folder in Nexus's index and cannot be matched this way.
-pub fn derive_content_segment(folder_ref: &str) -> Option<&str> {
-    const OVERRIDE_PREFIX: &str = "assets/mod_overrides/";
-    let stripped = folder_ref
-        .strip_prefix(OVERRIDE_PREFIX)
-        .unwrap_or(folder_ref);
-    if stripped.is_empty() {
-        None
-    } else {
-        Some(stripped)
+        .unwrap_or(on_disk_name);
+    let stripped = strip_priority_prefix(name);
+    if !priority_prefix || stripped == name {
+        return vec![name.to_string()];
     }
+    vec![stripped.to_string(), name.to_string()]
 }

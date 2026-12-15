@@ -5,7 +5,7 @@ import type { InstalledMod } from '../../../shared/types'
 
 const isNexusSignedIn = vi.fn<() => Promise<boolean>>()
 const identifyModViaNexusContent =
-    vi.fn<(uid: string, gamePath: string, gameId: string) => Promise<string>>()
+    vi.fn<(uid: string, gamePath: string, gameId: string) => Promise<{ kind: string }>>()
 
 vi.mock('../api', () => ({
     api: {
@@ -22,10 +22,10 @@ const { useAutoIdentifyNexusMods } = await import('./useAutoIdentifyNexusMods')
 
 const unidentified = { uid: 'a.pak', name: 'A' } as unknown as InstalledMod
 
-function run() {
+function run(mod = unidentified) {
     return renderHook(() =>
         useAutoIdentifyNexusMods({
-            installed: [unidentified],
+            installed: [mod],
             gamePath: '/game',
             activeGame: 'pd3',
             onRefreshInstalled: async () => {},
@@ -37,7 +37,7 @@ describe('useAutoIdentifyNexusMods', () => {
     beforeEach(() => {
         isNexusSignedIn.mockReset()
         identifyModViaNexusContent.mockReset()
-        identifyModViaNexusContent.mockResolvedValue('notFound')
+        identifyModViaNexusContent.mockResolvedValue({ kind: 'notFound' })
     })
 
     it('spends no Nexus request while signed out', async () => {
@@ -73,6 +73,20 @@ describe('useAutoIdentifyNexusMods', () => {
         await waitFor(() =>
             expect(identifyModViaNexusContent).toHaveBeenCalledWith('a.pak', '/game', 'pd3')
         )
+    })
+
+    it('asks about a missed mod again only after a few days', async () => {
+        isNexusSignedIn.mockResolvedValue(true)
+        const day = 24 * 60 * 60 * 1000
+        const missed = (days: number) => ({
+            ...unidentified,
+            nexusMissedAt: new Date(Date.now() - days * day).toISOString(),
+        })
+        run(missed(1))
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        expect(identifyModViaNexusContent).not.toHaveBeenCalled()
+        run(missed(4))
+        await waitFor(() => expect(identifyModViaNexusContent).toHaveBeenCalledTimes(1))
     })
 
     it('keeps going after each identification refreshes the installed list', async () => {

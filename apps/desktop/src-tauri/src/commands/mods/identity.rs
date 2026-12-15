@@ -34,12 +34,12 @@ pub enum IdentityEvidence {
     /// Modrex performed the install and recorded the catalog id at the time.
     InstallProvenance,
     /// The installed bytes matched a catalog file by content hash: SHA256 against the mod
-    /// index, MD5 against Nexus's own file-hash index.
+    /// index, or MD5 against Nexus's own file-hash index or an archive's manifest.
     CatalogHash,
     /// A catalog id the mod declares in its own metadata, checked against the index.
     EmbeddedCatalogId,
-    /// The provider's own content listing matched this install's published file name and
-    /// size, or its content folder segment. Neither a hash nor a title match.
+    /// Carried only by older state files. The provider's content listing matched this
+    /// install's published file name or its folder name, without comparing any bytes.
     CatalogContentMatch,
     /// A catalog id taken from the mod's own naming: a single title match in the index, or a
     /// filename that is itself the id. Never confirmed against the installed bytes.

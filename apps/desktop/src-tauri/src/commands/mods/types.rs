@@ -133,12 +133,10 @@ pub struct InstalledMod {
     pub location: Option<String>,
     #[serde(default, skip_serializing_if = "UpdateStatus::is_known")]
     pub update_status: UpdateStatus,
-    // Nexus content-index lookup (nexus_content.rs) found nothing, or an ambiguous
-    // result, for this mod. Persisted so a permanent miss (roughly a quarter of mods
-    // are never indexed) is asked at most once rather than re-queried every attempt.
-    // None means never attempted; Some(false) never occurs and is not written.
+    // When Nexus last had no single match for this mod's files (nexus_content.rs). The
+    // background pass leaves the mod alone for a while after it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub nexus_content_missed: Option<bool>,
+    pub nexus_missed_at: Option<String>,
     // Which project this install is, independent of whether any catalog lists it. `id` stays
     // the installed record's own key (React keys, drag and drop, every command's target);
     // this answers "what mod is this", and source/remote_id answer "and where can we get it".
@@ -257,7 +255,7 @@ impl Default for InstalledMod {
             container_missing: None,
             location: None,
             update_status: UpdateStatus::Known,
-            nexus_content_missed: None,
+            nexus_missed_at: None,
             identity: None,
             declared: None,
             deployment: None,

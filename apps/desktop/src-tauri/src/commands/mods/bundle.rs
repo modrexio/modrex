@@ -411,6 +411,26 @@ fn checked<'a>(m: &'a InstalledMod, layout: Layout) -> Result<&'a [BundleFile], 
     Ok(files)
 }
 
+/// Where each of a record's files is now, beside its path relative to the game folder.
+pub(crate) fn current_files(
+    game_path: &str,
+    target: &ScanTarget,
+    m: &InstalledMod,
+) -> Result<Vec<(String, PathBuf)>, String> {
+    let Some(layout) = Layout::of(target) else {
+        return Ok(Vec::new());
+    };
+    Ok(checked(m, layout)?
+        .iter()
+        .map(|file| {
+            (
+                file.path.clone(),
+                current_file(game_path, target, m, &file.path),
+            )
+        })
+        .collect())
+}
+
 /// Removes empty folders from start upwards, stopping at stop, which is never removed.
 fn prune_empty(start: Option<&Path>, stop: &Path) {
     let mut current = start.map(Path::to_path_buf);

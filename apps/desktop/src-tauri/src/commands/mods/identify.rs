@@ -67,7 +67,7 @@ fn first_file_in_dir(dir: &std::path::Path) -> Option<std::path::PathBuf> {
     relative.first().map(|path| dir.join(path))
 }
 
-fn collect_relative_files(dir: &std::path::Path, prefix: &str, out: &mut Vec<String>) {
+pub(super) fn collect_relative_files(dir: &std::path::Path, prefix: &str, out: &mut Vec<String>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };

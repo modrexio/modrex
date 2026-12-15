@@ -19,6 +19,7 @@ function mod(uid: string, name: string): InstalledMod {
 }
 
 const installMod = vi.fn()
+const identifyModViaNexusContent = vi.fn()
 const uninstallMod = vi.fn().mockResolvedValue(undefined)
 const discardStagedArchive = vi.fn().mockResolvedValue(undefined)
 const reinstallZipEntries = vi.fn().mockResolvedValue(undefined)
@@ -35,6 +36,7 @@ async function loadHook() {
             discardStagedArchive,
             onDownloadProgress: vi.fn(() => () => {}),
             installMod,
+            identifyModViaNexusContent,
         },
     }))
     vi.doMock('../modCache', () => ({ refreshModDetail, getCachedModFiles }))
@@ -372,5 +374,36 @@ describe('useModActions reinstall', () => {
         })
 
         expect(uninstallMod).not.toHaveBeenCalled()
+    })
+})
+
+describe('identifying a mod on Nexus', () => {
+    it('asks which mod it is when several match, then links the chosen file', async () => {
+        const match = { modId: 7, fileId: 70, name: 'Foo', author: 'Someone' }
+        identifyModViaNexusContent
+            .mockResolvedValueOnce({ kind: 'ambiguous', matches: [match] })
+            .mockResolvedValueOnce({ kind: 'identified', name: 'Foo' })
+        const useModActions = await loadHook()
+        const { result } = renderHook(() => useModActions('C:/game', vi.fn(), 'pd3'))
+        const target = mod('a', 'Alpha')
+
+        await act(() => result.current.handleIdentifyViaNexus(target))
+        expect(result.current.nexusChoice).toEqual({ mod: target, matches: [match] })
+        expect(result.current.identifyNexusResult).toBeNull()
+
+        await act(() => result.current.handleIdentifyViaNexus(target, 70))
+        expect(identifyModViaNexusContent).toHaveBeenLastCalledWith('a', 'C:/game', 'pd3', 70)
+        expect(result.current.nexusChoice).toBeNull()
+        expect(result.current.identifyNexusResult?.message).toContain('Foo')
+    })
+
+    it('reports several matches it has no list for', async () => {
+        identifyModViaNexusContent.mockResolvedValueOnce({ kind: 'ambiguous', matches: [] })
+        const useModActions = await loadHook()
+        const { result } = renderHook(() => useModActions('C:/game', vi.fn(), 'pd3'))
+
+        await act(() => result.current.handleIdentifyViaNexus(mod('a', 'Alpha')))
+        expect(result.current.nexusChoice).toBeNull()
+        expect(result.current.identifyNexusResult?.kind).toBe('done')
     })
 })
