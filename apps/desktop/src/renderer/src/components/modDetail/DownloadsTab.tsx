@@ -455,6 +455,8 @@ export function DownloadsTab({
 
     return (
         <div className="flex flex-col gap-3">
+            {/* A refresh that failed leaves the files loaded earlier, which may be stale. */}
+            {loadError && <p className="text-sm text-danger-text">{loadError}</p>}
             {crimeBossInstallTarget.pendingChoice && (
                 <CrimeBossInstallTargetModal
                     modName={crimeBossInstallTarget.pendingChoice.modName}
