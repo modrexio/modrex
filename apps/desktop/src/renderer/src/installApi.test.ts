@@ -164,6 +164,17 @@ test('failures from before the renderer listened are reported once it listens', 
     )
 })
 
+test('early failures that cannot be read are logged', async () => {
+    mocks.commands.takeEarlyNxmFailures.mockRejectedValueOnce('state lock poisoned')
+    const { api } = await import('./api')
+    api.observeInstalls()
+    await vi.waitFor(() =>
+        expect(mocks.logError).toHaveBeenCalledWith(
+            'Early Nexus handoff failures could not be read: state lock poisoned'
+        )
+    )
+})
+
 test('selected files of one ModWorkshop mod keep independent progress and completion', async () => {
     const { api } = await import('./api')
     const state = await import('./installState')

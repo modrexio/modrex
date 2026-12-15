@@ -386,7 +386,9 @@ function observeInstalls(): () => void {
         // A link that launched Modrex can fail before this listener exists. Rust holds
         // those failures until they are taken, which must happen after registration.
         onEvent<NxmInstallFailure>('nxm:install-failed', handleNxmFailure, () => {
-            void handleEarlyNxmFailures()
+            handleEarlyNxmFailures().catch((error) =>
+                logError('Early Nexus handoff failures could not be read: ' + String(error))
+            )
         }),
     ]
     return () => unsubscribe.forEach((off) => off())

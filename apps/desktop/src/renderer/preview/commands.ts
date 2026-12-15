@@ -418,6 +418,9 @@ const handlers = {
     listModFolders: async (gameId) => (await load(game(gameId))).modFolders,
     secretStoreAvailable: async () => true,
     nexusOauthSignedIn: async () => false,
+    // No nxm link launches the preview, so nothing waits to be taken.
+    takeEarlyNxmFailures: async () => [],
+    takeEarlyNxmReviews: async () => [],
     nexusOauthStart: async () => null,
     isGameRunning: async () => false,
     getGameLaunchStatus: async () => ({ running: false, pending: null }),
