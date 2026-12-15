@@ -402,34 +402,45 @@ const EXPIRED_EVENT: &str = "nexus-oauth:expired";
 // A record whose credential-store entries have gone missing is not recoverable by
 // retrying, so it ends the session rather than failing every request forever behind a UI
 // that still claims to be signed in.
+//
+// Callers hold REFRESH_LOCK. Sign-in and sign-out change the record and the store under
+// that lock, so a missing credential seen here is never one of them halfway through.
 async fn require_tokens(app: &AppHandle) -> Result<LoadedTokens, String> {
+    let Some(tokens) = load_tokens(app).await? else {
+        end_session(app, "credentials missing from the credential store").await;
+        return Err(SIGN_IN_REQUIRED.to_string());
+    };
+    Ok(tokens)
+}
+
+// None means the record says signed in but the credential store has no tokens for it.
+async fn load_tokens(app: &AppHandle) -> Result<Option<LoadedTokens>, String> {
     let Some(saved) = read_settings(app).nexus_oauth else {
         return Err(SIGN_IN_REQUIRED.to_string());
     };
     if let (Some(access_token), Some(refresh_token)) =
         (saved.access_token.clone(), saved.refresh_token.clone())
     {
-        return Ok(LoadedTokens {
+        return Ok(Some(LoadedTokens {
             access_token,
             refresh_token,
             expires_at: saved.expires_at,
             inline: true,
-        });
+        }));
     }
     // A read failure here is the store being unreadable right now, which is transient and
     // must not end the session; only a confirmed absence below does.
     let access_token = secrets::get_secret(ACCESS_TOKEN_KEY).await?;
     let refresh_token = secrets::get_secret(REFRESH_TOKEN_KEY).await?;
     let (Some(access_token), Some(refresh_token)) = (access_token, refresh_token) else {
-        end_session(app, "credentials missing from the credential store").await;
-        return Err(SIGN_IN_REQUIRED.to_string());
+        return Ok(None);
     };
-    Ok(LoadedTokens {
+    Ok(Some(LoadedTokens {
         access_token,
         refresh_token,
         expires_at: saved.expires_at,
         inline: false,
-    })
+    }))
 }
 
 // Set once a launch has checked whether inline tokens can move, matching the credential
@@ -479,7 +490,14 @@ async fn move_inline_tokens(app: &AppHandle) {
 }
 
 pub(crate) async fn access_token(app: &AppHandle) -> Result<String, String> {
-    let tokens = require_tokens(app).await?;
+    let tokens = match load_tokens(app).await? {
+        Some(tokens) => tokens,
+        // Read without the lock, this may be a sign-in or sign-out halfway through.
+        None => {
+            let _guard = REFRESH_LOCK.lock().await;
+            require_tokens(app).await?
+        }
+    };
     if tokens.inline && !INLINE_TOKENS_CHECKED.swap(true, std::sync::atomic::Ordering::Relaxed) {
         let _guard = REFRESH_LOCK.lock().await;
         move_inline_tokens(app).await;
