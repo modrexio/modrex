@@ -2,4 +2,4 @@
 category: fixed
 ---
 
-Fixed reinstalling UE4SS.
+Fixed removing and reinstalling UE4SS.

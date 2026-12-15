@@ -2,4 +2,4 @@
 category: fixed
 ---
 
-Fixed profile imports waiting forever on a timed-out Nexus download.
+Fixed profile imports getting stuck on missing or timed-out Nexus files.

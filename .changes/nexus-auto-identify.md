@@ -2,4 +2,4 @@
 category: fixed
 ---
 
-Fixed automatic Nexus identification stopping after its first mod.
+Fixed Nexus identification stopping after one mod and holding up installs.

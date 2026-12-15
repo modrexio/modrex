@@ -2,4 +2,4 @@
 category: changed
 ---
 
-Nexus Mods errors are now readable.
+Nexus Mods failures now show a clear message.

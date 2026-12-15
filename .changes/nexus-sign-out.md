@@ -1,5 +1,5 @@
 ---
-category: fixed
+category: changed
 ---
 
-Fixed Nexus sign-out reporting success when it had failed.
+Signing out of Nexus Mods now also revokes Modrex's access.
