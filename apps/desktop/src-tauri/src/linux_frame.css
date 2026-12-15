@@ -1,0 +1,97 @@
+/* GTK 3 CSS. The radius, shadows and outline copy window.csd from libadwaita, so the
+   window matches GNOME's own apps. GTK sets every class here except modrex-frame. */
+
+.modrex-frame,
+.modrex-frame decoration {
+    border-radius: 15px;
+}
+
+/* The same color as --modrex-surface, so the sliver of each corner that the page leaves
+   uncovered blends into it. */
+.modrex-frame {
+    background-color: #131313;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+}
+
+/* Keeps the page off the outline above. linux_frame.rs rounds the page itself. */
+.modrex-frame > box {
+    padding: 1px;
+}
+
+/* GTK gives even the empty title bar one row of pixels and paints it in the theme's color. */
+.modrex-frame .titlebar {
+    background: none;
+    border: none;
+    box-shadow: none;
+}
+
+/* The margin is the area outside the window that grabs the pointer to resize it. */
+.modrex-frame decoration {
+    margin: 10px;
+    border: none;
+    box-shadow:
+        0 0 14px 5px rgba(0, 0, 0, 0.15),
+        0 0 5px 2px rgba(0, 0, 0, 0.1),
+        0 0 0 1px rgba(0, 0, 0, 0.05);
+}
+
+.modrex-frame decoration:backdrop {
+    box-shadow:
+        0 0 14px 5px transparent,
+        0 0 10px 5px rgba(0, 0, 0, 0.08),
+        0 0 0 1px rgba(0, 0, 0, 0.05);
+    transition: box-shadow 200ms ease-out;
+}
+
+.modrex-frame.tiled,
+.modrex-frame.tiled-top,
+.modrex-frame.tiled-right,
+.modrex-frame.tiled-bottom,
+.modrex-frame.tiled-left,
+.modrex-frame.maximized,
+.modrex-frame.fullscreen,
+.modrex-frame.solid-csd,
+.modrex-frame.tiled decoration,
+.modrex-frame.tiled-top decoration,
+.modrex-frame.tiled-right decoration,
+.modrex-frame.tiled-bottom decoration,
+.modrex-frame.tiled-left decoration,
+.modrex-frame.maximized decoration,
+.modrex-frame.fullscreen decoration,
+.modrex-frame.solid-csd decoration {
+    border-radius: 0;
+    box-shadow: none;
+}
+
+.modrex-frame.tiled > box,
+.modrex-frame.tiled-top > box,
+.modrex-frame.tiled-right > box,
+.modrex-frame.tiled-bottom > box,
+.modrex-frame.tiled-left > box,
+.modrex-frame.maximized > box,
+.modrex-frame.fullscreen > box,
+.modrex-frame.solid-csd > box {
+    padding: 0;
+}
+
+/* The transparent shadow keeps room to grab the edge two tiled windows share. */
+.modrex-frame.tiled decoration,
+.modrex-frame.tiled-top decoration,
+.modrex-frame.tiled-right decoration,
+.modrex-frame.tiled-bottom decoration,
+.modrex-frame.tiled-left decoration {
+    box-shadow:
+        0 0 0 1px rgba(255, 255, 255, 0.15),
+        0 0 0 20px transparent;
+}
+
+/* GTK picks solid-csd on X11 without a compositor, where nothing outside the window can be
+   drawn. The page covers everything inside the border, so its own strips do the resizing.
+   This stays last because a tiled window can be solid-csd too, and GTK would then reserve
+   the transparent shadow above as a thick visible band. */
+.modrex-frame.solid-csd decoration {
+    margin: 0;
+    padding: 0;
+    border: 1px solid #47413f;
+    box-shadow: none;
+}

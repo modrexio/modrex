@@ -41,6 +41,8 @@ let skipTimer: ReturnType<typeof setTimeout> | undefined
 let installing = false
 let currentPhase: StartupPhase | undefined
 
+// GTK outlines the window on Linux, so the page's own border would show as a second line.
+if (navigator.userAgent.includes('Linux')) splash.style.border = 'none'
 version.textContent = 'VERSION ' + import.meta.env.VITE_APP_VERSION
 recovery.textContent = t('splash.open')
 
