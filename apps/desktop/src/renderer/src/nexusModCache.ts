@@ -210,8 +210,9 @@ export async function fetchInstalledNexusModsMeta(
                     pages.get(id),
                     cancelled
                 )
-            } catch {
+            } catch (error) {
                 if (cancelled()) break
+                void warn(`Nexus update check of mod ${id} failed for ${gameId}: ${String(error)}`)
                 failedIds.push(id)
                 onResult?.(id, null, [])
                 continue

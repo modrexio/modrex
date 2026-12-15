@@ -39,6 +39,7 @@ vi.mock('../api', () => ({
         },
     },
 }))
+vi.mock('@tauri-apps/plugin-log', () => ({ warn: vi.fn() }))
 vi.mock('../thumbnailCache', () => ({
     getLocalImage: vi.fn().mockResolvedValue('thumb://x'),
 }))

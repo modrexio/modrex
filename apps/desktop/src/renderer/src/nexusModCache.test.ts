@@ -42,7 +42,8 @@ let mockNexusGetModDetail: ReturnType<typeof vi.fn>
 let mockNexusCheckInstalled: ReturnType<typeof vi.fn>
 let mockNexusListModFiles: ReturnType<typeof vi.fn>
 
-vi.mock('@tauri-apps/plugin-log', () => ({ warn: vi.fn() }))
+const { mockWarn } = vi.hoisted(() => ({ mockWarn: vi.fn() }))
+vi.mock('@tauri-apps/plugin-log', () => ({ warn: mockWarn }))
 const batch = vi.fn()
 const page = (id: number, version = '1', updated = '2026-01-01') => ({
     ...makeMod(id),
@@ -206,6 +207,7 @@ describe('fetchInstalledNexusModsMeta', () => {
         )
         expect(failedIds).toEqual([1])
         expect(onResult).toHaveBeenCalledWith(1, null, [])
+        expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('mod 1 failed for pd3'))
         expect(mods.get(2)?.version).toBe('1.0')
         expect(mockNexusCheckInstalled).toHaveBeenCalledExactlyOnceWith('pd3', 2, [7])
     })
