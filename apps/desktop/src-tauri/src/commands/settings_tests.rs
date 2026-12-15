@@ -446,4 +446,6 @@ fn a_saved_nexus_sign_in_is_read_strictly() {
     // read_settings reads these as defaults, which hold no sign-in.
     assert!(sign_in_in_settings("").is_err());
     assert!(sign_in_in_settings("{\"nexusOauth\":").is_err());
+    // Valid JSON that is not valid Settings would still be overwritten with defaults.
+    assert!(sign_in_in_settings(r#"{"nexusOauth":null,"analyticsEnabled":"yes"}"#).is_err());
 }

@@ -322,11 +322,11 @@ pub(crate) fn nexus_sign_in_saved(app: &AppHandle) -> Result<bool, String> {
     sign_in_in_settings(&content)
 }
 
+// Parsed as Settings, not as loose JSON, because update_settings writes defaults over any
+// file that does not parse as Settings, and that is the write sign-out is about to make.
 fn sign_in_in_settings(content: &str) -> Result<bool, String> {
-    let settings: serde_json::Value = serde_json::from_str(content).map_err(|e| e.to_string())?;
-    Ok(settings
-        .get("nexusOauth")
-        .is_some_and(|record| !record.is_null()))
+    let settings: Settings = serde_json::from_str(content).map_err(|e| e.to_string())?;
+    Ok(settings.nexus_oauth.is_some())
 }
 
 /// analytics_consent_asked is absent (and so defaults to false) in every settings.json
