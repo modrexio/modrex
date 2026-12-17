@@ -397,6 +397,46 @@ jobs:
                   done
                   rm -f deb-entry rpm-entry
 
+            # Desktops size an icon by its hicolor folder, so a PNG in the wrong folder is drawn
+            # blurry. Installers copy any root PNG from the AppImage, so none may be under 256px.
+            - name: Verify Linux icons
+              working-directory: apps/desktop/src-tauri/target/release/bundle
+              run: |
+                  set -euo pipefail
+                  ICONS=$RUNNER_TEMP/icons
+                  mkdir -p "$ICONS/rpm"
+                  dpkg-deb -x deb/*.deb "$ICONS/deb"
+                  # rpm2cpio in rpm 4.18 exits 1 on success, so the icon count catches a bad payload.
+                  rpm2cpio rpm/*.rpm > "$ICONS/payload.cpio" || true
+                  (cd "$ICONS/rpm" && cpio -id --quiet './usr/share/icons/*' < ../payload.cpio)
+                  for KIND in deb rpm; do
+                    COUNT=0
+                    for ICON in "$ICONS/$KIND"/usr/share/icons/hicolor/*/apps/modrex.png; do
+                      FOLDER=$(basename "${ICON%/apps/modrex.png}")
+                      SIZE=${FOLDER%%x*}
+                      if [[ $FOLDER == *@2 ]]; then SIZE=$((SIZE * 2)); fi
+                      if ! file -b "$ICON" | grep -q "^PNG image data, $SIZE x $SIZE,"; then
+                        echo "The $KIND package has a wrongly sized icon in $FOLDER" >&2
+                        exit 1
+                      fi
+                      COUNT=$((COUNT + 1))
+                    done
+                    if [ "$COUNT" != 18 ]; then
+                      echo "The $KIND package has $COUNT icons, expected 18" >&2
+                      exit 1
+                    fi
+                  done
+
+                  APPIMAGE=$(realpath appimage/*.AppImage)
+                  (cd "$ICONS" && "$APPIMAGE" --appimage-extract > /dev/null)
+                  for ICON in "$ICONS"/squashfs-root/{*.png,.DirIcon}; do
+                    if ! file -bL "$ICON" | grep -qE '^PNG image data, (256 x 256|512 x 512),'; then
+                      echo "The AppImage icon $(basename "$ICON") is under 256px" >&2
+                      exit 1
+                    fi
+                  done
+                  rm -rf "$ICONS"
+
             # Package managers update the copies they install, so distribution packages get the
             # binary the bundler never marked. The tree mirrors /usr so a package can copy it
             # into place.
@@ -407,12 +447,12 @@ jobs:
                   STAGE=$RUNNER_TEMP/modrex
                   install -Dm755 target/release/modrex "$STAGE/bin/modrex"
                   install -Dm644 linux/modrex.desktop "$STAGE/share/applications/modrex.desktop"
-                  for SIZE in 32 64 128; do
-                    install -Dm644 "icons/${SIZE}x${SIZE}.png" \
-                      "$STAGE/share/icons/hicolor/${SIZE}x${SIZE}/apps/modrex.png"
+                  mkdir -p "$STAGE/share/icons"
+                  cp -r icons/linux/hicolor "$STAGE/share/icons/"
+                  for SIZE in 256x256 512x512; do
+                    install -Dm644 "icons/linux/$SIZE.png" \
+                      "$STAGE/share/icons/hicolor/$SIZE/apps/modrex.png"
                   done
-                  install -Dm644 icons/128x128@2x.png \
-                    "$STAGE/share/icons/hicolor/256x256/apps/modrex.png"
                   install -Dm644 ../../../LICENSE "$STAGE/share/licenses/modrex/LICENSE"
                   install -Dm644 ../THIRD_PARTY_LICENSES.md \
                     "$STAGE/share/licenses/modrex/THIRD_PARTY_LICENSES.md"

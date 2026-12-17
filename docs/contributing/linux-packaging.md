@@ -25,7 +25,7 @@ it then fails to install. Use one of these instead.
 ```text
 modrex/bin/modrex
 modrex/share/applications/modrex.desktop
-modrex/share/icons/hicolor/{32x32,64x64,128x128,256x256}/apps/modrex.png
+modrex/share/icons/hicolor/*/apps/modrex.png
 modrex/share/licenses/modrex/LICENSE
 modrex/share/licenses/modrex/THIRD_PARTY_LICENSES.md
 ```
@@ -43,8 +43,10 @@ bun run build --no-bundle
 The binary lands in `apps/desktop/src-tauri/target/release/modrex` without a marker. If your
 recipe has to go through a `.deb` (the nixpkgs `cargo-tauri` hook builds one by default), pass
 `--no-binary-patching` instead so the bundler leaves the binary alone. Install
-`apps/desktop/src-tauri/linux/modrex.desktop` and the PNGs from `apps/desktop/src-tauri/icons/`
-yourself. `128x128@2x.png` is the 256x256 icon.
+`apps/desktop/src-tauri/linux/modrex.desktop` and the icons from
+`apps/desktop/src-tauri/icons/linux/` yourself. Copy `hicolor/` into `share/icons/`, then install
+`256x256.png` and `512x512.png` as `apps/modrex.png` in the hicolor folders of the same names. Keep
+the `@2` folders, because some desktops draw a blurry icon on HiDPI screens without them.
 
 ## Runtime dependencies
 
