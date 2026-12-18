@@ -201,10 +201,6 @@ const release = await getLatestRelease().catch((error) => {
         color: var(--text-primary);
     }
 
-    .lead[hidden] {
-        display: none;
-    }
-
     .question {
         margin: 40px 0 16px;
         font-size: var(--text-lg);
@@ -225,17 +221,6 @@ const release = await getLatestRelease().catch((error) => {
         display: flex;
         flex-wrap: wrap;
         gap: 12px;
-    }
-
-    .actions [hidden],
-    .question[hidden],
-    .note[hidden],
-    .text-link[hidden] {
-        display: none;
-    }
-
-    button.btn-lg {
-        font-family: inherit;
     }
 
     .note {
