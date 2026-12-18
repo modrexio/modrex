@@ -281,6 +281,14 @@
             "relevance": "Відповідність"
         }
     },
+    "modLink": {
+        "invalid": "! This link doesn't point to a mod Modrex can open.",
+        "notFound": "! This mod could not be found. It may have been removed or hidden.",
+        "unsupportedGame": "! This mod is for a game Modrex doesn't support yet.",
+        "unreachable": "! Modrex couldn't load this mod. Check your connection and open the link again.",
+        "unreadable": "! Modrex couldn't read this mod's details. Try the link again later.",
+        "openPage": "! Open mod page"
+    },
     "nexusSession": {
         "expired": "Термін дії вашого входу в Nexus Mods минув. Перегляд, установлення та перевірку оновлень для модів Nexus призупинено, доки ви не ввійдете знову.",
         "signIn": "Увійти знову",
