@@ -22,6 +22,7 @@ vi.mock('./loaders', () => ({ loadLoaderRegistry: vi.fn().mockResolvedValue(unde
 vi.mock('./appVersion', () => ({ isNightlyBuild: false }))
 vi.mock('./api', () => ({
     api: {
+        listModFolders: async () => [],
         listSources: mocks.sources,
         findGamePath: mocks.path,
         getInstalled: mocks.installed,

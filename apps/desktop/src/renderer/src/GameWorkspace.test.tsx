@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('./api', () => ({
     api: {
+        listModFolders: async () => [],
         findGamePath: mocks.findGamePath,
         getInstalled: mocks.getInstalled,
         onNexusInstallComplete: () => () => {},

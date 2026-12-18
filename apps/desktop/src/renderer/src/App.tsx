@@ -120,13 +120,19 @@ export default function App({ updated = null }: { updated?: UpdatedNotice | null
         reportLanguage(locale)
     }, [locale])
 
-    const [appUpdatesSupported, setAppUpdatesSupported] = useState<boolean | undefined>(undefined)
+    const [appUpdatesSupported, setAppUpdatesSupported] = useState<boolean | null>()
     useEffect(() => {
-        api.appUpdatesSupported().then(setAppUpdatesSupported)
+        api.appUpdatesSupported().then(setAppUpdatesSupported, (error) => {
+            setAppUpdatesSupported(null)
+            void logError('Reading update support failed: ' + String(error))
+        })
     }, [])
-    const [updateChannel, setUpdateChannel] = useState<UpdateChannel | undefined>(undefined)
+    const [updateChannel, setUpdateChannel] = useState<UpdateChannel | null>()
     useEffect(() => {
-        api.getUpdateChannel().then(setUpdateChannel)
+        api.getUpdateChannel().then(setUpdateChannel, (error) => {
+            setUpdateChannel(null)
+            void logError('Reading update channel failed: ' + String(error))
+        })
     }, [])
     const handleUpdateChannel = useCallback(async (channel: UpdateChannel) => {
         setUpdateChannel(channel)

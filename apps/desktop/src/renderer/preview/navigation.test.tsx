@@ -158,6 +158,21 @@ test('global advanced settings have no game folder actions', async () => {
     expectNoGameCalls(calls)
 })
 
+test('loads folder labels before Advanced opens and reuses them across tab switches', async () => {
+    store.set('modrex:active-game', 'pd2')
+    store.set('modrex:active-view', 'settings')
+    const { calls } = await mount()
+    const advanced = await screen.findByRole('button', { name: 'Advanced' })
+    expect(calls.folders).toHaveBeenCalledExactlyOnceWith('pd2')
+    fireEvent.click(advanced)
+    expect(await screen.findByRole('button', { name: 'Open SuperBLT mods' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Open Asset overrides' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Game' }))
+    fireEvent.click(advanced)
+    expect(screen.getByRole('button', { name: 'Open SuperBLT mods' })).toBeTruthy()
+    expect(calls.folders).toHaveBeenCalledTimes(1)
+})
+
 test('returning to the picker unmounts game pages and stops focus refreshes', async () => {
     store.set('modrex:active-game', 'pd3')
     store.set('modrex:active-view', 'installed')

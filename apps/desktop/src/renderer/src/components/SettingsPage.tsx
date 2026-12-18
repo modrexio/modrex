@@ -34,6 +34,7 @@ import { TelemetryConsentDialog } from './TelemetryConsentDialog'
 import { TranslationStatusDialog } from './TranslationStatusDialog'
 import { InstallNightlyDialog } from './InstallNightlyDialog'
 import { Tooltip } from './Tooltip'
+import { SkeletonBar } from './Skeleton'
 import { StorageSettings } from './StorageSettings'
 import { SisrSettings } from './SisrSettings'
 import { api, type UpdateChannel } from '../api'
@@ -80,8 +81,8 @@ export interface AppSettingsProps {
     onAnalyticsConsent: (enabled: boolean) => void
     discordPresenceEnabled: boolean
     onDiscordPresenceEnabled: (enabled: boolean) => void
-    appUpdatesSupported: boolean | undefined
-    updateChannel: UpdateChannel | undefined
+    appUpdatesSupported: boolean | undefined | null
+    updateChannel: UpdateChannel | undefined | null
     onUpdateChannel: (channel: UpdateChannel) => Promise<void>
 }
 
@@ -115,7 +116,7 @@ export function SettingsPage({
         readSavedTab(hasGameSettings)
     )
     const includeAdult = useIncludeAdultMods()
-    const [nexusSignedIn, setNexusSignedIn] = useState<boolean | null>(null)
+    const [nexusSignedIn, setNexusSignedIn] = useState<boolean | string | null>(null)
     // Signed out because the session lapsed rather than because the user asked, which
     // needs saying: the sign-in button alone gives no hint that anything was lost.
     const [nexusSessionExpired, setNexusSessionExpired] = useState(false)
@@ -171,9 +172,14 @@ export function SettingsPage({
 
     useEffect(() => {
         let cancelled = false
-        api.isNexusSignedIn().then((signedIn) => {
-            if (!cancelled) setNexusSignedIn(signedIn)
-        })
+        api.isNexusSignedIn().then(
+            (signedIn) => {
+                if (!cancelled) setNexusSignedIn((current) => current ?? signedIn)
+            },
+            (error) => {
+                if (!cancelled) setNexusSignedIn((current) => current ?? String(error))
+            }
+        )
         // Not tied to sign-in state: this reflects a static OS fact, checked once
         // per session, so the warning below is accurate even for an existing session.
         api.secretStoreAvailable().then((available) => {
@@ -241,6 +247,10 @@ export function SettingsPage({
         }
     }
 
+    const foldersPending = game !== undefined && game.folders === undefined
+    const updatesPending =
+        appUpdatesSupported === undefined ||
+        (appUpdatesSupported === true && updateChannel === undefined)
     const visibleTabs = game ? navItems : navItems.filter((item) => item.id !== 'game')
 
     return (
@@ -324,6 +334,19 @@ export function SettingsPage({
 
                                 <CornerRadiusSetting />
 
+                                {updatesPending && (
+                                    <SkeletonBar
+                                        className="h-20 animate-pulse"
+                                        aria-hidden="true"
+                                    />
+                                )}
+                                {appUpdatesSupported === null && (
+                                    <Section title={t('settings.updates.title')}>
+                                        <p className="text-xs text-danger-text">
+                                            {t('settings.updates.checkFailed')}
+                                        </p>
+                                    </Section>
+                                )}
                                 {appUpdatesSupported === false && (
                                     <Section title={t('settings.updates.title')}>
                                         <p className="text-xs text-text-subtle">
@@ -331,7 +354,7 @@ export function SettingsPage({
                                         </p>
                                     </Section>
                                 )}
-                                {appUpdatesSupported && (
+                                {appUpdatesSupported && !updatesPending && (
                                     <Section
                                         title={t('settings.updates.title')}
                                         description={t('settings.updates.description')}
@@ -399,35 +422,39 @@ export function SettingsPage({
                                     </Section>
                                 )}
 
-                                <Section title={t('telemetry.settingsTitle')}>
-                                    <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-lg border border-border mt-1">
-                                        <span className="text-sm text-text-muted pr-4">
-                                            {t('telemetry.settingsDescription')}
-                                        </span>
-                                        <Toggle
-                                            checked={analyticsConsent === true}
-                                            onChange={onAnalyticsConsent}
-                                        />
-                                    </div>
-                                    <button
-                                        onClick={() => setShowAnalyticsDetails(true)}
-                                        className="text-xs text-accent hover:underline self-start"
-                                    >
-                                        {t('telemetry.detailsToggle')}
-                                    </button>
-                                </Section>
+                                {!updatesPending && (
+                                    <>
+                                        <Section title={t('telemetry.settingsTitle')}>
+                                            <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-lg border border-border mt-1">
+                                                <span className="text-sm text-text-muted pr-4">
+                                                    {t('telemetry.settingsDescription')}
+                                                </span>
+                                                <Toggle
+                                                    checked={analyticsConsent === true}
+                                                    onChange={onAnalyticsConsent}
+                                                />
+                                            </div>
+                                            <button
+                                                onClick={() => setShowAnalyticsDetails(true)}
+                                                className="text-xs text-accent hover:underline self-start"
+                                            >
+                                                {t('telemetry.detailsToggle')}
+                                            </button>
+                                        </Section>
 
-                                <Section title={t('telemetry.discordPresenceTitle')}>
-                                    <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-lg border border-border mt-1">
-                                        <span className="text-sm text-text-muted pr-4">
-                                            {t('telemetry.discordPresenceDescription')}
-                                        </span>
-                                        <Toggle
-                                            checked={discordPresenceEnabled}
-                                            onChange={onDiscordPresenceEnabled}
-                                        />
-                                    </div>
-                                </Section>
+                                        <Section title={t('telemetry.discordPresenceTitle')}>
+                                            <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-lg border border-border mt-1">
+                                                <span className="text-sm text-text-muted pr-4">
+                                                    {t('telemetry.discordPresenceDescription')}
+                                                </span>
+                                                <Toggle
+                                                    checked={discordPresenceEnabled}
+                                                    onChange={onDiscordPresenceEnabled}
+                                                />
+                                            </div>
+                                        </Section>
+                                    </>
+                                )}
                             </>
                         )}
 
@@ -568,7 +595,10 @@ export function SettingsPage({
                         )}
                         {activeTab === 'advanced' && (
                             <>
-                                <SisrSettings isActive={isActive} />
+                                {(import.meta.env.MODE === 'preview' ||
+                                    !navigator.userAgent.includes('Linux')) && (
+                                    <SisrSettings isActive={isActive} />
+                                )}
 
                                 <Section
                                     title={t('settings.logs.title')}
@@ -591,8 +621,17 @@ export function SettingsPage({
                                     icon={<NexusIcon className="w-4 h-4 shrink-0" />}
                                     description={t('settings.nexusAccount.description')}
                                 >
-                                    <div className="flex items-center justify-between gap-3 mt-1">
-                                        {nexusSignedIn === true ? (
+                                    <div className="flex items-center justify-between gap-3 mt-1 min-h-14">
+                                        {nexusSignedIn === null ? (
+                                            <SkeletonBar
+                                                className="h-7 w-44 animate-pulse"
+                                                aria-hidden="true"
+                                            />
+                                        ) : typeof nexusSignedIn === 'string' ? (
+                                            <p className="text-xs text-danger-text" role="alert">
+                                                {nexusSignedIn}
+                                            </p>
+                                        ) : nexusSignedIn ? (
                                             <>
                                                 <NexusAccountSummary />
                                                 <Button
@@ -692,28 +731,35 @@ export function SettingsPage({
                                     title={t('settings.folders.title')}
                                     description={t('settings.folders.description')}
                                 >
-                                    <div className="flex flex-wrap items-center gap-2 mt-1">
-                                        {game?.folders}
-                                        <Button
-                                            variant="secondary"
-                                            size="md"
-                                            onClick={() => api.openDataFolder()}
-                                        >
-                                            <FolderOpen className="w-3.5 h-3.5" />
-                                            {t('settings.folders.dataFolder')}
-                                        </Button>
-                                        <Button
-                                            variant="secondary"
-                                            size="md"
-                                            onClick={() => api.openAppFolder()}
-                                        >
-                                            <FolderOpen className="w-3.5 h-3.5" />
-                                            {t('settings.folders.appFolder')}
-                                        </Button>
-                                    </div>
+                                    {foldersPending ? (
+                                        <SkeletonBar
+                                            className="mt-1 h-7.5 w-36 animate-pulse"
+                                            aria-hidden="true"
+                                        />
+                                    ) : (
+                                        <div className="flex flex-wrap items-center gap-2 mt-1 [&>button]:min-w-30">
+                                            {game?.folders}
+                                            <Button
+                                                variant="secondary"
+                                                size="md"
+                                                onClick={() => api.openDataFolder()}
+                                            >
+                                                <FolderOpen className="w-3.5 h-3.5" />
+                                                {t('settings.folders.dataFolder')}
+                                            </Button>
+                                            <Button
+                                                variant="secondary"
+                                                size="md"
+                                                onClick={() => api.openAppFolder()}
+                                            >
+                                                <FolderOpen className="w-3.5 h-3.5" />
+                                                {t('settings.folders.appFolder')}
+                                            </Button>
+                                        </div>
+                                    )}
                                 </Section>
 
-                                <StorageSettings />
+                                {!foldersPending && <StorageSettings />}
                             </>
                         )}
                     </div>

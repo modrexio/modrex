@@ -1,5 +1,5 @@
 import type { GameId } from '../../shared/types'
-import type { DetectedInstall, GameSettings } from './api'
+import { api, type DetectedInstall, type GameSettings } from './api'
 
 export interface SettingsCacheEntry {
     settings: GameSettings
@@ -8,6 +8,18 @@ export interface SettingsCacheEntry {
 
 // Repeat visits render cached settings while detection runs in the background.
 const cache = new Map<GameId, SettingsCacheEntry>()
+const scans = new Map<GameId, Promise<DetectedInstall[]>>()
+
+// Opening Settings during workspace startup must share the drive scan.
+export function detectSettingsInstalls(game: GameId): Promise<DetectedInstall[]> {
+    const cached = cache.get(game)
+    if (cached) return Promise.resolve(cached.installs)
+    const pending = scans.get(game)
+    if (pending) return pending
+    const scan = api.getDetectedInstalls(game).finally(() => scans.delete(game))
+    scans.set(game, scan)
+    return scan
+}
 
 export function getSettingsCache(game: GameId): SettingsCacheEntry | undefined {
     return cache.get(game)

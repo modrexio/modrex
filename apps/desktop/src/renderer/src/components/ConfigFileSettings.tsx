@@ -130,7 +130,7 @@ export function ConfigFileSettings({
                         {path}
                     </span>
                 )}
-                <div className="flex gap-2 shrink-0">
+                <div className="flex gap-2 shrink-0 min-h-7.5">
                     {(status === 'found' || status === 'checking') && (
                         <Button
                             variant="accent"

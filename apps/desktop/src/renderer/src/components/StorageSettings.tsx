@@ -194,7 +194,7 @@ export function StorageSettings() {
                                         })}
                                     </span>
                                 ) : (
-                                    <span className="text-xs text-text-muted tabular-nums">
+                                    <span className="text-xs text-text-muted tabular-nums min-w-[9ch] text-right">
                                         {usage ? formatBytes(usage[id]) : '…'}
                                     </span>
                                 )}
@@ -228,7 +228,7 @@ export function StorageSettings() {
                                 })}
                             </span>
                         ) : (
-                            <span className="text-xs text-text-muted tabular-nums">
+                            <span className="text-xs text-text-muted tabular-nums min-w-[9ch] text-right">
                                 {usage ? formatBytes(total) : '…'}
                             </span>
                         )}

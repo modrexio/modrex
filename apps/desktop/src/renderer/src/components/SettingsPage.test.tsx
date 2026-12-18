@@ -57,8 +57,8 @@ afterEach(() => {
     vi.resetAllMocks()
 })
 
-async function renderSettings() {
-    render(
+function settingsPage(appUpdatesSupported = false, updateChannel?: 'stable') {
+    return (
         <TooltipProvider>
             <SettingsPage
                 isActive
@@ -66,12 +66,16 @@ async function renderSettings() {
                 onAnalyticsConsent={vi.fn()}
                 discordPresenceEnabled={false}
                 onDiscordPresenceEnabled={vi.fn()}
-                appUpdatesSupported={false}
-                updateChannel={undefined}
+                appUpdatesSupported={appUpdatesSupported}
+                updateChannel={updateChannel}
                 onUpdateChannel={vi.fn()}
             />
         </TooltipProvider>
     )
+}
+
+async function renderSettings() {
+    render(settingsPage())
     await screen.findByText(t('settings.nexusAccount.signedIn'))
 }
 
@@ -112,4 +116,25 @@ describe('Nexus account settings', () => {
         emit('expired')
         expect(screen.queryByText(failure)).toBeNull()
     })
+})
+
+it('reveals update controls and the following sections together once the channel is known', async () => {
+    localStorage.setItem('modrex:settings-tab:global', 'application')
+    const view = render(settingsPage(true))
+    const language = screen.getByText(t('settings.language.title'))
+    expect(screen.queryByText(t('settings.updates.check'))).toBeNull()
+    expect(screen.queryByText(t('telemetry.settingsTitle'))).toBeNull()
+    view.rerender(settingsPage(true, 'stable'))
+    expect(screen.getByText(t('settings.language.title'))).toBe(language)
+    expect(screen.getByText(t('settings.updates.check'))).toBeTruthy()
+    expect(screen.getByText(t('telemetry.settingsTitle'))).toBeTruthy()
+})
+
+it('shows a failed account lookup instead of leaving a placeholder or offering sign-in', async () => {
+    vi.mocked(api.isNexusSignedIn).mockRejectedValue(new Error('unavailable'))
+    render(settingsPage())
+    expect(screen.queryByText(t('settings.nexusAccount.signIn'))).toBeNull()
+    expect((await screen.findByRole('alert')).textContent).toContain('unavailable')
+    emit('signedIn')
+    expect(screen.getByText(t('settings.nexusAccount.signedIn'))).toBeTruthy()
 })
