@@ -11,7 +11,7 @@ import {
 import { error as logError } from '@tauri-apps/plugin-log'
 import type { GameId, ModSummary, InstalledMod, ModFolder } from '../../shared/types'
 import { GAMES } from '../../shared/types'
-import { api, type StartupPhase } from './api'
+import { api, type ModFolderInfo, type StartupPhase } from './api'
 import { hasSource, sourcesForGame } from './sources'
 import { t, useLocale } from './i18n'
 import {
@@ -21,7 +21,7 @@ import {
     refreshInstalled as refreshGameInstalled,
     clearFailedDetection,
 } from './gameData'
-import { getSettingsCache, setSettingsCache } from './settingsCache'
+import { detectSettingsInstalls, getSettingsCache, setSettingsCache } from './settingsCache'
 import { readGameView, saveGameView, type GameView } from './navigation'
 import { useModIdentificationTracking } from './lib/analytics/useModIdentificationTracking'
 import { Button } from './components/ui/Button'
@@ -167,9 +167,16 @@ export function GameWorkspace({
         }
     }, [activeGame, onStartupPhase])
 
+    const [modFolders, setModFolders] = useState<ModFolderInfo[] | Error>()
+    useEffect(() => {
+        api.listModFolders(activeGame).then(setModFolders, (error: unknown) =>
+            setModFolders(error instanceof Error ? error : new Error(String(error)))
+        )
+    }, [activeGame])
+
     useEffect(() => {
         if (getSettingsCache(activeGame)) return
-        Promise.all([api.getGameSettings(activeGame), api.getDetectedInstalls(activeGame)])
+        Promise.all([api.getGameSettings(activeGame), detectSettingsInstalls(activeGame)])
             .then(([gameSettings, installs]) =>
                 setSettingsCache(activeGame, { settings: gameSettings, installs })
             )
@@ -441,9 +448,16 @@ export function GameWorkspace({
                                             onGamePathChange={handleGamePathSet}
                                         />
                                     ),
-                                    folders: (
-                                        <GameFolders activeGame={activeGame} gamePath={gamePath} />
-                                    ),
+                                    folders:
+                                        data.path === null
+                                            ? null
+                                            : modFolders && (
+                                                  <GameFolders
+                                                      activeGame={activeGame}
+                                                      modFolders={modFolders}
+                                                      disabled={!gamePathReady}
+                                                  />
+                                              ),
                                     advanced:
                                         GAMES[activeGame].configPresets ||
                                         GAMES[activeGame].graphicsConfig

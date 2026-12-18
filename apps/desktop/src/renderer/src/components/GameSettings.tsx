@@ -7,7 +7,12 @@ import { Toggle } from './Toggle'
 import { SkeletonBar } from './Skeleton'
 import { SettingsSection as Section } from './SettingsSection'
 import { api, type DetectedInstall, type GameSettings } from '../api'
-import { getSettingsCache, setSettingsCache, patchSettingsCache } from '../settingsCache'
+import {
+    detectSettingsInstalls,
+    getSettingsCache,
+    setSettingsCache,
+    patchSettingsCache,
+} from '../settingsCache'
 import { GAMES, type GameId } from '../../../shared/types'
 import { t } from '../i18n'
 import SteamIcon from '../../../../assets/icons/steam.svg?react'
@@ -25,23 +30,10 @@ const LAUNCHER_LABELS: Record<string, { labelKey: Parameters<typeof t>[0]; icon?
     manual: { labelKey: 'settings.launcher.manual' },
 }
 
-function SettingsSkeleton() {
-    return (
-        <div className="flex flex-col gap-6 animate-pulse" aria-hidden="true">
-            {[0, 1, 2].map((i) => (
-                <div key={i} className="flex flex-col gap-2">
-                    <SkeletonBar className="h-3 w-32" />
-                    <SkeletonBar className="h-2.5 w-2/3" />
-                    <SkeletonBar className="h-11 w-full rounded-lg mt-1" />
-                </div>
-            ))}
-        </div>
-    )
-}
-
 // A copy being updated may be absent from detection. Keep its saved launcher.
-function effectiveLauncher(gs: GameSettings, installs: DetectedInstall[]): string {
-    return gs.launcher ?? installs[0]?.launcher ?? 'steam'
+function effectiveLauncher(settings: GameSettings | null, installs: DetectedInstall[] | undefined) {
+    if (!settings || !installs) return settings?.launcher
+    return settings.launcher ?? installs[0]?.launcher ?? 'steam'
 }
 
 interface Props {
@@ -57,16 +49,10 @@ export function GameSettings({ activeGame, gamePath, gamePathReady, onGamePathCh
     )
     const [picking, setPicking] = useState(false)
     const [pathError, setPathError] = useState<string | null>(null)
-    const [launcher, setLauncher] = useState(() => {
-        const cached = getSettingsCache(activeGame)
-        return cached ? effectiveLauncher(cached.settings, cached.installs) : 'steam'
-    })
-    const [installs, setInstalls] = useState<DetectedInstall[]>(
-        () => getSettingsCache(activeGame)?.installs ?? []
-    )
-    const [installsReady, setInstallsReady] = useState(
-        () => getSettingsCache(activeGame) !== undefined
-    )
+    const [installs, setInstalls] = useState(() => getSettingsCache(activeGame)?.installs)
+    const [pendingLauncher, setPendingLauncher] = useState<string>()
+    const launcher = pendingLauncher ?? effectiveLauncher(settings, installs)
+    const [loadError, setLoadError] = useState<string | null>(null)
     const [launcherError, setLauncherError] = useState<string | null>(null)
     const [launchOptions, setLaunchOptions] = useState(
         () => getSettingsCache(activeGame)?.settings.launchOptions ?? ''
@@ -85,24 +71,21 @@ export function GameSettings({ activeGame, gamePath, gamePathReady, onGamePathCh
     useEffect(() => {
         let cancelled = false
 
+        function loadFailed(error: unknown) {
+            if (!cancelled) setLoadError(String(error))
+        }
+
         api.getGameSettings(activeGame).then((gs) => {
             if (cancelled) return
             setSettings(gs)
             setLaunchOptions(gs.launchOptions ?? '')
             setCrimeBossInstallMode(gs.crimebossInstallMode ?? 'auto')
             setSuppressCrashReporter(gs.suppressCrashReporter === true)
-        })
+        }, loadFailed)
 
-        const cached = getSettingsCache(activeGame)
-        setInstallsReady(cached !== undefined)
-        const detected = cached
-            ? Promise.resolve(cached.installs)
-            : api.getDetectedInstalls(activeGame)
-        detected.then((found) => {
-            if (cancelled) return
-            setInstalls(found)
-            setInstallsReady(true)
-        })
+        detectSettingsInstalls(activeGame).then((found) => {
+            if (!cancelled) setInstalls(found)
+        }, loadFailed)
 
         return () => {
             cancelled = true
@@ -111,10 +94,9 @@ export function GameSettings({ activeGame, gamePath, gamePathReady, onGamePathCh
 
     // Wait for both reads. The saved launcher and path identify the same game copy.
     useEffect(() => {
-        if (!settings || !installsReady) return
+        if (!settings || !installs) return
         setSettingsCache(activeGame, { settings, installs })
-        setLauncher(effectiveLauncher(settings, installs))
-    }, [settings, installs, installsReady, activeGame])
+    }, [settings, installs, activeGame])
 
     const saveLaunchOptions = useCallback(() => {
         const value = pendingLaunchOptions.current
@@ -147,6 +129,7 @@ export function GameSettings({ activeGame, gamePath, gamePathReady, onGamePathCh
 
     // Keep the saved copy selectable even while detection cannot find it.
     const launcherOptions = useMemo(() => {
+        if (!installs || !launcher) return []
         const ids = installs.map((install) => install.launcher)
         if (!ids.includes(launcher)) ids.push(launcher)
         return ids.map((id) => {
@@ -187,17 +170,17 @@ export function GameSettings({ activeGame, gamePath, gamePathReady, onGamePathCh
     async function handleLauncherChange(value: string) {
         // The only option without a detected copy behind it is the one already selected,
         // so re-selecting it is the one no-op this can be called with.
-        const install = installs.find((i) => i.launcher === value)
+        const install = installs?.find((i) => i.launcher === value)
         if (!install) return
-        const previous = launcher
-        setLauncher(value)
+        setPendingLauncher(value)
         setLauncherError(null)
         try {
             await api.selectGameInstall(activeGame, value, install.gamePath)
         } catch {
-            setLauncher(previous)
             setLauncherError(t('settings.launcher.switchFailed'))
             return
+        } finally {
+            setPendingLauncher(undefined)
         }
         patchSettingsCache(activeGame, { launcher: value, gamePath: install.gamePath })
         setSettings((s) => ({ ...s, launcher: value, gamePath: install.gamePath }))
@@ -215,8 +198,6 @@ export function GameSettings({ activeGame, gamePath, gamePathReady, onGamePathCh
         patchSettingsCache(activeGame, { suppressCrashReporter: value })
         await api.setSuppressCrashReporter(value, activeGame)
     }
-
-    if (settings === null) return <SettingsSkeleton />
 
     return (
         <>
@@ -241,7 +222,7 @@ export function GameSettings({ activeGame, gamePath, gamePathReady, onGamePathCh
                         <Button
                             variant="accent"
                             size="md"
-                            disabled={picking}
+                            disabled={picking || (!settings && !loadError)}
                             onClick={handleBrowse}
                         >
                             <FolderOpen className="w-3.5 h-3.5" />
@@ -253,7 +234,9 @@ export function GameSettings({ activeGame, gamePath, gamePathReady, onGamePathCh
                 </div>
                 {pathError ? (
                     <p className="text-xs text-danger-text">{pathError}</p>
-                ) : !gamePathReady ? null : gamePath ? (
+                ) : !gamePathReady ? (
+                    <SkeletonBar className="h-4 w-28 animate-pulse" aria-hidden="true" />
+                ) : gamePath ? (
                     <p className="text-xs text-success-text">
                         {t('settings.gamePath.autoDetected')}
                     </p>
@@ -272,9 +255,13 @@ export function GameSettings({ activeGame, gamePath, gamePathReady, onGamePathCh
                     game: GAMES[activeGame].name,
                 })}
             >
-                <div className="mt-1">
-                    {!installsReady ? (
-                        <span className="text-sm text-text-muted flex items-center gap-2">
+                <div className="mt-1 flex items-center gap-3">
+                    {loadError ? (
+                        <p role="alert" className="text-xs text-danger-text">
+                            {loadError}
+                        </p>
+                    ) : !installs || !launcher ? (
+                        <span className="text-sm text-text-muted flex items-center gap-2 py-1.5 border border-transparent">
                             <Loader className="w-3.5 h-3.5 animate-spin shrink-0" />
                             {t('settings.launcher.detecting')}
                         </span>
@@ -283,22 +270,21 @@ export function GameSettings({ activeGame, gamePath, gamePathReady, onGamePathCh
                             value={launcher}
                             onChange={handleLauncherChange}
                             options={launcherOptions}
-                            disabled={launcherOptions.length <= 1}
+                            disabled={!!pendingLauncher || launcherOptions.length <= 1}
                         />
                     )}
+                    {installs && installs.length > 1 && (
+                        <p className="text-xs text-text-subtle">
+                            {t('settings.launcher.multipleCopies', {
+                                count: installs.length,
+                            })}
+                        </p>
+                    )}
                 </div>
-                {launcherError ? (
-                    <p className="text-xs text-danger-text">{launcherError}</p>
-                ) : installs.length > 1 ? (
-                    <p className="text-xs text-text-subtle">
-                        {t('settings.launcher.multipleCopies', {
-                            count: installs.length,
-                        })}
-                    </p>
-                ) : null}
+                {launcherError && <p className="text-xs text-danger-text">{launcherError}</p>}
             </Section>
 
-            {activeGame === 'cb' && (
+            {settings && activeGame === 'cb' && (
                 <Section
                     title={t('settings.crimeBossInstallMode.title')}
                     description={t('settings.crimeBossInstallMode.description')}
@@ -337,31 +323,36 @@ export function GameSettings({ activeGame, gamePath, gamePathReady, onGamePathCh
                 </Section>
             )}
 
-            <Section title={t('settings.launchOptions.title')}>
-                {launchOptionsError && (
-                    <p role="alert" className="text-xs text-danger-text">
-                        {launchOptionsError}
-                    </p>
-                )}
-                {(launcher === 'xbox' || requiredLaunchFlag) && (
-                    <p className="text-xs text-text-subtle">
-                        {launcher === 'xbox'
-                            ? t('settings.launchOptions.xboxNote')
-                            : t('settings.launchOptions.description', {
-                                  flag: requiredLaunchFlag!,
-                              })}
-                    </p>
-                )}
-                <input
-                    type="text"
-                    aria-label={t('settings.launchOptions.title')}
-                    value={launchOptions}
-                    onChange={(e) => handleLaunchOptionsChange(e.target.value)}
-                    placeholder={requiredLaunchFlag ?? ''}
-                    disabled={launcher === 'xbox'}
-                    className="text-sm font-mono px-3 py-2 rounded-lg bg-surface-hover border border-border text-text placeholder:text-text-subtle focus:outline-none focus:border-accent disabled:opacity-50 disabled:cursor-not-allowed mt-1"
-                />
-            </Section>
+            {!launcher && !loadError && (
+                <SkeletonBar className="h-10 w-full animate-pulse" aria-hidden="true" />
+            )}
+            {launcher && (
+                <Section title={t('settings.launchOptions.title')}>
+                    {launchOptionsError && (
+                        <p role="alert" className="text-xs text-danger-text">
+                            {launchOptionsError}
+                        </p>
+                    )}
+                    {(launcher === 'xbox' || requiredLaunchFlag) && (
+                        <p className="text-xs text-text-subtle">
+                            {launcher === 'xbox'
+                                ? t('settings.launchOptions.xboxNote')
+                                : t('settings.launchOptions.description', {
+                                      flag: requiredLaunchFlag!,
+                                  })}
+                        </p>
+                    )}
+                    <input
+                        type="text"
+                        aria-label={t('settings.launchOptions.title')}
+                        value={launchOptions}
+                        onChange={(e) => handleLaunchOptionsChange(e.target.value)}
+                        placeholder={requiredLaunchFlag ?? ''}
+                        disabled={launcher === 'xbox'}
+                        className="text-sm font-mono px-3 py-2 rounded-lg bg-surface-hover border border-border text-text placeholder:text-text-subtle focus:outline-none focus:border-accent disabled:opacity-50 disabled:cursor-not-allowed mt-1"
+                    />
+                </Section>
+            )}
         </>
     )
 }
