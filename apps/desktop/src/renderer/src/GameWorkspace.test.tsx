@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { GameId } from '../../shared/types'
+import type { OpenModRequest } from './api'
 
 const mocks = vi.hoisted(() => ({
     findGamePath: vi.fn(),
@@ -19,7 +20,10 @@ vi.mock('./api', () => ({
     },
 }))
 vi.mock('@tauri-apps/plugin-log', () => ({ error: mocks.log }))
-vi.mock('./sources', () => ({ sourcesForGame: () => [], hasSource: () => false }))
+vi.mock('./sources', () => ({
+    sourcesForGame: () => [],
+    hasSource: vi.fn(() => false),
+}))
 vi.mock('./i18n', () => ({ useLocale: () => 'en', t: (key: string) => key }))
 vi.mock('./settingsCache', () => ({
     getSettingsCache: () => ({ settings: { launcher: 'steam' } }),
@@ -27,8 +31,12 @@ vi.mock('./settingsCache', () => ({
 vi.mock('./lib/analytics/useModIdentificationTracking', () => ({
     useModIdentificationTracking: () => {},
 }))
-vi.mock('./hooks/useAutoIdentifyNexusMods', () => ({ useAutoIdentifyNexusMods: vi.fn() }))
-vi.mock('./components/FileDropInstall', () => ({ useFileDropTarget: () => {} }))
+vi.mock('./hooks/useAutoIdentifyNexusMods', () => ({
+    useAutoIdentifyNexusMods: vi.fn(),
+}))
+vi.mock('./components/FileDropInstall', () => ({
+    useFileDropTarget: () => {},
+}))
 vi.mock('./components/GameTopBar', () => ({ GameTopBar: () => null }))
 vi.mock('./components/Sidebar', () => ({
     Sidebar: ({
@@ -43,15 +51,41 @@ vi.mock('./components/Sidebar', () => ({
     ),
 }))
 vi.mock('./components/BrowsePage', () => ({ BrowsePage: () => null }))
-vi.mock('./components/NexusBrowsePage', () => ({ NexusBrowsePage: () => null }))
-vi.mock('./components/NewsPage', () => ({ NewsPage: () => <input aria-label="News state" /> }))
-vi.mock('./components/ModDetailPage', () => ({ ModDetailPage: () => null }))
+vi.mock('./components/NexusBrowsePage', () => ({
+    NexusBrowsePage: ({ isActive }: { isActive: boolean }) =>
+        isActive ? <span>Nexus browse</span> : null,
+}))
+vi.mock('./components/NewsPage', () => ({
+    NewsPage: () => <input aria-label="News state" />,
+}))
+vi.mock('./components/ModDetailPage', () => ({
+    ModDetailPage: ({
+        modId,
+        source,
+        onBack,
+    }: {
+        modId: number
+        source?: 'nexus'
+        onBack: () => void
+    }) => (
+        <button
+            type="button"
+            onClick={onBack}
+        >{`Detail ${source ?? 'modworkshop'} ${modId}`}</button>
+    ),
+}))
 vi.mock('./components/SettingsPage', () => ({ SettingsPage: () => null }))
 vi.mock('./components/GameSettings', () => ({ GameSettings: () => null }))
 vi.mock('./components/GameFolders', () => ({ GameFolders: () => null }))
-vi.mock('./components/EngineIniSettings', () => ({ EngineIniSettings: () => null }))
-vi.mock('./components/GraphicsConfigSettings', () => ({ GraphicsConfigSettings: () => null }))
-vi.mock('./components/ResourceRecoveryDialog', () => ({ ResourceRecoveryDialog: () => null }))
+vi.mock('./components/EngineIniSettings', () => ({
+    EngineIniSettings: () => null,
+}))
+vi.mock('./components/GraphicsConfigSettings', () => ({
+    GraphicsConfigSettings: () => null,
+}))
+vi.mock('./components/ResourceRecoveryDialog', () => ({
+    ResourceRecoveryDialog: () => null,
+}))
 vi.mock('./components/InstalledPage', () => ({
     InstalledPage: ({
         activeGame,
@@ -87,7 +121,11 @@ function deferred<T>() {
     return { promise, resolve, reject }
 }
 
-async function mountGame(activeGame: GameId = 'pd3') {
+async function mountGame(
+    activeGame: GameId = 'pd3',
+    modLink: OpenModRequest | null = null,
+    onModLinkOpened = vi.fn()
+) {
     const { GameWorkspace } = await import('./GameWorkspace')
     const phase = vi.fn()
     const view = render(
@@ -106,6 +144,8 @@ async function mountGame(activeGame: GameId = 'pd3') {
             topBar={{}}
             banners={null}
             onStartupPhase={phase}
+            modLink={modLink}
+            onModLinkOpened={onModLinkOpened}
         />
     )
     return { ...view, phase }
@@ -324,4 +364,29 @@ it('runs background identification before Installed is opened', async () => {
     expect(useAutoIdentifyNexusMods).toHaveBeenCalledWith(
         expect.objectContaining({ activeGame: 'pd3', installed: [] })
     )
+})
+
+it('opens the page a mod link names and reports it opened', async () => {
+    const { hasSource } = await import('./sources')
+    vi.mocked(hasSource).mockReturnValue(true)
+    const opened = vi.fn()
+    await mountGame('pd3', { gameId: 'pd3', source: 'nexus', modId: 42, detail: null }, opened)
+
+    await waitFor(() => expect(screen.getByText('Detail nexus 42')).toBeTruthy())
+    expect(opened).toHaveBeenCalledTimes(1)
+    // Back from the page browses the site the mod came from, and the saved choice stays.
+    fireEvent.click(screen.getByText('Detail nexus 42'))
+    expect(await screen.findByText('Nexus browse')).toBeTruthy()
+    expect(localStorage.getItem('modrex:pd3:browse-source')).toBeNull()
+})
+
+it('opens a modworkshop page from a mod link', async () => {
+    await mountGame('pd3', {
+        gameId: 'pd3',
+        source: 'modworkshop',
+        modId: 59255,
+        detail: null,
+    })
+
+    await waitFor(() => expect(screen.getByText('Detail modworkshop 59255')).toBeTruthy())
 })

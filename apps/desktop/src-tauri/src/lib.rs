@@ -14,9 +14,13 @@ use tauri::{webview::PageLoadEvent, Manager, WindowEvent};
 use tauri_plugin_deep_link::DeepLinkExt;
 
 fn route_deep_link(app: &tauri::AppHandle, url: &tauri::Url) {
-    // A link starts its own install, so it must revoke an update on open before any work.
+    // The user who clicked a link is waiting on the app, and an nxm link starts its own
+    // install, so a link must revoke an update on open before any work.
     app.state::<commands::startup::StartupState>().release(app);
     match url.scheme() {
+        "modrex" if url.host_str() == Some("mod") => {
+            commands::open_mod::spawn_handle_open_mod_url(app, url)
+        }
         "modrex" => commands::nexus_oauth::spawn_handle_oauth_callback(app, url.to_string()),
         _ => commands::nxm::spawn_handle_nxm_url(app, url.to_string()),
     }
@@ -58,6 +62,7 @@ fn ipc_builder() -> tauri_specta::Builder<tauri::Wry> {
             commands::nexus_oauth::nexus_account,
             commands::nxm::take_early_nxm_failures,
             commands::nxm::take_early_nxm_reviews,
+            commands::open_mod::take_early_open_mod,
             commands::nxm::nexus_install_direct,
             commands::api::list_tags,
             // secrets (OS credential store; not Nexus-specific)

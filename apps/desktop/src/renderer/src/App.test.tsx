@@ -18,7 +18,9 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@tauri-apps/plugin-log', () => ({ error: mocks.log }))
-vi.mock('./loaders', () => ({ loadLoaderRegistry: vi.fn().mockResolvedValue(undefined) }))
+vi.mock('./loaders', () => ({
+    loadLoaderRegistry: vi.fn().mockResolvedValue(undefined),
+}))
 vi.mock('./appVersion', () => ({ isNightlyBuild: false }))
 vi.mock('./api', () => ({
     api: {
@@ -42,6 +44,8 @@ vi.mock('./api', () => ({
         onNexusInstallComplete: vi.fn(() => () => {}),
         observeInstalls: vi.fn(() => () => {}),
         onNxmResourceReview: vi.fn(() => () => {}),
+        onOpenModLink: vi.fn(() => () => {}),
+        openExternal: vi.fn(async () => {}),
         onUpdateAvailable: vi.fn(() => () => {}),
         onUpdateProgress: vi.fn(() => () => {}),
         onUpdateReady: vi.fn(() => () => {}),
@@ -63,7 +67,9 @@ vi.mock('./components/FileDropInstall', () => ({
     useFileDropTarget: vi.fn(),
 }))
 vi.mock('./components/Dialog', () => ({ Dialog: () => null }))
-vi.mock('./components/ResourceInstallDialog', () => ({ ResourceInstallDialog: () => null }))
+vi.mock('./components/ResourceInstallDialog', () => ({
+    ResourceInstallDialog: () => null,
+}))
 vi.mock('./components/TelemetryConsentDialog', () => ({
     TelemetryConsentDialog: (props: unknown) => {
         mocks.consentDialog(props)
@@ -92,8 +98,12 @@ vi.mock('./components/SettingsPage', () => ({
 }))
 vi.mock('./components/GameSettings', () => ({ GameSettings: () => null }))
 vi.mock('./components/GameFolders', () => ({ GameFolders: () => null }))
-vi.mock('./components/EngineIniSettings', () => ({ EngineIniSettings: () => null }))
-vi.mock('./components/GraphicsConfigSettings', () => ({ GraphicsConfigSettings: () => null }))
+vi.mock('./components/EngineIniSettings', () => ({
+    EngineIniSettings: () => null,
+}))
+vi.mock('./components/GraphicsConfigSettings', () => ({
+    GraphicsConfigSettings: () => null,
+}))
 vi.mock('./components/NewsPage', () => ({ NewsPage: () => null }))
 vi.mock('./lib/analytics/useModIdentificationTracking', () => ({
     useModIdentificationTracking: vi.fn(),
@@ -114,6 +124,11 @@ vi.mock('./components/BrowsePage', () => ({
         <div data-testid="modworkshop" data-active={isActive}>
             <button onClick={() => onSourceChange('nexus')}>Choose Nexus</button>
         </div>
+    ),
+}))
+vi.mock('./components/ModDetailPage', () => ({
+    ModDetailPage: ({ modId, source }: { modId: number; source?: 'nexus' }) => (
+        <h1>{`Detail ${source ?? 'modworkshop'} ${modId}`}</h1>
     ),
 }))
 vi.mock('./components/NexusBrowsePage', () => ({
@@ -257,7 +272,9 @@ test('providerless games open Installed without a blank Browse view', async () =
     expect(screen.queryByTestId('nexus')).toBeNull()
     expect(screen.queryByTestId('modworkshop')).toBeNull()
     expect(
-        within(screen.getByRole('complementary')).queryByRole('button', { name: 'Browse Mods' })
+        within(screen.getByRole('complementary')).queryByRole('button', {
+            name: 'Browse Mods',
+        })
     ).toBeNull()
 })
 
@@ -330,4 +347,73 @@ test('declining the changed policy turns analytics off', async () => {
     act(() => policyProps().onChoice(false))
     expect(mocks.setConsent).toHaveBeenCalledWith(false)
     expect(policyProps().open).toBe(false)
+})
+
+test('a mod link opens its game and page from the game picker', async () => {
+    localStorage.setItem('modrex:scope', 'picker')
+    await mount()
+    await screen.findByRole('heading', { name: 'Games' })
+    const { api } = await import('./api')
+    act(() =>
+        vi.mocked(api.onOpenModLink).mock.calls[0]![0]({
+            kind: 'open',
+            request: { gameId: 'pd3', source: 'nexus', modId: 42, detail: null },
+        })
+    )
+    expect(await screen.findByRole('heading', { name: 'Detail nexus 42' })).toBeTruthy()
+    expect(localStorage.getItem('modrex:active-game')).toBe('pd3')
+})
+
+test('a mod link for a game this build does not know is logged and ignored', async () => {
+    await mount()
+    await screen.findByTestId('modworkshop')
+    const { api } = await import('./api')
+    act(() =>
+        vi.mocked(api.onOpenModLink).mock.calls[0]![0]({
+            kind: 'open',
+            request: { gameId: 'unknown', source: 'nexus', modId: 42, detail: null },
+        })
+    )
+    expect(mocks.log).toHaveBeenCalledWith('Mod link for an unknown game: unknown')
+    expect(screen.queryByRole('heading', { name: /Detail/ })).toBeNull()
+    expect(screen.getByRole('alert').textContent).toBe(
+        "This mod is for a game Modrex doesn't support yet."
+    )
+})
+
+test('a failed newer link cancels a page still waiting for its workspace', async () => {
+    localStorage.setItem('modrex:scope', 'picker')
+    await mount()
+    await screen.findByRole('heading', { name: 'Games' })
+    const { api } = await import('./api')
+    const deliver = vi.mocked(api.onOpenModLink).mock.calls[0]![0]
+    act(() => {
+        deliver({
+            kind: 'open',
+            request: { gameId: 'pd3', source: 'nexus', modId: 42, detail: null },
+        })
+        deliver({ kind: 'failed', reason: 'notFound', page: null })
+    })
+    expect(await screen.findByRole('alert')).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: /Detail/ })).toBeNull()
+})
+
+test('a mod link that cannot open says why and offers the mod page', async () => {
+    await mount()
+    await screen.findByTestId('modworkshop')
+    const { api } = await import('./api')
+    act(() =>
+        vi.mocked(api.onOpenModLink).mock.calls[0]![0]({
+            kind: 'failed',
+            reason: 'notFound',
+            page: 'https://modworkshop.net/mod/7',
+        })
+    )
+    expect(screen.getByRole('alert').textContent).toBe(
+        'This mod could not be found. It may have been removed or hidden.'
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Open mod page' }))
+    expect(api.openExternal).toHaveBeenCalledWith('https://modworkshop.net/mod/7')
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByRole('alert')).toBeNull()
 })

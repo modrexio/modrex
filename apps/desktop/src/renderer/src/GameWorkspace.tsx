@@ -11,7 +11,7 @@ import {
 import { error as logError } from '@tauri-apps/plugin-log'
 import type { GameId, ModSummary, InstalledMod, ModFolder } from '../../shared/types'
 import { GAMES } from '../../shared/types'
-import { api, type ModFolderInfo, type StartupPhase } from './api'
+import { api, type ModFolderInfo, type OpenModRequest, type StartupPhase } from './api'
 import { hasSource, sourcesForGame } from './sources'
 import { t, useLocale } from './i18n'
 import {
@@ -60,6 +60,8 @@ interface Props {
     topBar: TopBarProps
     banners: ReactNode
     onStartupPhase: (phase: StartupPhase) => void
+    modLink: OpenModRequest | null
+    onModLinkOpened: () => void
 }
 
 export function GameWorkspace({
@@ -69,6 +71,8 @@ export function GameWorkspace({
     topBar,
     banners,
     onStartupPhase,
+    modLink,
+    onModLinkOpened,
 }: Props) {
     const [recoveryOpen, setRecoveryOpen] = useState(false)
     const locale = useLocale()
@@ -79,7 +83,12 @@ export function GameWorkspace({
     })
     const [prevView, setPrevView] = useState<'browse' | 'installed'>('browse')
     const [detailStack, setDetailStack] = useState<
-        { modId: number; initialMod?: ModSummary; source?: 'nexus' }[]
+        {
+            modId: number
+            initialMod?: ModSummary
+            source?: 'nexus'
+            linkOpen?: number
+        }[]
     >([])
     const [restoreError, setRestoreError] = useState<string | null>(null)
     const [loadError, setLoadError] = useState<string | null>(null)
@@ -204,10 +213,11 @@ export function GameWorkspace({
             modId: number,
             from: 'browse' | 'installed',
             initialMod?: ModSummary,
-            source?: 'nexus'
+            source?: 'nexus',
+            linkOpen?: number
         ) => {
             setPrevView(from)
-            setDetailStack([{ modId, initialMod, source }])
+            setDetailStack([{ modId, initialMod, source, linkOpen }])
             setView('detail')
         },
         []
@@ -264,6 +274,19 @@ export function GameWorkspace({
         },
         [activeGame]
     )
+
+    // Each link mounts a fresh page, so clicking a badge again retries a page that failed.
+    // Back from it returns to browsing the site the mod came from, without saving that site
+    // as the user's choice for this game.
+    const linkOpens = useRef(0)
+    useEffect(() => {
+        if (!modLink) return
+        linkOpens.current += 1
+        setBrowseSource(modLink.source)
+        const source = modLink.source === 'nexus' ? 'nexus' : undefined
+        openDetail(modLink.modId, 'browse', undefined, source, linkOpens.current)
+        onModLinkOpened()
+    }, [modLink, onModLinkOpened, openDetail])
 
     const activePane = view === 'browse' ? browseSource : view === 'detail' ? null : view
     const [visitedPanes, setVisitedPanes] = useState(() => new Set<string>())
@@ -492,9 +515,9 @@ export function GameWorkspace({
                             />
                         )}
                     </div>
-                    {detailStack.map(({ modId, initialMod, source }, i) => (
+                    {detailStack.map(({ modId, initialMod, source, linkOpen }, i) => (
                         <div
-                            key={`${source ?? 'modworkshop'}:${modId}`}
+                            key={`${source ?? 'modworkshop'}:${modId}:${linkOpen ?? 0}`}
                             className={`absolute inset-0 ${view === 'detail' && i === detailStack.length - 1 ? '' : 'invisible pointer-events-none'}`}
                         >
                             <ModDetailPage

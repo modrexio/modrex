@@ -13,6 +13,9 @@ import {
 import type {
     NxmInstallFailure,
     NxmResourceReview,
+    OpenModEvent,
+    OpenModFailure,
+    OpenModRequest,
     DetectedInstall,
     LeftoverFiles,
     LoaderInfo,
@@ -27,7 +30,15 @@ import type {
     SisrStatus,
     GameLaunchStatus,
 } from '../../shared/bindings'
-export type { LoaderPage, LoaderPresence, ReplacementPlan, ThumbnailSize }
+export type {
+    LoaderPage,
+    LoaderPresence,
+    OpenModEvent,
+    OpenModFailure,
+    OpenModRequest,
+    ReplacementPlan,
+    ThumbnailSize,
+}
 export type {
     DetectedInstall,
     LeftoverFiles,
@@ -1184,6 +1195,22 @@ export const api = {
             commands.takeEarlyNxmReviews().then(
                 (reviews) => reviews.forEach((review) => callback(review)),
                 (error) => logError('Early Nexus reviews could not be read: ' + String(error))
+            )
+        })
+    },
+    // A modrex://mod link from a mod author's "Open in Modrex" badge. One that launched
+    // Modrex arrives before this listener exists, and Rust holds it until it is taken.
+    onOpenModLink(callback: (event: OpenModEvent) => void): () => void {
+        // A live link that lands while the early one is being taken is the newer click.
+        let liveArrived = false
+        const live = (event: OpenModEvent) => {
+            liveArrived = true
+            callback(event)
+        }
+        return onEvent<OpenModEvent>('open-mod', live, () => {
+            commands.takeEarlyOpenMod().then(
+                (event) => event && !liveArrived && callback(event),
+                (error) => logError('Early mod link could not be read: ' + String(error))
             )
         })
     },
