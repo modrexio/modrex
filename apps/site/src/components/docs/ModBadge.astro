@@ -1,0 +1,388 @@
+---
+import { siteNames } from '../../lib/mod-badge'
+import { sitePath } from '../../lib/site-path'
+---
+
+<div class="generator not-content" data-pagefind-ignore>
+    <label class="form">
+        <span class="label">Mod page URL</span>
+        <input
+            type="text"
+            inputmode="url"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder={`Paste your mod page link from ${siteNames}`}
+            aria-describedby="badge-hint"
+        />
+        <span class="hint" id="badge-hint" aria-live="polite"></span>
+    </label>
+
+    <div class="result">
+        <img src={sitePath('/badge.svg')} width="159" height="36" alt="Open in Modrex badge" />
+
+        <div class="output" hidden>
+            <div class="tabs" role="tablist" aria-label="Snippet format">
+                {['Markdown', 'BBCode', 'HTML', 'Link'].map((format) => (
+                    <button
+                        type="button"
+                        role="tab"
+                        id={`badge-tab-${format}`}
+                        data-format={format}
+                        aria-controls="badge-panel"
+                        aria-selected="false"
+                        tabindex="-1"
+                    >
+                        {format}
+                    </button>
+                ))}
+            </div>
+            <div class="panel" id="badge-panel" role="tabpanel">
+                <p class="hint format-hint"></p>
+                <pre><code></code></pre>
+                <div class="actions">
+                    <button type="button" class="copy"></button>
+                    <a class="test-link" target="_blank" rel="noopener">
+                        Test the link
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+    <noscript>Enable JavaScript to generate your badge.</noscript>
+</div>
+
+<script>
+    import {
+        badgeSnippets,
+        parseModInput,
+        siteNames,
+        type Format,
+        type InputProblem,
+        type ModLink,
+    } from '../../lib/mod-badge'
+    import { sitePath } from '../../lib/site-path'
+
+    const formatHints: Record<Format, string> = {
+        Markdown: 'For a GitHub README or a ModWorkshop description.',
+        BBCode: 'For a Nexus Mods description.',
+        HTML: 'For your own website.',
+        Link: 'The plain link, to put behind your own image or button.',
+    }
+    const problems: Record<InputProblem, string> = {
+        empty: 'Open your mod page and copy the link from the address bar.',
+        'unsupported-game': 'Modrex does not support this game yet.',
+        invalid: `Paste the link to your mod's page on ${siteNames}.`,
+    }
+
+    const root = document.querySelector<HTMLElement>('.generator')!
+    const input = root.querySelector('input')!
+    const hint = root.querySelector<HTMLElement>('#badge-hint')!
+    const output = root.querySelector<HTMLElement>('.output')!
+    const tabs = [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+    const panel = root.querySelector<HTMLElement>('.panel')!
+    const formatHint = root.querySelector<HTMLElement>('.format-hint')!
+    const snippet = root.querySelector('code')!
+    const copy = root.querySelector<HTMLButtonElement>('.copy')!
+    const testLink = root.querySelector<HTMLAnchorElement>('.test-link')!
+
+    let format: Format = 'Markdown'
+    // Each site gets the format its descriptions take until the author picks one themselves.
+    let formatChosen = false
+    let link: ModLink | null = null
+    // Both count up so a lookup or a copy that finishes after the input changed is ignored.
+    let check = 0
+    let copyRun = 0
+    let copiedTimer: number | undefined
+    let lookupTimer: number | undefined
+
+    function resetCopy() {
+        copyRun += 1
+        clearTimeout(copiedTimer)
+        copy.textContent = `Copy ${format}`
+    }
+
+    function selectFormat(next: Format) {
+        format = next
+        for (const tab of tabs) {
+            const selected = tab.dataset.format === next
+            tab.setAttribute('aria-selected', String(selected))
+            tab.tabIndex = selected ? 0 : -1
+            if (selected) panel.setAttribute('aria-labelledby', tab.id)
+        }
+        formatHint.textContent = formatHints[next]
+        if (link) snippet.textContent = badgeSnippets(link.landing)[next]
+        resetCopy()
+    }
+
+    function showProblem(message: string, invalid: boolean) {
+        link = null
+        input.toggleAttribute('aria-invalid', invalid)
+        hint.textContent = message
+        output.hidden = true
+    }
+
+    function showLink(next: ModLink, description: string) {
+        link = next
+        input.removeAttribute('aria-invalid')
+        hint.textContent = description
+        if (!formatChosen) format = next.source.format
+        selectFormat(format)
+        // Snippets publish the modrex.net link, but the test opens this site's own page, so it
+        // works before a deploy and on preview builds.
+        testLink.href = sitePath(next.landingPath)
+        output.hidden = false
+    }
+
+    function update() {
+        const run = ++check
+        clearTimeout(lookupTimer)
+        resetCopy()
+        const parsed = parseModInput(input.value)
+        if ('problem' in parsed) {
+            showProblem(problems[parsed.problem], parsed.problem !== 'empty')
+            return
+        }
+        const next = parsed.link
+        const site = next.source.name
+        const lookup = next.source.lookup
+        if (!lookup) {
+            showLink(next, `Mod ${next.mod} for ${next.game?.name} on ${site}.`)
+            return
+        }
+        // A site whose links do not name the game is asked which game the mod is for, so a
+        // badge is never made for a game Modrex cannot open.
+        showProblem(`Checking the mod on ${site}.`, false)
+        lookupTimer = window.setTimeout(() => {
+            lookup(next.mod).then(
+                (found) => {
+                    if (run !== check) return
+                    if (found.kind === 'missing') {
+                        showProblem(`${site} has no mod at this link.`, true)
+                        return
+                    }
+                    if (found.kind === 'unsupported-game') {
+                        showProblem(
+                            `${found.name} is for a game Modrex does not support yet.`,
+                            true
+                        )
+                        return
+                    }
+                    showLink(next, `${found.name}, a ${found.game} mod on ${site}.`)
+                },
+                (error) => {
+                    if (run !== check) return
+                    console.warn(`${site} mod ${next.mod} lookup failed`, error)
+                    showProblem(
+                        `Could not reach ${site} to check this mod. Check your connection, then paste the link again.`,
+                        true
+                    )
+                }
+            )
+        }, 300)
+    }
+
+    input.addEventListener('input', update)
+
+    for (const tab of tabs) {
+        tab.addEventListener('click', () => {
+            formatChosen = true
+            selectFormat(tab.dataset.format as Format)
+        })
+        tab.addEventListener('keydown', (event) => {
+            const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
+            if (!step) return
+            const next = tabs[(tabs.indexOf(tab) + step + tabs.length) % tabs.length]!
+            next.focus()
+            next.click()
+        })
+    }
+
+    copy.addEventListener('click', async () => {
+        const run = copyRun
+        try {
+            await navigator.clipboard.writeText(snippet.textContent ?? '')
+        } catch {
+            getSelection()?.selectAllChildren(snippet)
+            copy.textContent = 'Press Ctrl+C to copy'
+            return
+        }
+        if (run !== copyRun) return
+        copy.textContent = 'Copied'
+        copiedTimer = window.setTimeout(resetCopy, 2000)
+    })
+
+    selectFormat(format)
+    update()
+</script>
+
+<style>
+    .generator {
+        border: 1px solid var(--border-default);
+        border-radius: var(--radius-lg);
+        background: var(--bg-card);
+        color: var(--text-primary);
+        font-size: var(--text-sm);
+        overflow: hidden;
+    }
+
+    .form {
+        display: grid;
+        gap: 8px;
+        padding: 24px;
+    }
+
+    .label {
+        font-weight: var(--weight-semibold);
+    }
+
+    .hint {
+        margin: 0;
+        color: var(--text-secondary);
+        font-size: var(--text-xs);
+        line-height: 1.5;
+    }
+
+    input {
+        width: 100%;
+        max-width: 36rem;
+        min-width: 0;
+        padding: 10px 12px;
+        border: 1px solid var(--color-surface-light);
+        border-radius: var(--radius-sm);
+        background: var(--bg-input);
+        color: inherit;
+        font: inherit;
+        transition: var(--transition-colors);
+    }
+
+    input:focus-visible {
+        outline: none;
+        border-color: var(--border-focus);
+    }
+
+    input::placeholder {
+        color: var(--text-tertiary);
+    }
+
+    input[aria-invalid] {
+        border-color: var(--color-danger);
+    }
+
+    input[aria-invalid] ~ .hint {
+        color: var(--color-danger-text);
+    }
+
+    .result {
+        display: grid;
+        gap: 24px;
+        padding: 24px;
+        border-top: 1px solid var(--border-default);
+        background: var(--bg-app);
+    }
+
+    .result > img {
+        display: block;
+    }
+
+    .output {
+        display: grid;
+        gap: 12px;
+    }
+
+    .output[hidden] {
+        display: none;
+    }
+
+    .tabs {
+        display: flex;
+        gap: 4px;
+        border-bottom: 1px solid var(--border-default);
+    }
+
+    [role='tab'] {
+        margin-bottom: -1px;
+        padding: 8px 12px;
+        border: 0;
+        border-bottom: 2px solid transparent;
+        background: none;
+        color: var(--text-secondary);
+        font: inherit;
+        font-weight: var(--weight-medium);
+        cursor: pointer;
+        transition: var(--transition-colors);
+    }
+
+    [role='tab']:hover {
+        color: var(--text-primary);
+    }
+
+    [role='tab'][aria-selected='true'] {
+        border-bottom-color: var(--color-accent);
+        color: var(--text-primary);
+    }
+
+    [role='tab']:focus-visible {
+        outline: 2px solid var(--border-focus);
+        outline-offset: -2px;
+        border-radius: var(--radius-sm);
+    }
+
+    .panel {
+        display: grid;
+        gap: 12px;
+    }
+
+    pre {
+        margin: 0;
+        padding: 14px;
+        border: 1px solid var(--border-default);
+        border-radius: var(--radius-md);
+        background: var(--bg-card);
+        color: var(--text-primary);
+        font: var(--text-xs) / 1.6 var(--font-mono);
+        white-space: pre-wrap;
+        word-break: break-all;
+    }
+
+    .actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 16px;
+    }
+
+    .copy {
+        padding: 10px 18px;
+        border: 0;
+        border-radius: var(--radius-sm);
+        background: var(--color-accent-fill);
+        color: var(--on-accent);
+        font: inherit;
+        font-weight: var(--weight-semibold);
+        cursor: pointer;
+        transition: var(--transition-colors);
+    }
+
+    .copy:hover {
+        background: var(--color-accent-fill-hover);
+    }
+
+    .copy:focus-visible {
+        outline: 2px solid var(--border-focus);
+        outline-offset: 2px;
+    }
+
+    .test-link {
+        color: var(--color-accent-bright);
+        font-weight: var(--weight-medium);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+    }
+
+    @media (max-width: 640px) {
+        .form,
+        .result {
+            padding: 16px;
+        }
+    }
+</style>
