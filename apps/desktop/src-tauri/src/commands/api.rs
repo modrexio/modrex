@@ -178,7 +178,7 @@ impl From<WorkshopLookupError> for String {
     }
 }
 
-async fn get_json(
+pub(crate) async fn get_json(
     ua: &str,
     path: &str,
     params: Vec<(&str, String)>,

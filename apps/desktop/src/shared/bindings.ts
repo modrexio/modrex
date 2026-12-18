@@ -59,6 +59,13 @@ export const commands = {
 	 */
 	takeEarlyNxmReviews: () => __TAURI_INVOKE<NxmResourceReview[]>("take_early_nxm_reviews"),
 	/**
+	 *  Hands the renderer a link that arrived before it listened. Call it only after the
+	 *  open-mod listener is registered. Later links arrive as that event.
+	 */
+	takeEarlyOpenMod: () => __TAURI_INVOKE<{ kind: "open"; request: OpenModRequest } | { kind: "failed"; reason: OpenModFailure; 
+/**  The mod's own page, when the link named one. */
+page: string | null } | null>("take_early_open_mod"),
+	/**
 	 *  Downloads a Nexus file without the website handoff, which Nexus allows only for
 	 *  Premium accounts. NeedsWebsite means Nexus refused the keyless link, and the caller
 	 *  falls back to the Mod Manager Download button. Started reports the rest of the install
@@ -1079,6 +1086,8 @@ export type ModPage = {
 	meta: PageMeta,
 };
 
+export type ModSource = "modworkshop" | "nexus";
+
 /**  Listing metadata. A display version never authorizes an update. */
 export type ModSummary = {
 	display_version?: string | null,
@@ -1248,6 +1257,27 @@ export type NxmResourceReview = {
 	modId: number,
 	fileId: number,
 	reviewHandle: string,
+};
+
+/**  What the renderer does with a link: open its page, or tell the user why it cannot. */
+export type OpenModEvent = { kind: "open"; request: OpenModRequest } | { kind: "failed"; reason: OpenModFailure; 
+/**  The mod's own page, when the link named one. */
+page: string | null };
+
+export type OpenModFailure = "invalid" | "notFound" | "unsupportedGame" | "unreachable" | 
+/**  ModWorkshop answered with something this build cannot read. */
+"unreadable";
+
+/**  A mod page the renderer opens, in the game it belongs to. */
+export type OpenModRequest = {
+	gameId: string,
+	source: ModSource,
+	modId: number,
+	/**
+	 *  The ModWorkshop detail fetched to find the mod's game, so the page does not fetch it
+	 *  again. Nexus links name their game and arrive without one.
+	 */
+	detail: ModDetail | null,
 };
 
 export type PageMeta = {

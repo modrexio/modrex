@@ -421,6 +421,7 @@ const handlers = {
     // No nxm link launches the preview, so nothing waits to be taken.
     takeEarlyNxmFailures: async () => [],
     takeEarlyNxmReviews: async () => [],
+    takeEarlyOpenMod: async () => null,
     nexusOauthStart: async () => null,
     isGameRunning: async () => false,
     getGameLaunchStatus: async () => ({ running: false, pending: null }),

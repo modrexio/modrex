@@ -190,6 +190,12 @@ export function clearModCache(): number {
     return freed
 }
 
+/** Stores a detail fetched outside this cache, so the page that shows it does not refetch. */
+export function primeModDetail(id: number, mod: Mod): void {
+    modCache.set(id, { mod, fetchedAt: Date.now() })
+    scheduleStorage()
+}
+
 export async function getCachedMod(id: number): Promise<Mod> {
     const entry = modCache.get(id)
     if (entry && Date.now() - entry.fetchedAt < TTL_MS) return entry.mod

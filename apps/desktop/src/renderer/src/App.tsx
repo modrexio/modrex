@@ -16,11 +16,15 @@ import { ResizeHandles } from './components/ResizeHandles'
 import { SupportPromptBanner } from './components/SupportPromptBanner'
 import { NexusSessionBanner } from './components/NexusSessionBanner'
 import { NexusHandoffBanner } from './components/NexusHandoffBanner'
+import { ModLinkFailedBanner } from './components/ModLinkFailedBanner'
+import { primeModDetail } from './modCache'
 import { resetNexusMembership } from './nexusMembership'
 import { UpdatedBanner } from './components/UpdatedBanner'
 import {
     api,
     type AnalyticsConsent,
+    type OpenModFailure,
+    type OpenModRequest,
     type StartupPhase,
     type UpdateChannel,
     type UpdatedNotice,
@@ -77,15 +81,50 @@ export default function App({ updated = null }: { updated?: UpdatedNotice | null
         void api.updateDiscordPresence(presenceGame)
     }, [presenceGame])
 
+    // Held until the workspace for its game has opened the page, so a link that switches
+    // games opens it once the new workspace mounts. Navigating by hand abandons it.
+    const [modLink, setModLink] = useState<OpenModRequest | null>(null)
     function handleShowWelcome() {
+        setModLink(null)
         setRoute({ kind: 'picker' })
     }
     function handleGlobalSettings() {
+        setModLink(null)
         setRoute({ kind: 'global-settings' })
     }
     function handleGameChange(gameId: GameId) {
+        setModLink(null)
         startTransition(() => setRoute({ kind: 'game', gameId }))
     }
+    const clearModLink = useCallback(() => setModLink(null), [])
+    const [modLinkFailure, setModLinkFailure] = useState<{
+        reason: OpenModFailure
+        page: string | null
+    } | null>(null)
+    useEffect(
+        () =>
+            api.onOpenModLink((event) => {
+                // A newer link replaces one still waiting for its game's workspace.
+                if (event.kind === 'failed') {
+                    setModLink(null)
+                    setModLinkFailure({ reason: event.reason, page: event.page })
+                    return
+                }
+                const { request } = event
+                if (!isGameId(request.gameId)) {
+                    void logError('Mod link for an unknown game: ' + request.gameId)
+                    setModLink(null)
+                    setModLinkFailure({ reason: 'unsupportedGame', page: null })
+                    return
+                }
+                const gameId = request.gameId
+                if (request.detail) primeModDetail(request.modId, request.detail)
+                setModLinkFailure(null)
+                setModLink(request)
+                startTransition(() => setRoute({ kind: 'game', gameId }))
+            }),
+        []
+    )
 
     const [update, setUpdate] = useState<{
         version: string
@@ -299,6 +338,12 @@ export default function App({ updated = null }: { updated?: UpdatedNotice | null
             {nexusSessionExpired && (
                 <NexusSessionBanner onDismiss={() => setNexusSessionExpired(false)} />
             )}
+            {modLinkFailure && (
+                <ModLinkFailedBanner
+                    {...modLinkFailure}
+                    onDismiss={() => setModLinkFailure(null)}
+                />
+            )}
             <NexusHandoffBanner />
             {showSupportPrompt && (
                 <SupportPromptBanner onClose={() => setShowSupportPrompt(false)} />
@@ -324,6 +369,8 @@ export default function App({ updated = null }: { updated?: UpdatedNotice | null
                             topBar={topBar}
                             banners={banners}
                             onStartupPhase={onStartupPhase}
+                            modLink={modLink?.gameId === route.gameId ? modLink : null}
+                            onModLinkOpened={clearModLink}
                         />
                     ) : (
                         <div key={locale} className="contents">
