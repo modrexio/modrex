@@ -44,6 +44,31 @@ for (const testCase of contract.cases) {
     )
 }
 
+// A macOS archiver's __MACOSX tree beside the real folder, which the desktop never installs
+// (classify_archive_dirs). The pick is the file the desktop hashes in the installed folder, even
+// when the folder's name sorts after the underscore.
+const jacket = 'Jacket Retextured By Ocean aka Mr Chip/units/payday2/characters/shared_textures'
+assert.equal(
+    chooseMarker([
+        'Jacket Retextured By Ocean aka Mr Chip/.DS_Store',
+        '__MACOSX/Jacket Retextured By Ocean aka Mr Chip/._.DS_Store',
+        `${jacket}/fps_arms_jacket_df.texture`,
+        `${jacket}/jacket_body_df.texture`,
+        `__MACOSX/${jacket}/._jacket_body_df.texture`,
+    ]),
+    `${jacket}/fps_arms_jacket_df.texture`,
+    'resource forks beside a real folder are never the pick (PD2 mod 16416)'
+)
+assert.equal(
+    chooseMarker([
+        'jacket/units/a.texture',
+        '__MACOSX/jacket/units/._a.texture',
+        '__MACOSX/._jacket',
+    ]),
+    'jacket/units/a.texture',
+    'resource forks never win over a folder that sorts after them'
+)
+
 console.log(`marker contract test passed (${contract.cases.length} vectors)`)
 
 // The ZIP name half: the desktop runs the same vectors through its zip crate

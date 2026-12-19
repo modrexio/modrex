@@ -102,7 +102,7 @@ fn is_documentation(name: &str) -> bool {
 }
 
 /// macOS archivers add this folder of resource forks, which is never content.
-fn is_packaging_noise(dir: &str) -> bool {
+pub(super) fn is_packaging_noise(dir: &str) -> bool {
     dir == "__MACOSX"
 }
 

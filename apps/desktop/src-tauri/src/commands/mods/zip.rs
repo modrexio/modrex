@@ -695,6 +695,20 @@ pub(crate) fn classify_archive_dirs(
 ) -> Vec<(String, Option<String>)> {
     use std::collections::BTreeMap;
 
+    // A macOS archiver's __MACOSX tree sits beside the real folders and would otherwise classify
+    // as one more marker-less folder, which installs as a mod of its own.
+    let kept: Vec<String> = names
+        .iter()
+        .filter(|name| {
+            !name
+                .split('/')
+                .next()
+                .is_some_and(super::bundle::is_packaging_noise)
+        })
+        .cloned()
+        .collect();
+    let names = kept.as_slice();
+
     let tag_for = |idx: usize| -> Option<String> {
         if idx == 0 {
             None
