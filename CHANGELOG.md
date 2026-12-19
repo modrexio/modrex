@@ -4,6 +4,52 @@ All notable changes to Modrex are documented in this file. Each version's sectio
 
 Upcoming changes: see the [nightly release notes](https://github.com/modrexio/modrex/releases/tag/nightly).
 
+## 0.18.0
+
+### Added
+
+- Added your Nexus Mods avatar and name to Settings. ([#259](https://github.com/modrexio/modrex/pull/259))
+- Added changelogs, tags, author avatars and requirements to Nexus mod pages. ([#259](https://github.com/modrexio/modrex/pull/259))
+- Nexus Premium downloads now start inside Modrex. ([#259](https://github.com/modrexio/modrex/pull/259))
+- Added a tag filter to Nexus Mods Browse. ([#259](https://github.com/modrexio/modrex/pull/259))
+- Added "Open in Modrex" badge links for mod authors. ([#266](https://github.com/modrexio/modrex/pull/266))
+
+### Changed
+
+- Renamed Simplified Chinese to 简体中文 in the language picker. ([#236](https://github.com/modrexio/modrex/pull/236), [#259](https://github.com/modrexio/modrex/pull/259))
+- Refreshes and multi-file installs are faster. ([#246](https://github.com/modrexio/modrex/pull/246), [#259](https://github.com/modrexio/modrex/pull/259))
+- Adult Nexus mods are hidden and blurred by default. ([#259](https://github.com/modrexio/modrex/pull/259))
+- Nexus Mods failures now show a clear message. ([#259](https://github.com/modrexio/modrex/pull/259))
+- Nexus Mods support is no longer marked as beta. ([#259](https://github.com/modrexio/modrex/pull/259))
+- Nexus Mods requests now retry during brief outages. ([#259](https://github.com/modrexio/modrex/pull/259))
+- Signing out of Nexus Mods now also revokes Modrex's access. ([#259](https://github.com/modrexio/modrex/pull/259))
+- Nexus Mods update checks are faster and catch replaced files. ([#259](https://github.com/modrexio/modrex/pull/259))
+- Modrex recognizes more installed Nexus mods and their exact versions. ([#260](https://github.com/modrexio/modrex/pull/260))
+- Linux windows now have rounded corners, shadows and borders. ([#262](https://github.com/modrexio/modrex/pull/262))
+
+### Fixed
+
+- Fixed the PAYDAY 3 mod loader's controls. ([#234](https://github.com/modrexio/modrex/pull/234))
+- Fixed removing and reinstalling UE4SS. ([#234](https://github.com/modrexio/modrex/pull/234), [#259](https://github.com/modrexio/modrex/pull/259))
+- Fixed stutter while gallery images load. ([#246](https://github.com/modrexio/modrex/pull/246))
+- Fixed mods swapping places in the Installed list. ([#246](https://github.com/modrexio/modrex/pull/246))
+- Fixed Nexus identification stopping after one mod and holding up installs. ([#259](https://github.com/modrexio/modrex/pull/259))
+- Fixed Nexus downloads losing their review when they launched Modrex. ([#259](https://github.com/modrexio/modrex/pull/259))
+- Fixed Nexus updates leaving the old file installed. ([#259](https://github.com/modrexio/modrex/pull/259))
+- Fixed profile imports getting stuck on missing or timed-out Nexus files. ([#259](https://github.com/modrexio/modrex/pull/259))
+- Stalled downloads now fail instead of hanging forever. ([#259](https://github.com/modrexio/modrex/pull/259))
+- Fixed choppy scrolling in large windows on Linux. ([#261](https://github.com/modrexio/modrex/pull/261))
+- Fixed blurry Linux launcher icons (AppImage users: rerun the installer). ([#264](https://github.com/modrexio/modrex/pull/264))
+- Fixed Settings shifting after startup. ([#265](https://github.com/modrexio/modrex/pull/265))
+- Fixed folder rename and create failures passing silently. ([#268](https://github.com/modrexio/modrex/pull/268))
+- Fixed identifying mods whose archives use backslash paths. ([#271](https://github.com/modrexio/modrex/pull/271))
+- Fixed identifying some PAYDAY: The Heist .pdmod mods. ([#272](https://github.com/modrexio/modrex/pull/272))
+- Stopped installing macOS __MACOSX folders as mods. ([#273](https://github.com/modrexio/modrex/pull/273))
+
+### Contributors
+
+Thank you to everyone who contributed to this release: [@illianezheviasov](https://github.com/illianezheviasov), [@ShulhaOleh](https://github.com/ShulhaOleh), [@TarekLP](https://github.com/TarekLP)
+
 ## 0.17.0
 
 ### Added

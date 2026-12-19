@@ -3191,7 +3191,7 @@ dependencies = [
 
 [[package]]
 name = "modrex"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "aes 0.8.4",
  "base64 0.23.1",
