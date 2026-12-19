@@ -314,4 +314,22 @@ export const migrations: Migration[] = [
                )`,
         ],
     },
+    {
+        // A .pdmod's replacements were ordered with localeCompare, which puts team_health_145
+        // before team_health, while the desktop identifies the file that sorts first by bytes.
+        // Every settled .pdmod download goes back to pending so its pick is taken again, and the
+        // hash it stored before stays as history. Routing matches extractEntries.
+        version: '011_reopen_pdmod_picks',
+        statements: [
+            `UPDATE remote_downloadables AS downloadable
+             SET status = 'pending'
+             FROM sources
+             WHERE sources.id = downloadable.source_id
+               AND sources.name = 'modworkshop'
+               AND downloadable.retired_at IS NULL
+               AND downloadable.status = 'complete'
+               AND (lower(downloadable.media_type) = 'pdmod'
+                   OR lower(split_part(split_part(downloadable.url, '?', 1), '#', 1)) LIKE '%.pdmod')`,
+        ],
+    },
 ]
