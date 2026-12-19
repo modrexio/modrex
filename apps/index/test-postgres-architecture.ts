@@ -450,6 +450,72 @@ assert.deepEqual(
 }
 
 {
+    // A checked listing with a pending download whose version ModWorkshop omits. It waits out the
+    // deferral like a changed listing does, then comes back, and an empty version processes it.
+    const { pg, db } = await catalog()
+    const source = (await pg.query<{ id: string }>('SELECT id::TEXT FROM sources')).rows[0]!.id
+    const checkedAt = '2026-09-20T12:00:00.000Z'
+    for (const statement of [
+        `INSERT INTO mod_listings (source_id, remote_id, name, version, has_download,
+            bumped_at, updated_at, download_id, download_type)
+         VALUES ($1,7,'Hidden','1',TRUE,$2,$2,NULL,NULL), ($1,8,'Public','1',TRUE,$2,$2,NULL,NULL)`,
+        `INSERT INTO mod_checks (source_id, remote_id, updated_at, file_ids, checked_at)
+         VALUES ($1,7,$2,'[]',$2), ($1,8,$2,'[]',$2)`,
+        `INSERT INTO mod_reconciliations (source_id, remote_id, last_discovered_at, next_reconcile_at)
+         VALUES ($1,7,$2,'2026-12-01T00:00:00.000Z'), ($1,8,$2,'2026-12-01T00:00:00.000Z')`,
+        `INSERT INTO remote_downloadables (source_id, mod_remote_id, kind, remote_id,
+            metadata_fingerprint, url, status, first_seen_at, last_seen_at)
+         VALUES ($1,7,'file',70,'f','https://storage.test/70.zip','pending',$2,$2),
+                ($1,8,'file',80,'f','https://storage.test/80.zip','pending',$2,$2)`,
+    ])
+        await pg.query(statement, [source, checkedAt])
+    const versionsAnswer = (body: unknown) =>
+        new ModWorkshop(
+            'https://api.test',
+            async () => response(body),
+            async () => {},
+            () => 0
+        )
+    const hidden = (
+        await db.query<Listing>(
+            `SELECT source_id::TEXT, remote_id::TEXT, name, version, updated_at
+             FROM mod_listings WHERE remote_id=7`
+        )
+    )[0]!
+    const deferredAt = new Date('2026-09-20T13:00:00.000Z')
+    assert.equal(
+        (await refreshContentVersions(db, versionsAnswer([]), [hidden], deferredAt)).missing,
+        1
+    )
+    const selected = async (at: string) =>
+        (await selectContentListings(db, 'pd2', 10, new Date(at))).map(
+            (listing) => listing.remote_id
+        )
+    assert.deepEqual(
+        await selected('2026-09-20T13:30:00.000Z'),
+        ['8'],
+        'a pending download does not reselect a listing whose version lookup is deferred'
+    )
+    assert.deepEqual(
+        (await selected('2026-09-27T13:01:00.000Z')).sort(),
+        ['7', '8'],
+        'the listing comes back when its deferral ends'
+    )
+    const recovered = await refreshContentVersions(
+        db,
+        versionsAnswer({ 7: '' }),
+        [hidden],
+        new Date('2026-09-27T13:01:00.000Z')
+    )
+    assert.deepEqual(
+        recovered.processable.map((listing) => listing.remote_id),
+        ['7'],
+        'an explicit empty version is a version, so the listing is processed'
+    )
+    await pg.close()
+}
+
+{
     const { pg, db } = await catalog()
     let versions = 0
     const fetcher: Fetcher = async (request) => {

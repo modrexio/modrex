@@ -24,19 +24,22 @@ const pendingRows = (await sql`
                 )) OR
                 (mod_checks.updated_at = mod_listings.updated_at AND (
                     mod_reconciliations.remote_id IS NULL OR
-                    mod_reconciliations.next_reconcile_at <= ${selectionAt} OR
-                    EXISTS (
-                        SELECT 1 FROM remote_downloadables
-                        WHERE remote_downloadables.source_id = mod_listings.source_id
-                          AND remote_downloadables.mod_remote_id = mod_listings.remote_id
-                          AND remote_downloadables.retired_at IS NULL
-                          AND (
-                            remote_downloadables.status = 'pending' OR
-                            (remote_downloadables.status = 'failed'
-                                AND remote_downloadables.retry_at <= ${selectionAt}) OR
-                            (remote_downloadables.kind = 'link'
-                                AND remote_downloadables.next_revalidate_at <= ${selectionAt})
-                          )
+                    mod_reconciliations.next_reconcile_at <= ${selectionAt} OR (
+                        mod_reconciliations.version_deferred_updated_at
+                            IS DISTINCT FROM mod_listings.updated_at
+                        AND EXISTS (
+                            SELECT 1 FROM remote_downloadables
+                            WHERE remote_downloadables.source_id = mod_listings.source_id
+                              AND remote_downloadables.mod_remote_id = mod_listings.remote_id
+                              AND remote_downloadables.retired_at IS NULL
+                              AND (
+                                remote_downloadables.status = 'pending' OR
+                                (remote_downloadables.status = 'failed'
+                                    AND remote_downloadables.retry_at <= ${selectionAt}) OR
+                                (remote_downloadables.kind = 'link'
+                                    AND remote_downloadables.next_revalidate_at <= ${selectionAt})
+                              )
+                        )
                     )
                 )
             )
