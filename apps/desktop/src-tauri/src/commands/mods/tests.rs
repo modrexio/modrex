@@ -1931,6 +1931,50 @@ fn classify_multiple_overrides_all_secondary() {
 }
 
 #[test]
+fn classify_skips_macos_resource_forks_beside_an_override() {
+    // ModWorkshop PD2 mod 17758, file 3150, as zipped on macOS.
+    let dirs = classify(&[
+        "MGS3 Time Window Mod/soundbanks/streamed/music/.DS_Store",
+        "__MACOSX/MGS3 Time Window Mod/soundbanks/streamed/music/._.DS_Store",
+        "MGS3 Time Window Mod/soundbanks/streamed/music/47223761.stream",
+        "__MACOSX/MGS3 Time Window Mod/soundbanks/streamed/music/._47223761.stream",
+        "__MACOSX/MGS3 Time Window Mod/._soundbanks",
+        "__MACOSX/._MGS3 Time Window Mod",
+    ]);
+    assert_eq!(
+        dirs,
+        vec![(
+            "MGS3 Time Window Mod".to_string(),
+            Some("mod_overrides".to_string())
+        )]
+    );
+}
+
+#[test]
+fn classify_skips_macos_resource_forks_beside_a_marker_mod() {
+    let dirs = classify(&[
+        "MyMod/mod.txt",
+        "MyMod/lua/x.lua",
+        "__MACOSX/MyMod/._mod.txt",
+        "__MACOSX/MyMod/lua/._x.lua",
+        "__MACOSX/._MyMod",
+    ]);
+    assert_eq!(dirs, vec![("MyMod".to_string(), None)]);
+}
+
+#[test]
+fn classify_keeps_a_folder_that_only_resembles_resource_forks() {
+    let dirs = classify(&["__MACOSX_textures/guis/x.texture"]);
+    assert_eq!(
+        dirs,
+        vec![(
+            "__MACOSX_textures".to_string(),
+            Some("mod_overrides".to_string())
+        )]
+    );
+}
+
+#[test]
 fn classify_mixed_modpack_routes_each_dir_to_its_target() {
     // RAMP-shaped: a wrapper with a "mods" folder and an "overrides" folder; the overrides
     // folder mixes BeardLib mods (they have main.xml, so they go to mods/) and asset-only dirs.

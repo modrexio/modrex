@@ -51,7 +51,9 @@ const pdmodPassword = `0$45'5))66S2ixF51a<6}L2UK`
 const pdmodHashlistPath = join(import.meta.dirname, '..', 'pdmod_hashlist.txt')
 
 export function chooseMarker(paths: string[]): string | null {
-    const files = paths.filter((path) => !path.endsWith('/'))
+    // The desktop never installs a macOS archiver's __MACOSX tree (classify_archive_dirs), so
+    // its resource forks are neither a candidate nor a root here.
+    const files = paths.filter((path) => !path.endsWith('/') && path.split('/')[0] !== '__MACOSX')
     if (files.length === 0) return null
 
     const depth = (path: string) => path.split('/').length - 1
