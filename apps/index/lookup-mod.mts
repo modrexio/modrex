@@ -1,4 +1,4 @@
-import Database from 'better-sqlite3'
+import { Database } from 'bun:sqlite'
 
 const APP_DB = 'C:/Users/oleh/AppData/Roaming/Modrex/mod-index.db'
 const query = process.argv[2]
@@ -8,20 +8,21 @@ if (!query) {
 }
 
 const db = new Database(APP_DB, { readonly: true })
+db.run('PRAGMA busy_timeout = 5000')
 
 type ModRow = { id: number; name: string; remote_id: number }
 
 const isId = /^\d+$/.test(query)
 const mods = isId
-    ? db.prepare<[number], ModRow>('SELECT * FROM mods WHERE remote_id = ?').all(Number(query))
-    : db.prepare<[string], ModRow>('SELECT * FROM mods WHERE name LIKE ?').all(`%${query}%`)
+    ? db.prepare<ModRow, [number]>('SELECT * FROM mods WHERE remote_id = ?').all(Number(query))
+    : db.prepare<ModRow, [string]>('SELECT * FROM mods WHERE name LIKE ?').all(`%${query}%`)
 
 if (mods.length === 0) {
     console.log('Not found in index.')
 } else {
     for (const mod of mods) {
         const files = db
-            .prepare<[number], { sha256: string; remote_id: number; version: string }>(
+            .prepare<{ sha256: string; remote_id: number; version: string }, [number]>(
                 'SELECT sha256, remote_id, version FROM files WHERE mod_id = ?'
             )
             .all(mod.id)
@@ -33,4 +34,4 @@ if (mods.length === 0) {
     }
 }
 
-db.close()
+db.close(true)

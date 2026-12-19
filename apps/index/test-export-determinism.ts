@@ -9,7 +9,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import Sqlite from 'better-sqlite3'
+import { Database } from 'bun:sqlite'
 
 import {
     writeSnapshot,
@@ -148,17 +148,20 @@ try {
         'a resource-only change publishes a new snapshot while files are unchanged'
     )
 
-    const sqlite = new Sqlite(withResources, { readonly: true })
+    const sqlite = new Database(withResources, { readonly: true })
     try {
-        assert.deepEqual(sqlite.pragma('foreign_key_check'), [], 'shared file_contents FKs hold')
+        assert.deepEqual(
+            sqlite.query('PRAGMA foreign_key_check').all(),
+            [],
+            'shared file_contents FKs hold'
+        )
         assert.deepEqual(
             sqlite
                 .prepare(
                     `SELECT mod_id, resource_kind, byte_length FROM resource_entries
                      WHERE sha256 = ? ORDER BY rowid`
                 )
-                .raw()
-                .all('e'.repeat(64)),
+                .values('e'.repeat(64)),
             [
                 [1, 'movie', 64],
                 [4, 'movie', 64],
@@ -166,15 +169,14 @@ try {
             'identical bytes shipped by two projects keep a row for each'
         )
         assert.equal(
-            sqlite.prepare('SELECT COUNT(*) FROM file_contents').pluck().get(),
+            sqlite.prepare('SELECT COUNT(*) FROM file_contents').values()[0]?.[0],
             4,
             'a hash shared by files and resources has one file_contents row'
         )
         assert.equal(
             sqlite
                 .prepare('SELECT COUNT(*) FROM files WHERE sha256 IN (?, ?)')
-                .pluck()
-                .get('e'.repeat(64), 'f'.repeat(64)),
+                .values('e'.repeat(64), 'f'.repeat(64))[0]?.[0],
             0,
             'resource hashes never enter the files projection'
         )
@@ -188,9 +190,9 @@ try {
             [],
             'a resource-only mod does not enter the files-joined name lookup'
         )
-        assert.equal(sqlite.prepare('SELECT COUNT(*) FROM mods').pluck().get(), 3)
+        assert.equal(sqlite.prepare('SELECT COUNT(*) FROM mods').values()[0]?.[0], 3)
     } finally {
-        sqlite.close()
+        sqlite.close(true)
     }
 
     const resourceOnly = writeSnapshot(
@@ -200,16 +202,16 @@ try {
         [],
         resources
     )
-    const resourceOnlyDb = new Sqlite(resourceOnly, { readonly: true })
+    const resourceOnlyDb = new Database(resourceOnly, { readonly: true })
     try {
-        assert.deepEqual(resourceOnlyDb.pragma('foreign_key_check'), [])
-        assert.equal(resourceOnlyDb.prepare('SELECT COUNT(*) FROM files').pluck().get(), 0)
+        assert.deepEqual(resourceOnlyDb.query('PRAGMA foreign_key_check').all(), [])
+        assert.equal(resourceOnlyDb.prepare('SELECT COUNT(*) FROM files').values()[0]?.[0], 0)
         assert.equal(
-            resourceOnlyDb.prepare('SELECT COUNT(*) FROM resource_entries').pluck().get(),
+            resourceOnlyDb.prepare('SELECT COUNT(*) FROM resource_entries').values()[0]?.[0],
             4
         )
     } finally {
-        resourceOnlyDb.close()
+        resourceOnlyDb.close(true)
     }
 
     assert.throws(

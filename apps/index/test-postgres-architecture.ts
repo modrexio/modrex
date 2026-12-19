@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
 import { GAMES } from '@modrex/games'
-import Sqlite from 'better-sqlite3'
+import { Database as Sqlite } from 'bun:sqlite'
 import { bootstrapCatalog } from './postgres/bootstrap.js'
 import {
     verifyModWorkshopSources,
@@ -739,12 +739,15 @@ assert.deepEqual(
         const sqlite = new Sqlite(snapshot, { readonly: true })
         try {
             assert.deepEqual(
-                sqlite.prepare('SELECT sha256 FROM files ORDER BY id').pluck().all(),
+                sqlite
+                    .prepare('SELECT sha256 FROM files ORDER BY id')
+                    .values()
+                    .map(([value]) => value),
                 ['historical-hash', 'recovered-hash'],
                 'the first complete export after recovery contains old and newly reconciled hashes'
             )
         } finally {
-            sqlite.close()
+            sqlite.close(true)
         }
     } finally {
         rmSync(output, { recursive: true, force: true })
@@ -1350,7 +1353,7 @@ const blankMovie = { kind: 'movie', byteLength: 64 } as const
         const snapshot = writeSnapshot(join(output, 'pd3.db'), 'pd3', source, fileRows, resources)
         const sqlite = new Sqlite(snapshot, { readonly: true })
         try {
-            assert.deepEqual(sqlite.pragma('foreign_key_check'), [])
+            assert.deepEqual(sqlite.query('PRAGMA foreign_key_check').all(), [])
             assert.deepEqual(
                 sqlite
                     .prepare(
@@ -1359,8 +1362,7 @@ const blankMovie = { kind: 'movie', byteLength: 64 } as const
                          JOIN games g ON g.id = s.game_id
                          WHERE r.sha256 = ? AND g.name = ?`
                     )
-                    .raw()
-                    .all('blank-movie', 'PAYDAY 3'),
+                    .values('blank-movie', 'PAYDAY 3'),
                 [[43903, 'movie', 64]],
                 'repeated names and releases export as one identity'
             )
@@ -1372,8 +1374,7 @@ const blankMovie = { kind: 'movie', byteLength: 64 } as const
                          JOIN games g ON g.id = s.game_id
                          WHERE f.sha256 = ? AND g.name = ? ORDER BY f.id DESC`
                     )
-                    .raw()
-                    .all('pack-pak', 'PAYDAY 3'),
+                    .values('pack-pak', 'PAYDAY 3'),
                 [[43903, 'PAYDAY 3 Skip Startup', 67497, '1']],
                 'the existing desktop hash query reads the new shard unchanged'
             )
@@ -1388,7 +1389,7 @@ const blankMovie = { kind: 'movie', byteLength: 64 } as const
                 'a resource-only project is not an ordinary name match'
             )
         } finally {
-            sqlite.close()
+            sqlite.close(true)
         }
     } finally {
         rmSync(output, { recursive: true, force: true })

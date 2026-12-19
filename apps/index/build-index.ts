@@ -16,7 +16,7 @@
  * Downloads CONCURRENCY files in parallel to cut total runtime.
  */
 
-import Database, { type Database as DB } from 'better-sqlite3'
+import { Database } from 'bun:sqlite'
 import AdmZip from 'adm-zip'
 import { createHash } from 'crypto'
 import { inflateRawSync } from 'zlib'
@@ -223,7 +223,7 @@ CREATE TABLE IF NOT EXISTS metadata (
 // --- db setup ---
 
 function openDb(): {
-    db: DB
+    db: Database
     pd3SourceId: number
     pd2SourceId: number
     pdthSourceId: number
@@ -231,6 +231,7 @@ function openDb(): {
     raidSourceId: number
 } {
     const db = new Database(DB_PATH)
+    db.run('PRAGMA busy_timeout = 5000')
     db.exec(SCHEMA)
 
     // CI builds are incremental over the previous release's db, so CREATE TABLE IF
@@ -300,8 +301,10 @@ interface ModCheck {
     fileIds: number[]
 }
 
-function openStateDb(): DB {
+function openStateDb(): Database {
     const db = new Database(STATE_DB_PATH)
+    db.run('PRAGMA busy_timeout = 5000')
+    db.run('PRAGMA foreign_keys = ON')
     db.exec(`
 PRAGMA journal_mode = WAL;
 CREATE TABLE IF NOT EXISTS mod_checks (
@@ -315,7 +318,7 @@ CREATE TABLE IF NOT EXISTS mod_checks (
     return db
 }
 
-function loadModChecks(stateDb: DB, sourceId: number): Map<number, ModCheck> {
+function loadModChecks(stateDb: Database, sourceId: number): Map<number, ModCheck> {
     const rows = stateDb
         .prepare('SELECT remote_id, updated_at, file_ids FROM mod_checks WHERE source_id = ?')
         .all(sourceId) as { remote_id: number; updated_at: string; file_ids: string }[]
@@ -340,7 +343,7 @@ function checkIsCurrent(
     return check.fileIds.every((id) => indexedFileIds.has(id) && !missingNameFileIds.has(id))
 }
 
-function writeIndexStats(db: DB, lastRunAt: string | null): IndexStats {
+function writeIndexStats(db: Database, lastRunAt: string | null): IndexStats {
     const row = db.prepare(SUPPORTED_MODS_SQL).get() as { supported_mods: number }
     const stats: IndexStats = {
         supportedMods: row.supported_mods,
@@ -363,7 +366,7 @@ function readPreviousLastRunAt(): Date | null {
 }
 
 // Scope indexed file IDs to a specific source so PD2 and PD3 remote_ids never collide.
-function getIndexedFileIds(db: DB, sourceId: number): Set<number> {
+function getIndexedFileIds(db: Database, sourceId: number): Set<number> {
     const rows = db
         .prepare(
             'SELECT f.remote_id FROM files f JOIN mods m ON m.id = f.mod_id WHERE m.source_id = ?'
@@ -372,7 +375,7 @@ function getIndexedFileIds(db: DB, sourceId: number): Set<number> {
     return new Set(rows.map((r) => r.remote_id))
 }
 
-function getFileIdsMissingNames(db: DB, sourceId: number): Set<number> {
+function getFileIdsMissingNames(db: Database, sourceId: number): Set<number> {
     const rows = db
         .prepare(
             "SELECT DISTINCT f.remote_id FROM files f JOIN mods m ON m.id = f.mod_id WHERE m.source_id = ? AND f.entry_name = ''"
@@ -383,7 +386,7 @@ function getFileIdsMissingNames(db: DB, sourceId: number): Set<number> {
 
 // Remote mod IDs that already have at least one indexed file. Used to skip the
 // /files fallback for mods whose listing carries no download_id on re-runs.
-function getIndexedModIds(db: DB, sourceId: number): Set<number> {
+function getIndexedModIds(db: Database, sourceId: number): Set<number> {
     const rows = db
         .prepare(
             'SELECT DISTINCT m.remote_id FROM mods m JOIN files f ON f.mod_id = m.id WHERE m.source_id = ?'
@@ -1125,7 +1128,7 @@ async function main(): Promise<void> {
     if (STAGED_REBUILD) {
         const startedRow = db
             .prepare('SELECT value FROM metadata WHERE key = ?')
-            .get(rebuildStartedKey) as { value: string } | undefined
+            .get(rebuildStartedKey) as { value: string } | null
         rebuildStartedAt = startedRow?.value ?? runStartedAt.toISOString()
         db.prepare('INSERT OR REPLACE INTO metadata (key, value) VALUES (?, ?)').run(
             rebuildStartedKey,
@@ -1133,7 +1136,7 @@ async function main(): Promise<void> {
         )
         const completedRow = db
             .prepare('SELECT value FROM metadata WHERE key = ?')
-            .get(rebuildCompletedKey) as { value: string } | undefined
+            .get(rebuildCompletedKey) as { value: string } | null
         if (completedRow) {
             completedGames = new Set(JSON.parse(completedRow.value) as GameSlug[])
         }
@@ -1204,9 +1207,9 @@ async function main(): Promise<void> {
         )
     }
 
-    const lastRunRow = db.prepare('SELECT value FROM metadata WHERE key = ?').get('last_run_at') as
-        | { value: string }
-        | undefined
+    const lastRunRow = db
+        .prepare('SELECT value FROM metadata WHERE key = ?')
+        .get('last_run_at') as { value: string } | null
     const dbLastRunAt = lastRunRow ? new Date(lastRunRow.value) : null
     // The stats copy is newer whenever the previous run exited 2 (its index.db upload was
     // skipped, so the DB's metadata is stale). Take whichever timestamp is later.
@@ -1284,7 +1287,7 @@ async function main(): Promise<void> {
             db.transaction(() => {
                 for (const mod of mods) {
                     if (!mod.version) continue
-                    const m = getModId.get(sourceId, mod.id) as { id: number } | undefined
+                    const m = getModId.get(sourceId, mod.id) as { id: number } | null
                     if (m) fixed += updateVer.run(mod.version, m.id, mod.version).changes
                 }
             })()
@@ -1298,8 +1301,8 @@ async function main(): Promise<void> {
         const stats = writeIndexStats(db, lastRunAt?.toISOString() ?? null)
         console.log(`Wrote index-stats.json (${stats.supportedMods} supported mods).`)
         writeRunSummary('repair-versions', 0, 0, 0)
-        db.close()
-        stateDb.close()
+        db.close(true)
+        stateDb.close(true)
         process.exit(fixed > 0 ? 0 : 2)
     }
 
@@ -1364,7 +1367,7 @@ async function main(): Promise<void> {
             // without joining files, so a childless row corrupts name-based
             // identification (a false match, or a false ambiguity that hides a real one).
             let modIdCache: number | null =
-                (getModId.get(sourceId, mod.id) as { id: number } | undefined)?.id ?? null
+                (getModId.get(sourceId, mod.id) as { id: number } | null)?.id ?? null
             const ensureModId = (): number => {
                 if (modIdCache === null) {
                     insertMod.run(sourceId, mod.id, mod.name, modUrl)
@@ -1542,7 +1545,7 @@ async function main(): Promise<void> {
             // Insert the mods row lazily on the first stored file, so a mod whose files
             // all yield nothing doesn't become a childless mods row (see buildContentTasks).
             let modIdCache: number | null =
-                (getModId.get(pd2SourceId, mod.id) as { id: number } | undefined)?.id ?? null
+                (getModId.get(pd2SourceId, mod.id) as { id: number } | null)?.id ?? null
             const ensureModId = (): number => {
                 if (modIdCache === null) {
                     insertMod.run(pd2SourceId, mod.id, mod.name, modUrl)
@@ -1659,7 +1662,7 @@ async function main(): Promise<void> {
             // Insert the mods row lazily on the first stored file, so a mod whose files
             // all yield nothing doesn't become a childless mods row (see buildContentTasks).
             let modIdCache: number | null =
-                (getModId.get(pdthSourceId, mod.id) as { id: number } | undefined)?.id ?? null
+                (getModId.get(pdthSourceId, mod.id) as { id: number } | null)?.id ?? null
             const ensureModId = (): number => {
                 if (modIdCache === null) {
                     insertMod.run(pdthSourceId, mod.id, mod.name, modUrl)
@@ -1773,7 +1776,7 @@ async function main(): Promise<void> {
             // Insert the mods row lazily on the first stored file, so a mod whose files
             // all yield nothing doesn't become a childless mods row (see buildContentTasks).
             let modIdCache: number | null =
-                (getModId.get(raidSourceId, mod.id) as { id: number } | undefined)?.id ?? null
+                (getModId.get(raidSourceId, mod.id) as { id: number } | null)?.id ?? null
             const ensureModId = (): number => {
                 if (modIdCache === null) {
                     insertMod.run(raidSourceId, mod.id, mod.name, modUrl)
@@ -1850,10 +1853,10 @@ async function main(): Promise<void> {
                 filledNames,
                 errors.length
             )
-            db.pragma('wal_checkpoint(TRUNCATE)')
-            stateDb.pragma('wal_checkpoint(TRUNCATE)')
-            db.close()
-            stateDb.close()
+            db.run('PRAGMA wal_checkpoint(TRUNCATE)')
+            stateDb.run('PRAGMA wal_checkpoint(TRUNCATE)')
+            db.close(true)
+            stateDb.close(true)
             process.exit(3)
         }
 
@@ -1883,10 +1886,10 @@ async function main(): Promise<void> {
         }
 
         writeRunSummary(`staged-rebuild-${SELECTED_GAME}`, newFiles, filledNames, errors.length)
-        db.pragma('wal_checkpoint(TRUNCATE)')
-        stateDb.pragma('wal_checkpoint(TRUNCATE)')
-        db.close()
-        stateDb.close()
+        db.run('PRAGMA wal_checkpoint(TRUNCATE)')
+        stateDb.run('PRAGMA wal_checkpoint(TRUNCATE)')
+        db.close(true)
+        stateDb.close(true)
         return
     }
 
@@ -1903,8 +1906,8 @@ async function main(): Promise<void> {
         errors.length
     )
 
-    db.close()
-    stateDb.close()
+    db.close(true)
+    stateDb.close(true)
 
     if (newFiles === 0 && filledNames === 0 && prunedChildless === 0) {
         console.log('No new files — skipping upload.')
