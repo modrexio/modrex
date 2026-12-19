@@ -1,0 +1,117 @@
+{
+    "comment": "How a ZIP entry name is read from its central directory record. The desktop reads names through its zip crate (list_entries_zip in zip.rs) and the indexer through postgres/zip-names.ts, and a name spelled differently on the two sides hides a marker or changes which file is hashed. Read by apps/index/test-marker-contract.ts and by the desktop's zip_name_contract_tests.rs. rawHex is the stored name, extraHex the whole central extra field, flags the general purpose bit flags.",
+    "cases": [
+        {
+            "name": "plain ASCII",
+            "flags": 0,
+            "rawHex": "61",
+            "extraHex": "",
+            "expected": "a",
+            "isDirectory": false
+        },
+        {
+            "name": "valid UTF-8 without bit 11",
+            "flags": 0,
+            "rawHex": "c3a9",
+            "extraHex": "",
+            "expected": "\u00e9",
+            "isDirectory": false
+        },
+        {
+            "name": "invalid UTF-8 falls back to CP437",
+            "flags": 0,
+            "rawHex": "82",
+            "extraHex": "",
+            "expected": "\u00e9",
+            "isDirectory": false
+        },
+        {
+            "name": "bit 11 does not force UTF-8 on invalid bytes",
+            "flags": 2048,
+            "rawHex": "82",
+            "extraHex": "",
+            "expected": "\u00e9",
+            "isDirectory": false
+        },
+        {
+            "name": "a valid Unicode Path field replaces the stored name",
+            "flags": 2048,
+            "rawHex": "61",
+            "extraHex": "757007000143beb7e8c3a9",
+            "expected": "\u00e9",
+            "isDirectory": false
+        },
+        {
+            "name": "a Unicode Path field whose CRC does not match the stored name is ignored",
+            "flags": 0,
+            "rawHex": "61",
+            "extraHex": "757006000142beb7e862",
+            "expected": "a",
+            "isDirectory": false
+        },
+        {
+            "name": "a Unicode Path field holding invalid UTF-8 is ignored",
+            "flags": 0,
+            "rawHex": "61",
+            "extraHex": "757006000143beb7e8ff",
+            "expected": "a",
+            "isDirectory": false
+        },
+        {
+            "name": "the last valid Unicode Path field wins",
+            "flags": 0,
+            "rawHex": "61",
+            "extraHex": "757006000143beb7e862757006000143beb7e863",
+            "expected": "c",
+            "isDirectory": false
+        },
+        {
+            "name": "a later field with a bad CRC does not replace an earlier valid one",
+            "flags": 0,
+            "rawHex": "61",
+            "extraHex": "757006000143beb7e862757006000142beb7e863",
+            "expected": "b",
+            "isDirectory": false
+        },
+        {
+            "name": "a BOM in the stored name is kept",
+            "flags": 0,
+            "rawHex": "efbbbf61",
+            "extraHex": "",
+            "expected": "\ufeffa",
+            "isDirectory": false
+        },
+        {
+            "name": "a backslash becomes a slash",
+            "flags": 0,
+            "rawHex": "615c62",
+            "extraHex": "",
+            "expected": "a/b",
+            "isDirectory": false
+        },
+        {
+            "name": "a trailing backslash marks a directory",
+            "flags": 0,
+            "rawHex": "615c",
+            "extraHex": "",
+            "expected": "a/",
+            "isDirectory": true
+        },
+        {
+            "name": "a Unicode Path field can name a directory",
+            "flags": 0,
+            "rawHex": "61",
+            "extraHex": "757007000143beb7e8625c",
+            "expected": "b/",
+            "isDirectory": true
+        },
+        {
+            "name": "a BOM in a Unicode Path field is kept",
+            "flags": 0,
+            "rawHex": "61",
+            "extraHex": "757009000143beb7e8efbbbf62",
+            "expected": "\ufeffb",
+            "isDirectory": false
+        }
+    ]
+}

@@ -13,6 +13,7 @@ import { extractContentEntries } from './postgres/content-archive.js'
 import { UnusableDownloadError } from './postgres/marker-archive.js'
 import { hostedSourceFilename, parseFile } from './postgres/modworkshop.js'
 import { classifyResource, isResourceName } from './postgres/unreal-resource.js'
+import { storedZip, unicodePathField } from './zip-fixture.js'
 
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 
@@ -399,6 +400,41 @@ assert.throws(
         download_url: '',
     })
     assert.equal(unnamed.name, '')
+}
+
+{
+    // Entry names as the desktop's zip crate reads them. adm-zip's own UTF-8 reading turned both
+    // code page names below into the same replacement character and rejected the archive as a
+    // duplicate, and it kept backslashes the desktop turns into folders.
+    const codePage = Buffer.from([0x82, ...Buffer.from('.pak')])
+    const entries = extractContentEntries(
+        storedZip([
+            { name: codePage, data: Buffer.from('e acute') },
+            {
+                name: Buffer.from([0x83, ...Buffer.from('.pak')]),
+                data: Buffer.from('a circumflex'),
+            },
+            { name: Buffer.from('Mod\\Paks\\Mod_P.pak'), data: Buffer.from('nested') },
+            {
+                name: Buffer.from([0x8d, ...Buffer.from('.utoc')]),
+                extra: unicodePathField(
+                    Buffer.from([0x8d, ...Buffer.from('.utoc')]),
+                    'Patl\u0131yor.utoc'
+                ),
+                data: Buffer.from('named by its Unicode Path field'),
+            },
+        ]),
+        names
+    )
+    assert.deepEqual(
+        entries.map((entry) => [entry.entryName, entry.sha256]),
+        [
+            ['\u00e9.pak', sha256(Buffer.from('e acute'))],
+            ['\u00e2.pak', sha256(Buffer.from('a circumflex'))],
+            ['Mod/Paks/Mod_P.pak', sha256(Buffer.from('nested'))],
+            ['Patl\u0131yor.utoc', sha256(Buffer.from('named by its Unicode Path field'))],
+        ]
+    )
 }
 
 console.log('Unreal resource collection tests passed')

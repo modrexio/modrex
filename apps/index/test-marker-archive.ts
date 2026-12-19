@@ -10,6 +10,8 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { fileURLToPath } from 'node:url'
 
+import { storedZip, unicodePathField } from './zip-fixture.js'
+
 // The fixtures below are served from loopback, which the address check refuses by design, so
 // the main pass lifts that one range. Loopback must still be refused when it is not lifted,
 // which only a process without the variable can assert: --guarded is that second pass, run at
@@ -71,27 +73,68 @@ const bomb = new AdmZip()
 bomb.addFile('Bomb Mod/mod.txt', Buffer.alloc(60 * 1024 * 1024))
 const bombArchive = bomb.toBuffer()
 
+// Names the way old Windows tools wrote them, read by the desktop through its zip crate. A
+// backslash must not hide the marker inside its folder, a code page name reads as CP437 unless a
+// Unicode Path field names it, and of records that resolve to one name the one the desktop
+// writes last wins.
+const codePageName = Buffer.from([...Buffer.from('Patl'), 0x8d, ...Buffer.from('yor/mod.txt')])
+const nameArchives: Record<string, Buffer> = {
+    'backslash.zip': storedZip([
+        { name: Buffer.from('Mod\\CHANGELOG.md'), data: Buffer.from('changes\n') },
+        { name: Buffer.from('Mod\\mod.txt'), data: markerContent },
+    ]),
+    'code-page.zip': storedZip([{ name: codePageName, data: markerContent }]),
+    'unicode-path.zip': storedZip([
+        {
+            name: codePageName,
+            extra: unicodePathField(codePageName, 'Patl\u0131yor/mod.txt'),
+            data: markerContent,
+        },
+    ]),
+    'repeated.zip': storedZip([
+        { name: Buffer.from('Mod/mod.txt'), data: Buffer.from('first\n') },
+        { name: Buffer.from('Mod\\mod.txt'), data: markerContent },
+        { name: Buffer.from('Mod/mod.txt'), data: Buffer.from('third\n') },
+    ]),
+}
+
+function serveRanged(
+    request: { method?: string; headers: { range?: string } },
+    response: import('node:http').ServerResponse,
+    body: Buffer
+): void {
+    if (request.method === 'HEAD') {
+        response.writeHead(200, { 'content-length': String(body.length) }).end()
+        return
+    }
+    const match = request.headers.range?.match(/^bytes=(\d+)-(\d+)$/)
+    if (!match) {
+        response.writeHead(200, { 'content-length': String(body.length) }).end(body)
+        return
+    }
+    const slice = body.subarray(Number(match[1]), Number(match[2]) + 1)
+    response
+        .writeHead(206, {
+            'content-length': String(slice.length),
+            'content-range': `bytes ${match[1]}-${match[2]}/${body.length}`,
+        })
+        .end(slice)
+}
+
 const server = createServer((request, response) => {
     const path = new URL(request.url ?? '', 'http://localhost').pathname
     const range = request.headers.range
 
     if (path === '/ranged.zip') {
-        if (request.method === 'HEAD') {
-            response.writeHead(200, { 'content-length': String(archive.length) }).end()
-            return
-        }
-        const match = range?.match(/^bytes=(\d+)-(\d+)$/)
-        if (!match) {
-            response.writeHead(200, { 'content-length': String(archive.length) }).end(archive)
-            return
-        }
-        const slice = archive.subarray(Number(match[1]), Number(match[2]) + 1)
-        response
-            .writeHead(206, {
-                'content-length': String(slice.length),
-                'content-range': `bytes ${match[1]}-${match[2]}/${archive.length}`,
-            })
-            .end(slice)
+        serveRanged(request, response, archive)
+        return
+    }
+
+    const named = path.match(/^\/(ranged|generated)\/(.+)$/)
+    const namedArchive = named ? nameArchives[named[2]!] : undefined
+    if (named && namedArchive) {
+        if (named[1] === 'ranged') serveRanged(request, response, namedArchive)
+        else response.writeHead(200, { 'content-type': 'application/zip' }).end(namedArchive)
         return
     }
 
@@ -224,6 +267,21 @@ try {
         { sha256: expectedSha256, entryName: 'Link Hosted Mod/mod.txt' },
         'an archive generated per request yields the same marker hash as a ranged one'
     )
+
+    for (const reader of ['ranged', 'generated']) {
+        for (const [file, entryName] of [
+            ['backslash.zip', 'Mod/mod.txt'],
+            ['code-page.zip', 'Patl\u00ecyor/mod.txt'],
+            ['unicode-path.zip', 'Patl\u0131yor/mod.txt'],
+            ['repeated.zip', 'Mod/mod.txt'],
+        ]) {
+            assert.deepEqual(
+                await extractMarkerEntry(url(`/${reader}/${file}`), null),
+                { sha256: expectedSha256, entryName },
+                `${file} through the ${reader} reader names and hashes what the desktop installs`
+            )
+        }
+    }
 
     assert.equal(
         await extractMarkerEntry(url('/generated.html'), null),

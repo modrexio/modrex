@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { chooseMarker } from './postgres/marker-archive.js'
+import { decodeZipName } from './postgres/zip-names.js'
 
 interface Case {
     name: string
@@ -44,3 +45,31 @@ for (const testCase of contract.cases) {
 }
 
 console.log(`marker contract test passed (${contract.cases.length} vectors)`)
+
+// The ZIP name half: the desktop runs the same vectors through its zip crate
+// (zip_name_contract_tests.rs). The index takes a trailing slash as a directory.
+interface NameCase {
+    name: string
+    flags: number
+    rawHex: string
+    extraHex: string
+    expected: string
+    isDirectory: boolean
+}
+
+const names = JSON.parse(
+    readFileSync(join(import.meta.dirname, 'zip-name-contract.json'), 'utf8')
+) as { cases: NameCase[] }
+
+assert.ok(names.cases.length > 0, 'the zip name contract has vectors')
+
+for (const testCase of names.cases) {
+    const { name } = decodeZipName(
+        Buffer.from(testCase.rawHex, 'hex'),
+        Buffer.from(testCase.extraHex, 'hex')
+    )
+    assert.equal(name, testCase.expected, testCase.name)
+    assert.equal(name.endsWith('/'), testCase.isDirectory, `${testCase.name} (directory)`)
+}
+
+console.log(`zip name contract test passed (${names.cases.length} vectors)`)
