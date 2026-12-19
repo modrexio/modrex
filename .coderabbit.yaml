@@ -1,0 +1,54 @@
+# yaml-language-server: $schema=https://www.coderabbit.ai/integrations/schema.v2.json
+
+# This file only limits what CodeRabbit may do on its own. Review standards come from the
+# AGENTS.md files, which CodeRabbit reads by itself, so no review instructions belong here.
+# Merge control lives in the Protect main ruleset and CODEOWNERS, not in this file.
+
+reviews:
+    # Reviews run only on an @coderabbitai review comment. Setting enabled to true turns on
+    # one automatic review per pull request, with no re-review on every push.
+    auto_review:
+        enabled: false
+        auto_incremental_review: false
+
+    # The summary goes in the bot's own comment. Editing the description would also retrigger
+    # pr-labels.yml, which recomputes labels from the description checkboxes.
+    high_level_summary_in_walkthrough: true
+
+    # Slop detection posts a public warning on pull requests from first-time contributors.
+    slop_detection:
+        enabled: false
+
+    auto_approvals:
+        enabled: false
+
+    # Every finishing touch produces commits or stacked pull requests of generated code.
+    finishing_touches:
+        docstrings:
+            enabled: false
+        unit_tests:
+            enabled: false
+        autofix:
+            enabled: false
+        fix_ci:
+            enabled: false
+        resolve_merge_conflict:
+            enabled: false
+
+    # The comment rules in AGENTS.md reject documenting every item, so a docstring coverage
+    # threshold contradicts the project standard.
+    pre_merge_checks:
+        docstrings:
+            mode: 'off'
+
+chat:
+    auto_reply: false
+    allow_non_org_members: false
+
+issue_enrichment:
+    auto_enrich:
+        enabled: false
+    planning:
+        enabled: false
+        auto_planning:
+            enabled: false
