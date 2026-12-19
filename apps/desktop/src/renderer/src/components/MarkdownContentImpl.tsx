@@ -106,7 +106,7 @@ function makeComponents(onOpenDetail?: (modId: number) => void): Components {
                 <a
                     onClick={(e) => {
                         e.preventDefault()
-                        api.openExternal(href)
+                        void api.openExternal(href)
                     }}
                     className="text-accent-bright underline cursor-pointer"
                 >

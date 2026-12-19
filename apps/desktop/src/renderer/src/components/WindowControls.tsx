@@ -14,7 +14,7 @@ export function WindowControls() {
             api.windowIsMaximized().then((m) => {
                 if (!disposed) setMaximized(m)
             })
-        sync()
+        void sync()
         const off = api.onWindowResized(sync)
         return () => {
             disposed = true

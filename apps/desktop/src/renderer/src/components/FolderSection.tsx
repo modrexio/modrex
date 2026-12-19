@@ -29,7 +29,7 @@ export function NewFolderInput() {
                 value={newFolderName}
                 onChange={(e) => setNewFolderName(e.target.value)}
                 onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleCreateFolder()
+                    if (e.key === 'Enter') void handleCreateFolder()
                     if (e.key === 'Escape') cancelCreateFolder()
                 }}
                 onBlur={handleCreateFolder}
@@ -134,7 +134,7 @@ export function FolderSection({ folder }: Props) {
                             value={renameValue}
                             onChange={(e) => setRenameValue(e.target.value)}
                             onKeyDown={(e) => {
-                                if (e.key === 'Enter') commitRename(folder.id)
+                                if (e.key === 'Enter') void commitRename(folder.id)
                                 if (e.key === 'Escape') cancelRename()
                             }}
                             onBlur={() => commitRename(folder.id)}

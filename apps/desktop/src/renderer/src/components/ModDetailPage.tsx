@@ -410,7 +410,7 @@ export function ModDetailPage({
     useEffect(() => {
         if (!isNexus) return
         let cancelled = false
-        api.isNexusSignedIn().then((signedIn) => {
+        void api.isNexusSignedIn().then((signedIn) => {
             if (!cancelled) setNexusSignedIn(signedIn)
         })
         const offSignedIn = api.onNexusOAuthSignedIn(() => {
@@ -515,7 +515,7 @@ export function ModDetailPage({
             return
         }
         if (download?.url && !download.download_url) {
-            api.openExternal(download.url)
+            void api.openExternal(download.url)
             return
         }
         // Dep check runs here, before FileSelectModal, because multi-file mods
@@ -666,7 +666,7 @@ export function ModDetailPage({
         if (!gamePath || loaderCheckKey === '') return
         let cancelled = false
         for (const id of loaderCheckKey.split(',')) {
-            api.checkLoader(id, activeGame, gamePath).then((v) => {
+            void api.checkLoader(id, activeGame, gamePath).then((v) => {
                 if (!cancelled) setLoaderFlag(id, v)
             })
         }

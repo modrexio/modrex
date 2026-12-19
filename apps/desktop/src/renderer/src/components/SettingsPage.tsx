@@ -182,7 +182,7 @@ export function SettingsPage({
         )
         // Not tied to sign-in state: this reflects a static OS fact, checked once
         // per session, so the warning below is accurate even for an existing session.
-        api.secretStoreAvailable().then((available) => {
+        void api.secretStoreAvailable().then((available) => {
             if (!cancelled) setSecretStoreAvailable(available)
         })
         const offSignedIn = api.onNexusOAuthSignedIn(() => {

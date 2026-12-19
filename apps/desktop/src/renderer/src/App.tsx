@@ -149,7 +149,7 @@ export default function App({ updated = null }: { updated?: UpdatedNotice | null
         undefined
     )
     useEffect(() => {
-        api.getAnalyticsConsent().then(setAnalyticsConsent)
+        void api.getAnalyticsConsent().then(setAnalyticsConsent)
     }, [])
     const handleAnalyticsConsent = useCallback((enabled: boolean) => {
         setAnalyticsConsent(enabled ? 'granted' : 'declined')

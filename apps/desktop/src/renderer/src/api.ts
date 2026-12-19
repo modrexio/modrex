@@ -274,7 +274,7 @@ function onEvent<T>(
 ): () => void {
     let unlistenFn: (() => void) | null = null
     let cancelled = false
-    listen<T>(eventName, (event) => callback(event.payload)).then((fn) => {
+    void listen<T>(eventName, (event) => callback(event.payload)).then((fn) => {
         if (cancelled) {
             fn()
             return
@@ -1240,7 +1240,7 @@ export const api = {
     ): () => void {
         let unlistenFn: (() => void) | null = null
         let cancelled = false
-        getCurrentWebview()
+        void getCurrentWebview()
             .onDragDropEvent((event) => {
                 const p = event.payload
                 callback({ type: p.type, paths: 'paths' in p ? p.paths : [] })
@@ -1305,7 +1305,7 @@ export const api = {
     onWindowResized(callback: () => void): () => void {
         let unlisten: (() => void) | null = null
         let cancelled = false
-        getCurrentWindow()
+        void getCurrentWindow()
             .onResized(() => callback())
             .then((fn) => {
                 if (cancelled) fn()

@@ -200,7 +200,7 @@ function NexusResults({
     useEffect(() => {
         if (!isActive) return
         let cancelled = false
-        api.isNexusSignedIn().then((isSignedIn) => {
+        void api.isNexusSignedIn().then((isSignedIn) => {
             if (!cancelled) setSignedIn(isSignedIn)
         })
         return () => {

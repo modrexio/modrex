@@ -63,9 +63,16 @@ export function useFolderActions(
             setRenamingFolderId(null)
             return
         }
-        await api.renameFolder(folderId, renameValue.trim(), gamePath, activeGame)
+        const name = renameValue.trim()
         setRenamingFolderId(null)
-        await onRefreshInstalled()
+        setFolderActionError(
+            await runBulkAction(
+                [folderId],
+                (id) => folders.find((f) => f.id === id)?.displayName ?? id,
+                (id) => api.renameFolder(id, name, gamePath, activeGame),
+                onRefreshInstalled
+            )
+        )
     }
 
     function cancelRename() {
@@ -114,9 +121,17 @@ export function useFolderActions(
             cancelCreateFolder()
             return
         }
-        await api.createFolder(newFolderName.trim(), creatingFolderParentId, gamePath, activeGame)
         cancelCreateFolder()
-        await onRefreshInstalled()
+        setFolderActionError(
+            await runBulkAction(
+                [newFolderName.trim()],
+                (name) => name,
+                async (name) => {
+                    await api.createFolder(name, creatingFolderParentId, gamePath, activeGame)
+                },
+                onRefreshInstalled
+            )
+        )
     }
 
     function toggleCollapse(folderId: string) {

@@ -45,8 +45,8 @@
         "test:preview": "bun scripts/preview-fixtures.mts && bun test --parallel --isolate=modules --environment happy-dom --preload ./test-setup.ts --preload ./test-preview-setup.ts --timeout 20000 ./src/renderer/preview",
         "format": "bun fmt --no-script",
         "format:check": "bun fmt --no-script --check",
-        "lint": "bun lint --no-script src/renderer/src src/renderer/preview scripts/*.mts",
-        "lint:fix": "bun lint --no-script src/renderer/src src/renderer/preview scripts/*.mts --fix",
+        "lint": "bun lint --no-script --type-aware src/renderer/src src/renderer/preview scripts/*.mts",
+        "lint:fix": "bun lint --no-script --type-aware src/renderer/src src/renderer/preview scripts/*.mts --fix",
         "generate-licenses": "bun scripts/generate-licenses.mts",
         "typecheck:renderer": "bun scripts/preview-fixtures.mts && bun check",
         "typecheck:config": "bun check -p tsconfig.config.json"

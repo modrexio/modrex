@@ -143,7 +143,7 @@ export function DepsWarningModal({
 
     useEffect(() => {
         if (gameId !== 'pd2' || !gamePath) return
-        api.isPd2Diesel3(gamePath).then(setIsBltUnsupported)
+        void api.isPd2Diesel3(gamePath).then(setIsBltUnsupported)
     }, [gameId, gamePath])
 
     async function handleInstallLoader(loaderModId: number | null) {
@@ -164,7 +164,7 @@ export function DepsWarningModal({
         try {
             const fullMod = await getCachedMod(dep.mod.id)
             if (fullMod.download?.url && !fullMod.download.download_url) {
-                api.openExternal(fullMod.download.url)
+                void api.openExternal(fullMod.download.url)
                 return
             }
             const outcome = await api.installMod(dep.mod.id, gamePath, gameId)

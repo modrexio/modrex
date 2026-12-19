@@ -262,7 +262,7 @@ export function BrowsePage({
         // SuperBLT is excluded: it has no mod page, so no browse card can show its state.
         for (const loader of loadersForGame(activeGame)) {
             if (loader.modworkshopIds.length === 0) continue
-            api.checkLoader(loader.id, activeGame, gamePath).then((v) => {
+            void api.checkLoader(loader.id, activeGame, gamePath).then((v) => {
                 if (!cancelled) setLoaderFlag(loader.id, v)
             })
         }
@@ -373,7 +373,7 @@ export function BrowsePage({
         if (debounceRef.current) clearTimeout(debounceRef.current)
         debounceRef.current = setTimeout(
             () => {
-                fetchMods(page, query, categoryId, sort, includeTags, excludeTags)
+                void fetchMods(page, query, categoryId, sort, includeTags, excludeTags)
             },
             query ? 400 : 0
         )
@@ -407,7 +407,7 @@ export function BrowsePage({
     const handlePrefetch = useCallback((modId: number) => {
         if (prefetchTimerRef.current) clearTimeout(prefetchTimerRef.current)
         prefetchTimerRef.current = setTimeout(() => {
-            waitForForegroundClear().then(() => {
+            void waitForForegroundClear().then(() => {
                 getCachedMod(modId).catch(() => {})
                 getCachedModFiles(modId).catch(() => {})
                 getCachedModLinks(modId).catch(() => {})
@@ -467,7 +467,7 @@ export function BrowsePage({
                     return
                 }
                 if (fullMod.download?.url && !fullMod.download.download_url) {
-                    api.openExternal(fullMod.download.url)
+                    void api.openExternal(fullMod.download.url)
                     return
                 }
                 // Dep check runs here, before FileSelectModal, because multi-file mods

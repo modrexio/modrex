@@ -85,7 +85,7 @@ export function StorageSettings() {
     }, [])
 
     useEffect(() => {
-        refreshUsage()
+        void refreshUsage()
     }, [refreshUsage])
 
     const clearOne = useCallback(

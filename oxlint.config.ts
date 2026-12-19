@@ -46,6 +46,10 @@ export default {
         // An options object turns off the default exemption for underscore names, which ESLint
         // never had.
         'typescript/no-unused-vars': ['error', {}],
+        // The desktop lint runs with --type-aware for no-floating-promises. Every method passed
+        // around detached, such as api.pickEngineIni, comes from an object literal that never
+        // reads this, so unbound-method reports only false positives.
+        'typescript/unbound-method': 'off',
     },
     overrides: [
         {
@@ -136,6 +140,12 @@ export default {
                     },
                 ],
             },
+        },
+        {
+            // bun-types declares vi.mock as returning a promise, so every module mock in a test
+            // would read as a floating promise. The rule covers app code only.
+            files: ['apps/desktop/src/renderer/{src,preview}/**/*.test.{ts,tsx}'],
+            rules: { 'typescript/no-floating-promises': 'off' },
         },
     ],
 }
