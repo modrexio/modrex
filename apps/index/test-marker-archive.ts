@@ -6,8 +6,11 @@ import AdmZip from 'adm-zip'
 import { strict as assert } from 'node:assert'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { storedZip, unicodePathField } from './zip-fixture.js'
@@ -22,6 +25,7 @@ if (!guardedPass) process.env.MODREX_INDEX_ALLOW_LOOPBACK_FETCH = '1'
 const {
     assertFetchableUrl,
     extractMarkerEntry,
+    extractPdmodEntry,
     isTransientStatus,
     TransientFetchError,
     UnusableDownloadError,
@@ -98,6 +102,34 @@ const nameArchives: Record<string, Buffer> = {
     ]),
 }
 
+// A .pdmod shaped like the PDTH packages ModWorkshop serves: an AES zip whose manifest names game
+// assets by lookup8 hash. The desktop writes both replacements and identifies the one whose path
+// sorts first by bytes, team_health.texture, which locale order puts second.
+function pdmodArchive(): Buffer {
+    const directory = mkdtempSync(join(tmpdir(), 'modrex-pdmod-fixture-'))
+    try {
+        const item = (path: string, file: string) =>
+            `{"BundleExtension": 6010301439398271884, "BundleLanguage": 0, "BundlePath": ${path}, ` +
+            `"ReplacementType": 0, "IsLanguageSpecific": false, "ReplacementFile": "${file}"}`
+        writeFileSync(
+            join(directory, 'pdmod.json'),
+            `{"ItemQueue": [${item('877343549451013050', '145.texture')}, ` +
+                `${item('12667403978799424561', 'plain.texture')}]}`
+        )
+        writeFileSync(join(directory, '145.texture'), 'team_health_145\n')
+        writeFileSync(join(directory, 'plain.texture'), 'team_health\n')
+        execFileSync(
+            '7z',
+            ['a', '-tzip', `-p0$45'5))66S2ixF51a<6}L2UK`, '-mem=AES256', 'mod.pdmod', '*'],
+            { cwd: directory, stdio: 'ignore' }
+        )
+        return readFileSync(join(directory, 'mod.pdmod'))
+    } finally {
+        rmSync(directory, { recursive: true, force: true })
+    }
+}
+const pdmod = pdmodArchive()
+
 function serveRanged(
     request: { method?: string; headers: { range?: string } },
     response: import('node:http').ServerResponse,
@@ -127,6 +159,11 @@ const server = createServer((request, response) => {
 
     if (path === '/ranged.zip') {
         serveRanged(request, response, archive)
+        return
+    }
+
+    if (path === '/team-health.pdmod') {
+        serveRanged(request, response, pdmod)
         return
     }
 
@@ -282,6 +319,15 @@ try {
             )
         }
     }
+
+    assert.deepEqual(
+        await extractPdmodEntry(url('/team-health.pdmod')),
+        {
+            sha256: createHash('sha256').update('team_health\n').digest('hex'),
+            entryName: 'guis/textures/team_health.texture',
+        },
+        'a .pdmod hashes the replacement whose path sorts first by bytes, as the desktop does'
+    )
 
     assert.equal(
         await extractMarkerEntry(url('/generated.html'), null),

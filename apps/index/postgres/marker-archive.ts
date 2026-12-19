@@ -602,7 +602,7 @@ export async function extractPdmodEntry(url: string): Promise<ContentEntry | nul
             return path && extension
                 ? [{ path: `${path}.${extension}`, replacement: item.ReplacementFile }]
                 : []
-        }).sort((left, right) => left.path.localeCompare(right.path))
+        }).sort((left, right) => compareBytes(left.path, right.path))
         const first = replacements[0]
         if (!first) return null
         const replacementPath = join(output, first.replacement)

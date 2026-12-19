@@ -1774,4 +1774,85 @@ const blankMovie = { kind: 'movie', byteLength: 64 } as const
     await pg.close()
 }
 
+{
+    // A .pdmod pick taken in locale order. Migration 011 sends every settled .pdmod download,
+    // named by media type or by URL, back to pending and leaves everything else alone.
+    const { pg, db } = await unrealCatalog(10)
+    const settledAt = new Date('2099-01-01T00:00:00.000Z')
+    const settled = [
+        ['50', 1, 'pdmod', 'https://storage.test/file-1.pdmod', 'complete'],
+        ['51', 2, null, 'https://storage.test/Mod.PDMOD?token=1', 'complete'],
+        ['52', 3, 'zip', 'https://storage.test/file-3.zip', 'complete'],
+        ['53', 4, 'pdmod', 'https://storage.test/file-4.pdmod', 'empty'],
+        ['54', 5, 'pdmod', 'https://storage.test/file-5.pdmod', 'complete'],
+    ] as const
+    for (const [remoteId, downloadId, mediaType, url, status] of settled) {
+        const listing = unrealListing('3', remoteId, `Mod ${remoteId}`, settledAt)
+        await pg.query(
+            `INSERT INTO mod_listings (source_id, remote_id, name, version, has_download,
+                bumped_at, updated_at, download_id, download_type)
+             VALUES ($1,$2,$3,'1',TRUE,$4,$4,NULL,NULL)`,
+            [listing.source_id, listing.remote_id, listing.name, listing.updated_at]
+        )
+        const state = await registerDownloadable(
+            db,
+            listing,
+            {
+                policy: MARKER_EXTRACTION_POLICY,
+                kind: 'file',
+                remoteId: downloadId,
+                url,
+                version: '1',
+                objectKey: `object-${downloadId}`,
+                size: 1024,
+                mediaType,
+                sourceFilename: null,
+            },
+            settledAt
+        )
+        const entries =
+            status === 'complete'
+                ? [
+                      {
+                          sha256: `old-${downloadId}`,
+                          entryName: 'guis/textures/team_health_145.texture',
+                      },
+                  ]
+                : []
+        await settleDownloadable(db, listing, state, status, entries, settledAt)
+        await finishDiscovery(db, listing, [], true, settledAt)
+    }
+    await pg.exec(
+        "UPDATE remote_downloadables SET retired_at='2099-01-01T00:00:00.000Z' WHERE remote_id=5"
+    )
+    const observationsBefore = (await pg.query('SELECT * FROM downloadable_observations')).rows
+
+    assert.equal(migrations[10]!.version, '011_reopen_pdmod_picks')
+    for (const statement of migrations[10]!.statements) await pg.exec(statement)
+    assert.deepEqual(
+        Object.fromEntries(
+            (
+                await pg.query<{ remote_id: string; status: string }>(
+                    'SELECT remote_id::TEXT, status FROM remote_downloadables'
+                )
+            ).rows.map((row) => [row.remote_id, row.status])
+        ),
+        { 1: 'pending', 2: 'pending', 3: 'complete', 4: 'empty', 5: 'complete' },
+        'only settled, active .pdmod downloads reopen, by media type or by URL'
+    )
+    assert.deepEqual(
+        (await pg.query('SELECT * FROM downloadable_observations')).rows,
+        observationsBefore,
+        'reopening deletes and rewrites no observation'
+    )
+    assert.deepEqual(
+        (await selectContentListings(db, 'pd2', 10, new Date('2099-01-01T01:00:00.000Z')))
+            .map((listing) => listing.remote_id)
+            .sort(),
+        ['50', '51'],
+        'a reopened .pdmod download makes its listing due'
+    )
+    await pg.close()
+}
+
 console.log('Postgres metadata architecture tests passed')
