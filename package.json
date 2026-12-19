@@ -3,7 +3,7 @@
     "version": "0.17.0",
     "private": true,
     "type": "module",
-    "packageManager": "bun@1.4.4",
+    "packageManager": "bun@1.5.0",
     "scripts": {
         "dev": "bun run --cwd apps/desktop dev",
         "dev-renderer": "bun run --cwd apps/desktop dev-renderer",
@@ -60,7 +60,7 @@
         "site:format:check": "bun run --cwd apps/site format:check",
         "site:checks": "bun run site:typecheck && bun run site:typecheck:functions && bun run site:check-legal-dates && bun run site:lint && bun run site:format:check && bun run site:test && bun run site:build",
         "index:build": "bun run --cwd apps/index build-index",
-        "index:test": "bun run --cwd apps/index test:export-determinism && bun run --cwd apps/index test:snapshot-delta && bun run --cwd apps/index test:game-schedule && bun run --cwd apps/index test:marker-contract && bun run --cwd apps/index test:marker-archive && bun run --cwd apps/index test:process-failure && bun run --cwd apps/index test:postgres-architecture && bun run --cwd apps/index test:postgres-queries && bun run --cwd apps/index test:staged-rebuild && bun run --cwd apps/index test:unreal-resources",
+        "index:test": "bun run --cwd apps/index --parallel test:export-determinism test:snapshot-delta test:game-schedule test:marker-contract test:marker-archive test:process-failure test:postgres-architecture test:postgres-queries test:staged-rebuild test:unreal-resources",
         "index:typecheck": "bun check -p apps/index/tsconfig.json",
         "prepare": "husky"
     },
@@ -68,7 +68,7 @@
         "@commitlint/cli": "21.3.0",
         "@commitlint/config-conventional": "21.3.0",
         "@commitlint/types": "21.3.0",
-        "@types/bun": "^1.4.5",
+        "@types/bun": "^1.5.0",
         "husky": "^9.1.7",
         "typescript": "7.0.2"
     },

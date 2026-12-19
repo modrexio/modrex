@@ -11,7 +11,7 @@ bun run build        # Local production build, unsigned (tauri.local.conf.json d
 bun build:signed # CI production build with Authenticode signing — on Windows it requires the AZURE_* secrets read by src-tauri/scripts/sign-windows.ps1 (desktop-build.yml only). Updater signatures are made afterwards in their own step, so the build never holds TAURI_SIGNING_PRIVATE_KEY
 bun dist:win     # Same as build but with explicit --target x86_64-pc-windows-msvc
 bun dist:linux   # Package Linux AppImage + .deb (unsigned, like build)
-bun typecheck    # Type-check the renderer, the Vite, Vitest and oxlint configs, and scripts/; the renderer config loads no Node or Bun types, so webview code cannot import them
+bun typecheck    # Type-check the renderer, the Vite config, the test preloads, and scripts/; the renderer config loads no Node or Bun types, so webview code cannot import them
 bun check-version # Verify package, Tauri, Cargo, and lockfile versions agree
 bun check-commands # Verify api.ts uses every command registered in collect_commands! in lib.rs, that the generated bindings are not stale, and that the invoke API stays api.ts-only (also runs in pre-commit and CI)
 bun check-csp    # Verify csp and devCsp in tauri.conf.json agree on all external origins (also runs in pre-commit and CI)
@@ -20,10 +20,10 @@ bun check-i18n   # Validate each locale's translated subset and {var} interpolat
 bun checks       # Run the full CI gate locally: all check-* scripts, format:check, lint, typecheck, tests
 bun format       # Format all files
 bun format:check # Check formatting without writing
-bun lint         # oxlint on renderer source and scripts
-bun lint:fix     # oxlint with auto-fix
-bun run test         # Run all tests: Rust (cargo test) then renderer (vitest)
-bun test:renderer # Run only renderer TypeScript tests (vitest)
+bun lint         # bun lint on renderer source and scripts, configured by oxlint.config.ts at the repository root
+bun lint:fix     # bun lint with auto-fix
+bun run test         # Run all tests: script tests, Rust (cargo test), renderer and preview (bun test)
+bun test:renderer # Run only renderer TypeScript tests (bun test)
 cd src-tauri && cargo test --test export_preview_fixtures -- --ignored # Export live ModWorkshop data locally, or to PREVIEW_FIXTURES_DIR when set
 bun generate-licenses # Regenerate THIRD_PARTY_LICENSES.md (run after adding/updating deps)
 cargo clippy      # Rust lints (run from src-tauri/); the tree is clippy-clean and CI enforces it with -D warnings — any warning is signal. Deliberate exceptions carry #[allow] at the site (too_many_arguments on the four archive-install commands, dead_code on the unwired ue4ss_modstxt read helpers)

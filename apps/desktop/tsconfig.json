@@ -8,7 +8,7 @@
         "jsx": "react-jsx",
         "skipLibCheck": true,
         "incremental": true,
-        "types": ["vite-plugin-svgr/client"],
+        "types": ["vite-plugin-svgr/client", "bun-types/vitest"],
         "resolveJsonModule": true,
         "noEmit": true,
         "allowImportingTsExtensions": true

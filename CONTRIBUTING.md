@@ -33,7 +33,7 @@ Scripts run as `bun <script>`, except `bun run build` and `bun run test`: plain 
 Bun runs the fast default checks for the desktop, index and repository tooling. Microsoft
 TypeScript 7 is installed alongside it for direct compiler checks and its native language server.
 Installing TypeScript 7 does not change Bun's checker. The site keeps TypeScript 6 for Astro
-checking and its ESLint plugins. Each workspace resolves its own compiler dependency.
+checking. Each workspace resolves its own compiler dependency.
 
 TypeScript 7 includes a native language server. In VS Code, use the
 [TypeScript 7 extension](https://marketplace.visualstudio.com/items?itemName=TypeScriptTeam.native-preview)
@@ -52,7 +52,7 @@ Tauri v2 · React · Tailwind CSS · Lucide · TypeScript
 Pre-commit hooks run automatically via Husky:
 
 - **`bun format:check`** - run `bun format` to fix formatting failures
-- **`oxlint`** (ESLint for `apps/site`) - run `bun lint:fix` to fix lint failures
+- **`bun lint`** - run `bun lint:fix` to fix lint failures
 - **`check-commands`** - see Backend commands below
 - **`commitlint`** - enforces the commit message format (see Commit style below)
 

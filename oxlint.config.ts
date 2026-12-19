@@ -1,5 +1,3 @@
-import { defineConfig } from 'oxlint'
-
 // Hardcoded Tailwind color utilities (e.g. bg-red-500). The project uses only the semantic
 // tokens defined in index.css's @theme block (surface, accent, danger and so on). Matches a
 // known utility prefix plus color family plus shade, scoped to className attributes below so
@@ -16,11 +14,11 @@ function motionClassSelector(pattern: string) {
     )
 }
 
-// The rules below match eslint:recommended, typescript-eslint's recommended set and the
-// renderer's react-hooks recommended set. Oxlint's
-// correctness category stays on as well. Its parser already rejects legacy octal literals, which
-// covers no-octal.
-export default defineConfig({
+// bun lint reads this file in oxlint's config format for the desktop app and the site. The rules
+// below match eslint:recommended, typescript-eslint's recommended set and the renderer's
+// react-hooks recommended set. The correctness category stays on as well. The parser already
+// rejects legacy octal literals, which covers no-octal.
+export default {
     plugins: ['eslint', 'typescript'],
     categories: { correctness: 'error' },
     rules: {
@@ -45,21 +43,23 @@ export default defineConfig({
         'typescript/no-unnecessary-type-constraint': 'error',
         'typescript/no-unsafe-function-type': 'error',
         'typescript/no-unused-expressions': 'error',
-        // An options object turns off oxlint's default exemption for underscore names, which
-        // ESLint never had.
+        // An options object turns off the default exemption for underscore names, which ESLint
+        // never had.
         'typescript/no-unused-vars': ['error', {}],
     },
     overrides: [
         {
-            files: ['scripts/**/*.mts'],
+            // The site exempts underscore-prefixed arguments.
+            files: ['apps/site/**'],
+            rules: { 'typescript/no-unused-vars': ['error', { argsIgnorePattern: '^_' }] },
+        },
+        {
+            files: ['apps/desktop/scripts/**/*.mts'],
             env: { node: true },
         },
         {
-            files: ['src/renderer/{src,preview}/**/*.{ts,tsx}'],
+            files: ['apps/desktop/src/renderer/{src,preview}/**/*.{ts,tsx}'],
             plugins: ['eslint', 'typescript', 'react'],
-            // Oxlint has no native no-restricted-syntax, so ESLint's own rule runs as a JS
-            // plugin. Disable comments must name it eslint-js/no-restricted-syntax.
-            jsPlugins: [{ name: 'eslint-js', specifier: 'oxlint-plugin-eslint' }],
             env: { browser: true },
             rules: {
                 'react/rules-of-hooks': 'error',
@@ -78,7 +78,7 @@ export default defineConfig({
                 'react/set-state-in-effect': 'off',
                 // Codified project invariants (see AGENTS.md). The codebase is clean against
                 // all of these today; these rules keep it that way.
-                'eslint-js/no-restricted-syntax': [
+                'eslint/no-restricted-syntax': [
                     'error',
                     {
                         selector:
@@ -138,4 +138,4 @@ export default defineConfig({
             },
         },
     ],
-})
+}

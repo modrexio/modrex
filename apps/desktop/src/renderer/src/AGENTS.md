@@ -109,7 +109,7 @@ English lacks it too.
 `GameWorkspace`'s page containers — switching language remounts translated content so every
 `t()` call re-evaluates, while application state, workspace navigation and data
 subscriptions live above the remounted subtree and survive it. Module-scope `t()` calls are
-blocked by an oxlint rule (`oxlint.config.ts`) since they'd freeze at import time and never
+blocked by a lint rule (`oxlint.config.ts` at the repository root) since they'd freeze at import time and never
 react to a switch — call `t()` inside a component, typically via `useMemo`. `bun check-i18n`
 validates translated keys and interpolation parameters against English; the translation
 workflow itself is described in `apps/desktop/AGENTS.md`.
@@ -137,4 +137,4 @@ Icons: `lucide-react`. Platform SVGs (Steam, Epic, Xbox, Windows, Linux) live in
 
 ### Tests
 
-Renderer tests use Vitest (`bun test:renderer`). The default environment is `node` (`vitest.config.ts`, matching `src/**/*.test.{ts,tsx}`) — pure-logic test files need no browser APIs. A component test opts into `happy-dom` with a per-file `// @vitest-environment happy-dom` pragma rather than switching the global default, so the rest of the suite stays on the faster `node` environment; `@testing-library/react` is the render harness for those.
+Renderer tests are written against the Vitest API and run on `bun test` (`bun test:renderer`), which provides `vitest` as a built-in module and gives every file its own window with `--parallel`. The default environment is `node` — pure-logic test files need no browser APIs. A component test opts into `happy-dom` with a per-file `// @vitest-environment happy-dom` pragma rather than switching the global default, so the rest of the suite stays on the faster `node` environment; `@testing-library/react` is the render harness for those. `test-setup.ts` stops happy-dom from loading iframes, scripts and stylesheets, so tests never reach the network. The preview tests (`bun test:preview`) also load `test-preview-setup.ts`, which takes the Tauri shims and the translation coverage transform from `renderer-plugins.ts`, the module `vite.config.ts` uses for the same job.

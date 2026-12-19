@@ -68,7 +68,7 @@ test('the nightly gate opens while a saved locale loads and the first render wai
     localStorage.setItem('modrex:locale', 'de')
     let finishLocale!: () => void
     const pending = new Promise<void>((resolve) => (finishLocale = resolve))
-    vi.doMock('./i18n/de.json', async (importOriginal) => {
+    vi.doMock('./i18n/de.json', async (importOriginal: <M>() => Promise<M>) => {
         await pending
         return importOriginal()
     })
