@@ -54,7 +54,7 @@ Pre-commit hooks run automatically via Husky:
 - **`bun format:check`** - run `bun format` to fix formatting failures
 - **`bun lint`** - run `bun lint:fix` to fix lint failures
 - **`check-commands`** - see Backend commands below
-- **`commitlint`** - enforces the commit message format (see Commit style below)
+- **`commit-msg`** - enforces the commit message format (see Commit style below)
 
 When a desktop dependency file is staged, the hook also regenerates
 `apps/desktop/THIRD_PARTY_LICENSES.md` and

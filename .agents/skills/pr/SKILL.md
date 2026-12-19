@@ -11,7 +11,7 @@ approves the exact title, body and labels.
 ## Title
 
 PRs are squash-merged, so the title becomes the commit on `main`. Follow
-[`commitlint.config.ts`](../../../commitlint.config.ts) and keep it short enough that the
+[`.husky/commit-msg.mts`](../../../.husky/commit-msg.mts) and keep it short enough that the
 appended ` (#N)` stays within 72 characters.
 
 ## Body
