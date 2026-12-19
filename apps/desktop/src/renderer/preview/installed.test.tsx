@@ -209,7 +209,7 @@ test('Manage Files opens for the group and lists both installed files', async ()
 
 test('only renders rows whose metadata, loading state or drop indicator changes', async () => {
     const rendered: string[] = []
-    vi.doMock('../src/components/InstalledModItem', async (importOriginal) => {
+    vi.doMock('../src/components/InstalledModItem', async (importOriginal: <M>() => Promise<M>) => {
         const { InstalledModItem } =
             await importOriginal<typeof import('../src/components/InstalledModItem')>()
         return {

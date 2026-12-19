@@ -149,7 +149,7 @@ test('splash phases and the skip timer run while saved language labels load', as
     vi.resetModules()
     let finishLocale!: () => void
     const pending = new Promise<void>((resolve) => (finishLocale = resolve))
-    vi.doMock('./i18n/de.json', async (importOriginal) => {
+    vi.doMock('./i18n/de.json', async (importOriginal: <M>() => Promise<M>) => {
         await pending
         return importOriginal()
     })
@@ -191,7 +191,7 @@ test('the error message and recovery button use English while the saved locale l
     vi.resetModules()
     let finishLocale!: () => void
     const pending = new Promise<void>((resolve) => (finishLocale = resolve))
-    vi.doMock('./i18n/de.json', async (importOriginal) => {
+    vi.doMock('./i18n/de.json', async (importOriginal: <M>() => Promise<M>) => {
         await pending
         return importOriginal()
     })

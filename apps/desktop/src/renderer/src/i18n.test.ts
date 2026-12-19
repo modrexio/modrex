@@ -22,7 +22,7 @@ async function loadModule() {
 }
 
 async function loadTargetBundle(bundle: Record<string, unknown>) {
-    vi.doMock('./locales', async (importOriginal) => {
+    vi.doMock('./locales', async (importOriginal: <M>() => Promise<M>) => {
         const actual = await importOriginal<typeof import('./locales')>()
         return {
             ...actual,
@@ -217,7 +217,7 @@ describe('locale store', () => {
         const paths = Object.keys(import.meta.glob('./i18n/*.json'))
         const loaded = vi.fn()
         for (const path of paths) {
-            vi.doMock(path, (importOriginal) => {
+            vi.doMock(path, (importOriginal: <M>() => Promise<M>) => {
                 loaded(path)
                 return importOriginal()
             })
@@ -237,7 +237,7 @@ describe('locale store', () => {
         const german = new Promise<Record<string, unknown>>((resolve) => {
             finishGerman = () => resolve({ common: { install: 'Installieren' } })
         })
-        vi.doMock('./locales', async (importOriginal) => {
+        vi.doMock('./locales', async (importOriginal: <M>() => Promise<M>) => {
             const actual = await importOriginal<typeof import('./locales')>()
             return {
                 ...actual,

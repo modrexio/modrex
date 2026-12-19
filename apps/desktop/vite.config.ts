@@ -2,56 +2,38 @@ import { defineConfig, normalizePath } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import svgr from 'vite-plugin-svgr'
-import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Plugin } from 'vite'
 import pkg from './package.json' with { type: 'json' }
 import {
-    sourceTranslationCoverage,
-    translationCoverage,
-    type TranslationBundle,
-} from './src/renderer/src/translationStatus.ts'
+    bindingsPath,
+    englishLocalePath,
+    previewBindingsPath,
+    previewDir,
+    previewShims,
+    translationCoverageModule,
+    translationCoverageQuery,
+} from './renderer-plugins.ts'
 
 const startupIconPath = fileURLToPath(new URL('./assets/icon.png', import.meta.url)).replaceAll(
     '\\',
     '/'
 )
 
-const previewDir = normalizePath(resolve(import.meta.dirname, 'src/renderer/preview'))
-const bindingsPath = normalizePath(resolve(import.meta.dirname, 'src/shared/bindings.ts'))
-const englishLocalePath = normalizePath(
-    resolve(import.meta.dirname, 'src/renderer/src/i18n/en.json')
-)
+const previewRoot = normalizePath(previewDir)
+const realBindings = normalizePath(bindingsPath)
 
 function translationCoveragePlugin(): Plugin {
-    const query = '?translation-coverage'
     return {
         name: 'translation-coverage',
         enforce: 'pre',
-        async transform(code, id) {
-            if (!id.endsWith(`.json${query}`)) return
-            const file = id.slice(0, -query.length)
-            const bundle = JSON.parse(code) as TranslationBundle
-            if (file === englishLocalePath) {
-                return `export default ${JSON.stringify(sourceTranslationCoverage(bundle))}`
-            }
-
+        transform(code, id) {
+            if (!id.endsWith(`.json${translationCoverageQuery}`)) return
             this.addWatchFile(englishLocalePath)
-            const source = JSON.parse(
-                await readFile(englishLocalePath, 'utf8')
-            ) as TranslationBundle
-            return `export default ${JSON.stringify(translationCoverage(source, bundle))}`
+            return translationCoverageModule(id.slice(0, -translationCoverageQuery.length), code)
         },
     }
-}
-
-const previewShims: Record<string, string> = {
-    '@tauri-apps/api/core': 'tauri/core.ts',
-    '@tauri-apps/api/event': 'tauri/event.ts',
-    '@tauri-apps/api/window': 'tauri/window.ts',
-    '@tauri-apps/api/webview': 'tauri/webview.ts',
-    '@tauri-apps/plugin-log': 'tauri/log.ts',
 }
 
 // The preview's own files keep the real bindings, since the mock command table wraps them.
@@ -71,14 +53,11 @@ function previewBackend(): Plugin {
         },
         async resolveId(source, importer, options) {
             const shim = previewShims[source]
-            if (shim) return normalizePath(resolve(previewDir, shim))
-            if (importer && normalizePath(importer).startsWith(previewDir)) return null
-            // Vitest's module cache refetches modules by resolved URL with index.html as the
-            // importer. Swapping that URL would hand the preview commands their own module.
-            if (source.startsWith('/')) return null
+            if (shim) return normalizePath(shim)
+            if (importer && normalizePath(importer).startsWith(previewRoot)) return null
             const resolved = await this.resolve(source, importer, { ...options, skipSelf: true })
-            if (resolved && normalizePath(resolved.id) === bindingsPath) {
-                return normalizePath(resolve(previewDir, 'bindings.ts'))
+            if (resolved && normalizePath(resolved.id) === realBindings) {
+                return normalizePath(previewBindingsPath)
             }
             return resolved
         },

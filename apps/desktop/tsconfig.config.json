@@ -13,8 +13,9 @@
     },
     "include": [
         "vite.config.ts",
-        "vitest.config.ts",
-        "vitest.preview.config.ts",
+        "renderer-plugins.ts",
+        "test-setup.ts",
+        "test-preview-setup.ts",
         "oxlint.config.ts"
     ]
 }
