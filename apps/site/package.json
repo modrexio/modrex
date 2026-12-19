@@ -9,7 +9,7 @@
         "build-socials": "astro build --root socials",
         "preview": "astro preview",
         "typecheck": "astro check",
-        "typecheck:functions": "tsc -p functions/tsconfig.json",
+        "typecheck:functions": "bun check -p functions/tsconfig.json",
         "check-legal-dates": "bun scripts/check-legal-dates.mts",
         "test": "bun test --watch functions src scripts",
         "test:run": "bun test functions src scripts",
