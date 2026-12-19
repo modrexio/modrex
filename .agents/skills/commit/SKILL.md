@@ -9,7 +9,7 @@ Run `git diff HEAD` and `git status`, then propose a commit message.
 
 ## Format
 
-Read [`commitlint.config.ts`](../../../commitlint.config.ts) for the enforced format rules. Follow them exactly.
+Read [`.husky/commit-msg.mts`](../../../.husky/commit-msg.mts) for the enforced format rules. Follow them exactly.
 
 Keep the subject short and imperative. Do not add a body unless the change is genuinely complex.
 
