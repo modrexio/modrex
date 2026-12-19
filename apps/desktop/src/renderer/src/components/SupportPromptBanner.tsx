@@ -17,7 +17,7 @@ export function SupportPromptBanner({ onClose }: { onClose: () => void }) {
                     variant="accent"
                     size="sm"
                     onClick={() => {
-                        api.openExternal(GITHUB_URL)
+                        void api.openExternal(GITHUB_URL)
                         onClose()
                     }}
                 >

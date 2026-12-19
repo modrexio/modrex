@@ -22,7 +22,7 @@ export class ErrorBoundary extends Component<Props, State> {
     }
 
     componentDidCatch(error: Error, info: { componentStack: string }) {
-        logError(`React error: ${error.message}\n${info.componentStack}`)
+        void logError(`React error: ${error.message}\n${info.componentStack}`)
     }
 
     render() {

@@ -13,11 +13,14 @@ initAccentColor()
 initCornerScale()
 
 window.onerror = (_msg, _src, _line, _col, err) => {
-    logError(`Uncaught error: ${err?.stack ?? err}`)
+    void logError(`Uncaught error: ${err?.stack ?? err}`)
 }
 
 window.onunhandledrejection = (event) => {
-    logError(`Unhandled rejection: ${event.reason?.stack ?? event.reason}`)
+    // A failed log call rejects too, and left unhandled it would come straight back here.
+    logError(`Unhandled rejection: ${event.reason?.stack ?? event.reason}`).catch((logFailure) =>
+        console.error('Logging an unhandled rejection failed', logFailure, event.reason)
+    )
 }
 
 const localeReady = initializeLocale()

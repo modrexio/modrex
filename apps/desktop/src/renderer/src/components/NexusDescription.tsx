@@ -92,7 +92,7 @@ function NexusAnchor({ href, children }: { href: string; children: ReactNode }) 
                 if (modId !== null && onOpenDetail) {
                     onOpenDetail(modId)
                 } else {
-                    api.openExternal(href)
+                    void api.openExternal(href)
                 }
             }}
             className="text-accent-bright underline cursor-pointer"
@@ -433,9 +433,9 @@ function stripRedundantBreaks(nodes: ReactNode[]): ReactNode[] {
 }
 
 function stripTrailingBreaks(nodes: ReactNode[]): ReactNode[] {
-    const result = [...nodes]
-    while (isBr(result.at(-1))) result.pop()
-    return result
+    let end = nodes.length
+    while (end > 0 && isBr(nodes[end - 1])) end--
+    return nodes.slice(0, end)
 }
 
 const TABLE_PARTS = new Set(['table', 'thead', 'tbody', 'tfoot', 'tr'])

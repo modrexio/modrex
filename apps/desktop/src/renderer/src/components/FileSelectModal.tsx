@@ -90,7 +90,7 @@ export function FileSelectModal({
             setShowFormatWarning(true)
             return
         }
-        doInstallSelected()
+        void doInstallSelected()
     }
 
     async function doInstallSelected() {
@@ -208,7 +208,7 @@ export function FileSelectModal({
                 <NonPakConfirmModal
                     onConfirm={() => {
                         setShowFormatWarning(false)
-                        doInstallSelected()
+                        void doInstallSelected()
                     }}
                     onCancel={() => setShowFormatWarning(false)}
                 />

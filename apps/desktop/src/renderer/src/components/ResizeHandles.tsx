@@ -24,7 +24,7 @@ export function ResizeHandles() {
             api.windowIsMaximized().then((m) => {
                 if (!disposed) setMaximized(m)
             })
-        sync()
+        void sync()
         const off = api.onWindowResized(sync)
         return () => {
             disposed = true
@@ -44,7 +44,7 @@ export function ResizeHandles() {
                     onMouseDown={(e) => {
                         if (e.button !== 0) return
                         e.preventDefault()
-                        api.windowStartResizeDragging(direction)
+                        void api.windowStartResizeDragging(direction)
                     }}
                 />
             ))}

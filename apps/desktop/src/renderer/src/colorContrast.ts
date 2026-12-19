@@ -1,5 +1,5 @@
 function luminance(hex: string) {
-    const full = hex.length === 3 ? [...hex].map((c) => c + c).join('') : hex
+    const full = hex.length === 3 ? hex.replace(/./g, '$&$&') : hex
     const channel = (i: number) => {
         const v = parseInt(full.slice(i, i + 2), 16) / 255
         return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4

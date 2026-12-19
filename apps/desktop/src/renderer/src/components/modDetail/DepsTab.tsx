@@ -56,7 +56,7 @@ export function DepsTab({
     const [bltDiesel3, setBltDiesel3] = useState(false)
     useEffect(() => {
         if (activeGame !== 'pd2' || !gamePath) return
-        api.isPd2Diesel3(gamePath).then(setBltDiesel3)
+        void api.isPd2Diesel3(gamePath).then(setBltDiesel3)
     }, [activeGame, gamePath])
 
     return (
@@ -352,7 +352,7 @@ function DepRow({
                 <button
                     onClick={(e) => {
                         e.stopPropagation()
-                        api.openExternal(`https://modworkshop.net/mod/${mod.id}`)
+                        void api.openExternal(`https://modworkshop.net/mod/${mod.id}`)
                     }}
                     className="p-1.5 rounded text-text-subtle hover:text-text hover:bg-surface-active transition-colors shrink-0"
                 >
