@@ -13,6 +13,7 @@ rust:
     - 'apps/desktop/src/shared/bindings.ts'
     - 'apps/desktop/THIRD_PARTY_LICENSES.md'
     - 'apps/index/marker-contract.json'
+    - 'apps/index/zip-name-contract.json'
     - 'packages/games/**'
     - 'docs/reference/**'
     - 'LICENSE'

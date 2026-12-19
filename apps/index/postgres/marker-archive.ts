@@ -17,8 +17,10 @@ import { join } from 'node:path'
 import { inflateRawSync } from 'node:zlib'
 
 import type { ContentEntry } from './content-archive.js'
+import { decodeZipName } from './zip-names.js'
 
 interface CentralDirectoryEntry {
+    effective: Buffer
     name: string
     localOffset: number
     compressedSize: number
@@ -283,15 +285,28 @@ function parseCentralDirectory(buffer: Buffer): CentralDirectoryEntry[] {
         const fileNameLength = buffer.readUInt16LE(position + 28)
         const extraLength = buffer.readUInt16LE(position + 30)
         const commentLength = buffer.readUInt16LE(position + 32)
+        const nameEnd = position + 46 + fileNameLength
         entries.push({
-            name: buffer.subarray(position + 46, position + 46 + fileNameLength).toString('utf8'),
+            ...decodeZipName(
+                buffer.subarray(position + 46, nameEnd),
+                buffer.subarray(nameEnd, nameEnd + extraLength)
+            ),
             compressionMethod: buffer.readUInt16LE(position + 10),
             compressedSize: buffer.readUInt32LE(position + 20),
             localOffset: buffer.readUInt32LE(position + 42),
         })
         position += 46 + fileNameLength + extraLength + commentLength
     }
-    return entries
+    return survivingEntries(entries)
+}
+
+// The records the app ends up with on disk, in its order. The zip crate keeps one record per
+// effective name, the last, in the first one's position. Records whose different bytes decode
+// to one name both stay listed, and the later write wins the file. A Map overwrite keeps the
+// first insertion position, which is that rule at each step.
+function survivingEntries(entries: CentralDirectoryEntry[]): CentralDirectoryEntry[] {
+    const byBytes = new Map(entries.map((entry) => [entry.effective.toString('latin1'), entry]))
+    return [...new Map([...byBytes.values()].map((entry) => [entry.name, entry])).values()]
 }
 
 function inflateEntry(compressionMethod: number, compressed: Buffer): Buffer | null {

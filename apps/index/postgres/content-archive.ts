@@ -16,6 +16,7 @@ import { crc32, inflateRawSync } from 'node:zlib'
 
 import { UnusableDownloadError } from './marker-archive.js'
 import { classifyResource, isResourceName, type ResourceMetadata } from './unreal-resource.js'
+import { decodeZipName } from './zip-names.js'
 
 export interface ContentEntry {
     sha256: string
@@ -256,9 +257,9 @@ function run7z(args: string[], extension: '.7z' | '.rar'): void {
     }
 }
 
-function readZipEntry(entry: AdmZip.IZipEntry): Buffer {
+function readZipEntry(entry: AdmZip.IZipEntry, name: string): Buffer {
     try {
-        if (!isResourceName(entry.entryName)) return entry.getData()
+        if (!isResourceName(name)) return entry.getData()
         if ((entry.header.flags & 1) !== 0) throw new Error('Encrypted resource entry')
         const compressed = entry.getCompressedData()
         let data: Buffer
@@ -268,7 +269,7 @@ function readZipEntry(entry: AdmZip.IZipEntry): Buffer {
                 break
             case 8:
                 data = inflateRawSync(compressed, {
-                    maxOutputLength: resourceLimit(entry.entryName),
+                    maxOutputLength: resourceLimit(name),
                 })
                 break
             default:
@@ -278,40 +279,44 @@ function readZipEntry(entry: AdmZip.IZipEntry): Buffer {
         if (data.length !== entry.header.size) throw new Error('Inconsistent extracted size')
         return data
     } catch (error) {
-        throw new UnusableDownloadError(`zip entry ${entry.entryName} could not be read: ${error}`)
+        throw new UnusableDownloadError(`zip entry ${name} could not be read: ${error}`)
     }
 }
 
+// adm-zip keys entries by a decoded name, and its default UTF-8 decoding turns every invalid
+// byte into one replacement character, so distinct names can collide and fail the archive.
+// Latin-1 maps each byte to one character and back, which makes its keys the stored bytes.
+const byteKeys = {
+    encode: (name: string) => Buffer.from(name, 'latin1'),
+    decode: (bytes: Buffer | Uint8Array) => Buffer.from(bytes).toString('latin1'),
+}
+
 function extractZip(buffer: Buffer): ContentEntry[] {
-    let entries: AdmZip.IZipEntry[]
+    let archived: AdmZip.IZipEntry[]
     try {
-        entries = new AdmZip(buffer).getEntries()
+        archived = new AdmZip(buffer, { decoder: byteKeys }).getEntries()
     } catch (error) {
         throw new UnusableDownloadError(`zip archive could not be read: ${error}`)
     }
-    if (
-        entries.filter((entry) => !entry.isDirectory && isResourceName(entry.entryName)).length >
-        resourceEntryLimit
-    )
+    const entries = archived
+        .filter((entry) => !entry.isDirectory)
+        .map((entry) => ({ entry, name: decodeZipName(entry.rawEntryName, entry.extra).name }))
+    if (entries.filter(({ name }) => isResourceName(name)).length > resourceEntryLimit)
         throw new UnusableDownloadError(
             `Archive contains more than ${resourceEntryLimit} resource entries`
         )
     let resourceBytes = 0
     const contents: ContentEntry[] = []
     const errors: string[] = []
-    for (const entry of entries.filter(
-        (entry) => !entry.isDirectory && isCollected(entry.entryName)
-    )) {
-        const resource = isResourceName(entry.entryName)
+    for (const { entry, name } of entries.filter(({ name }) => isCollected(name))) {
+        const resource = isResourceName(name)
         try {
             if (resource) {
-                if (isUnsafeResourcePath(entry.entryName))
-                    throw new UnusableDownloadError(
-                        `Resource ${entry.entryName} has an unsafe archive path`
-                    )
-                resourceBytes = checkResourceSize(entry.entryName, entry.header.size, resourceBytes)
+                if (isUnsafeResourcePath(name))
+                    throw new UnusableDownloadError(`Resource ${name} has an unsafe archive path`)
+                resourceBytes = checkResourceSize(name, entry.header.size, resourceBytes)
             }
-            contents.push(contentEntry(entry.entryName, readZipEntry(entry)))
+            contents.push(contentEntry(name, readZipEntry(entry, name)))
         } catch (error) {
             if (!resource || !(error instanceof UnusableDownloadError)) throw error
             errors.push(error.message)

@@ -266,13 +266,23 @@ function catalogStatements(
         (entry, index) => content.findIndex((other) => other.sha256 === entry.sha256) === index
     )
     const downloadId = state.input.kind === 'file' ? state.input.remoteId : -state.input.remoteId
+    // A stored name holding a backslash or a replacement character is a zip name read unlike the
+    // desktop reads it, and migration 010 extracts those downloads again. Only the download that
+    // stored such a name may correct it. Every other stored name is kept.
     statements.push({
         text: `INSERT INTO files (mod_id, sha256, remote_id, version, indexed_at, entry_name)
              SELECT mods.id, entry.sha256, $3, $4, $5, entry.entry_name
              FROM mods CROSS JOIN jsonb_to_recordset($6::jsonb) entry(sha256 TEXT, entry_name TEXT)
              WHERE mods.source_id=$1 AND mods.remote_id=$2
              ON CONFLICT (mod_id, sha256) DO UPDATE SET
-                entry_name=CASE WHEN files.entry_name='' THEN EXCLUDED.entry_name ELSE files.entry_name END`,
+                entry_name=CASE
+                    WHEN files.entry_name='' THEN EXCLUDED.entry_name
+                    WHEN files.remote_id=EXCLUDED.remote_id
+                        AND (strpos(files.entry_name, chr(92)) > 0
+                            OR strpos(files.entry_name, chr(65533)) > 0)
+                        THEN EXCLUDED.entry_name
+                    ELSE files.entry_name
+                END`,
         values: [
             listing.source_id,
             listing.remote_id,

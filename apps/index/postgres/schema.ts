@@ -287,4 +287,31 @@ export const migrations: Migration[] = [
                 CHECK ((resource_kind IS NULL) = (byte_length IS NULL))`,
         ],
     },
+    {
+        // Zip names were read as UTF-8 with replacement characters and kept their backslashes,
+        // while the desktop decodes them like its zip crate (zip-names.ts). A backslash hid a
+        // marker inside its folder, so the wrong file was hashed. Only the settled downloads with
+        // such a stored name go back to pending, which makes their listings due. The extraction
+        // policies stay unchanged, since a new policy would reopen every download in the catalog.
+        version: '010_reopen_zip_names',
+        statements: [
+            `UPDATE remote_downloadables AS downloadable
+             SET status = 'pending'
+             FROM mods
+             JOIN sources ON sources.id = mods.source_id
+             WHERE sources.name = 'modworkshop'
+               AND downloadable.source_id = mods.source_id
+               AND downloadable.mod_remote_id = mods.remote_id
+               AND downloadable.retired_at IS NULL
+               AND downloadable.status IN ('complete', 'empty', 'unusable')
+               AND EXISTS (
+                   SELECT 1 FROM files
+                   WHERE files.mod_id = mods.id
+                     AND files.remote_id = CASE downloadable.kind
+                         WHEN 'file' THEN downloadable.remote_id ELSE -downloadable.remote_id END
+                     AND (strpos(files.entry_name, chr(92)) > 0
+                         OR strpos(files.entry_name, chr(65533)) > 0)
+               )`,
+        ],
+    },
 ]

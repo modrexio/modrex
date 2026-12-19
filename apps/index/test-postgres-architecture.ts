@@ -1571,4 +1571,141 @@ const blankMovie = { kind: 'movie', byteLength: 64 } as const
     await pg.close()
 }
 
+{
+    // Zip names stored with a backslash or a replacement character. Migration 010 sends only those
+    // settled downloads back to pending, and only a download's own re-extraction corrects its name.
+    const { pg, db } = await unrealCatalog(9)
+    const settledAt = new Date('2099-01-01T00:00:00.000Z')
+    const markerInput = (kind: 'file' | 'link', remoteId: number): DownloadableInput => ({
+        policy: MARKER_EXTRACTION_POLICY,
+        kind,
+        remoteId,
+        url: `https://storage.test/${kind}-${remoteId}.zip`,
+        version: kind === 'file' ? '1' : null,
+        objectKey: kind === 'file' ? `object-${remoteId}` : null,
+        size: null,
+        mediaType: kind === 'file' ? 'zip' : null,
+        sourceFilename: null,
+    })
+    const settled = [
+        ['40', 'file', 1, 'vrplus\\CHANGELOG.md'],
+        ['41', 'link', 2, 'BigLobby3-master\\LICENSE'],
+        ['42', 'file', 3, 'Patl\uFFFDyor/mod.txt'],
+        ['43', 'file', 4, 'Clean/mod.txt'],
+        ['44', 'file', 5, 'Retired\\mod.txt'],
+        ['45', 'file', 6, 'Failing\\mod.txt'],
+    ] as const
+    const listings = new Map<string, Listing>()
+    for (const [remoteId, kind, downloadId, entryName] of settled) {
+        const listing = unrealListing('3', remoteId, `Mod ${remoteId}`, settledAt)
+        listings.set(remoteId, listing)
+        await pg.query(
+            `INSERT INTO mod_listings (source_id, remote_id, name, version, has_download,
+                bumped_at, updated_at, download_id, download_type)
+             VALUES ($1,$2,$3,'1',TRUE,$4,$4,NULL,NULL)`,
+            [listing.source_id, listing.remote_id, listing.name, listing.updated_at]
+        )
+        const state = await registerDownloadable(
+            db,
+            listing,
+            markerInput(kind, downloadId),
+            settledAt
+        )
+        await settleDownloadable(
+            db,
+            listing,
+            state,
+            'complete',
+            [{ sha256: `old-${downloadId}`, entryName }],
+            settledAt
+        )
+        await finishDiscovery(db, listing, [], true, settledAt)
+    }
+    await pg.exec(`
+        UPDATE remote_downloadables SET retired_at='2099-01-01T00:00:00.000Z' WHERE remote_id=5;
+        UPDATE remote_downloadables SET status='failed', attempts=1,
+            retry_at='2099-02-01T00:00:00.000Z' WHERE remote_id=6;
+    `)
+    const observationsBefore = (await pg.query('SELECT * FROM downloadable_observations')).rows
+
+    assert.equal(migrations[9]!.version, '010_reopen_zip_names')
+    for (const statement of migrations[9]!.statements) await pg.exec(statement)
+    assert.deepEqual(
+        Object.fromEntries(
+            (
+                await pg.query<{ remote_id: string; status: string }>(
+                    'SELECT remote_id::TEXT, status FROM remote_downloadables'
+                )
+            ).rows.map((row) => [row.remote_id, row.status])
+        ),
+        { 1: 'pending', 2: 'pending', 3: 'pending', 4: 'complete', 5: 'complete', 6: 'failed' },
+        'only settled, active downloads with a flagged name reopen, links matched by signed id'
+    )
+    assert.deepEqual(
+        (await pg.query('SELECT * FROM downloadable_observations')).rows,
+        observationsBefore,
+        'reopening deletes and rewrites no observation'
+    )
+    const processedAt = new Date('2099-01-01T01:00:00.000Z')
+    assert.deepEqual(
+        (await selectContentListings(db, 'pd2', 10, processedAt))
+            .map((listing) => listing.remote_id)
+            .sort(),
+        ['40', '41', '42'],
+        'a reopened download makes its listing due'
+    )
+
+    const resettle = async (
+        remoteId: string,
+        downloadId: number,
+        entryName: string,
+        sha256: string
+    ) => {
+        const listing = listings.get(remoteId)!
+        const state = await registerDownloadable(
+            db,
+            listing,
+            markerInput('file', downloadId),
+            processedAt
+        )
+        await settleDownloadable(
+            db,
+            listing,
+            state,
+            'complete',
+            [{ sha256, entryName }],
+            processedAt
+        )
+    }
+    const files = async () =>
+        (
+            await pg.query<{ remote_id: string; sha256: string; entry_name: string }>(
+                'SELECT remote_id::TEXT, sha256, entry_name FROM files ORDER BY sha256'
+            )
+        ).rows.map((row) => [row.remote_id, row.sha256, row.entry_name])
+    await resettle('42', 7, 'Other/mod.txt', 'old-3')
+    await resettle('43', 4, 'Renamed/mod.txt', 'old-4')
+    await resettle('40', 1, 'vrplus/mod.txt', 'marker-1')
+    assert.deepEqual(
+        await files(),
+        [
+            ['1', 'marker-1', 'vrplus/mod.txt'],
+            ['1', 'old-1', 'vrplus\\CHANGELOG.md'],
+            ['-2', 'old-2', 'BigLobby3-master\\LICENSE'],
+            ['3', 'old-3', 'Patl\uFFFDyor/mod.txt'],
+            ['4', 'old-4', 'Clean/mod.txt'],
+            ['5', 'old-5', 'Retired\\mod.txt'],
+            ['6', 'old-6', 'Failing\\mod.txt'],
+        ],
+        'another download and a clean name never overwrite a stored name, and old hashes stay'
+    )
+    await resettle('42', 3, 'Patl\u0131yor/mod.txt', 'old-3')
+    assert.deepEqual(
+        (await files())[3],
+        ['3', 'old-3', 'Patl\u0131yor/mod.txt'],
+        'the same download corrects its own flagged name'
+    )
+    await pg.close()
+}
+
 console.log('Postgres metadata architecture tests passed')

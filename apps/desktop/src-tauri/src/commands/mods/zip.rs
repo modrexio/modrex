@@ -2673,3 +2673,7 @@ mod resource_tests;
 #[cfg(test)]
 #[path = "zip_sevenz_tests.rs"]
 mod sevenz_tests;
+
+#[cfg(test)]
+#[path = "zip_name_contract_tests.rs"]
+mod name_contract_tests;
