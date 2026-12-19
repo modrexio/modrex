@@ -1,5 +1,33 @@
 # Package binaries such as vite, tsc and astro start with a node shebang, so bun run would
 # hand them to Node whenever Node is installed. This makes every script run on Bun instead.
-# Bun reads this file only from the directory a command starts in, so run scripts from the root.
+# Bun reads the run section only from the directory a command starts in, so run scripts from the root.
 [run]
 bun = true
+
+# bun fmt finds this section from any directory below the root, apps/site included. Without
+# flavor, a bunfig fmt section formats like Prettier and rewraps union types and CSS lists.
+[fmt]
+flavor = "oxfmt"
+semi = false
+tabWidth = 4
+singleQuote = true
+trailingComma = "es5"
+printWidth = 100
+sortPackageJson = false
+ignorePatterns = [
+    # Game manifests and the starter manifest are TOML 1.1, and no TOML formatter may run over them.
+    "**/*.toml",
+    "apps/desktop/src-tauri/",
+    "apps/desktop/src/shared/bindings.ts",
+    "apps/desktop/src/renderer/preview/fixtures/",
+    "apps/desktop/translation-contributors.generated.json",
+    "THIRD_PARTY_LICENSES.md",
+    "packages/games/catalog.generated.ts",
+    "docs/reference/game-package.md",
+    # Patterns match without regard to case, so an unanchored one would also skip changelog.md docs.
+    "/CHANGELOG.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    ".agents/",
+    "bun.lock",
+]
