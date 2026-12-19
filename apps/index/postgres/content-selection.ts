@@ -120,17 +120,21 @@ export async function selectContentListings(
                  AND reconciliation.remote_id=listing.remote_id
             WHERE games.slug=$1
               AND (
-                reconciliation.remote_id IS NULL OR reconciliation.next_reconcile_at<=$2 OR
-                EXISTS (
-                    SELECT 1 FROM remote_downloadables downloadable
-                    WHERE downloadable.source_id=listing.source_id
-                      AND downloadable.mod_remote_id=listing.remote_id
-                      AND downloadable.retired_at IS NULL
-                      AND (
-                        downloadable.status='pending' OR
-                        (downloadable.status='failed' AND downloadable.retry_at<=$2) OR
-                        (downloadable.kind='link' AND downloadable.next_revalidate_at<=$2)
-                      )
+                reconciliation.remote_id IS NULL OR reconciliation.next_reconcile_at<=$2 OR (
+                    -- refreshContentVersions refuses a listing whose version lookup is deferred
+                    -- for this revision, so its downloads wait for next_reconcile_at with it.
+                    reconciliation.version_deferred_updated_at IS DISTINCT FROM listing.updated_at
+                    AND EXISTS (
+                        SELECT 1 FROM remote_downloadables downloadable
+                        WHERE downloadable.source_id=listing.source_id
+                          AND downloadable.mod_remote_id=listing.remote_id
+                          AND downloadable.retired_at IS NULL
+                          AND (
+                            downloadable.status='pending' OR
+                            (downloadable.status='failed' AND downloadable.retry_at<=$2) OR
+                            (downloadable.kind='link' AND downloadable.next_revalidate_at<=$2)
+                          )
+                    )
                 )
               )
         ), reserved_due AS (
