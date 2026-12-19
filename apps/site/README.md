@@ -9,7 +9,7 @@ bun install
 bun dev        # Start dev server at localhost:4321
 bun run build      # Static build to dist/
 bun typecheck  # Type-check .astro and .ts files
-bun lint       # ESLint
+bun lint       # Lint scripts and .astro frontmatter
 bun format     # Prettier
 ```
 

@@ -107,7 +107,7 @@ Principle: a build is proposed only once its platform is recognized, never by de
 
 `BaseLayout.astro` includes GA4 (measurement ID `G-51PXP0HVZD`) with Consent Mode v2. Analytics tracking is **denied by default** and only enabled after the user accepts via `CookieBanner.astro`.
 
-Key constraint: ESLint's `prefer-rest-params` rule fires inside `<script is:inline>` blocks, and each block is treated as an independent scope (`no-undef` fires on bare globals from another block). The gtag function uses rest params and `window.` prefix throughout:
+Key constraint: the lint config's `prefer-rest-params` rule fires inside `<script is:inline>` blocks, so the gtag function uses rest params, and it reaches shared globals through the `window.` prefix:
 
 ```js
 window.gtag = function (...args) {

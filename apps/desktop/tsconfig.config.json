@@ -11,11 +11,5 @@
         "noEmit": true,
         "allowImportingTsExtensions": true
     },
-    "include": [
-        "vite.config.ts",
-        "renderer-plugins.ts",
-        "test-setup.ts",
-        "test-preview-setup.ts",
-        "oxlint.config.ts"
-    ]
+    "include": ["vite.config.ts", "renderer-plugins.ts", "test-setup.ts", "test-preview-setup.ts"]
 }

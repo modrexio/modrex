@@ -1,3 +1,7 @@
 {
-    "extends": ["astro/tsconfigs/strict", "../../tsconfig.base.json"]
+    "extends": ["astro/tsconfigs/strict", "../../tsconfig.base.json"],
+    "compilerOptions": {
+        // bun lint skips no-unused-vars in .astro files, so astro check reports them instead.
+        "noUnusedLocals": true
+    }
 }
