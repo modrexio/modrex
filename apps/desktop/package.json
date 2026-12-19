@@ -42,7 +42,7 @@
         "test": "bun run test:scripts && cargo test --manifest-path src-tauri/Cargo.toml && bun test --parallel --preload ./test-setup.ts --path-ignore-patterns='src/renderer/preview/**' ./src && bun run test:preview",
         "test:scripts": "bun test --timeout 60000 ./scripts",
         "test:renderer": "bun scripts/preview-fixtures.mts && bun test --parallel --preload ./test-setup.ts --path-ignore-patterns='src/renderer/preview/**' ./src",
-        "test:preview": "bun scripts/preview-fixtures.mts && bun test --parallel --isolate=modules --environment happy-dom --preload ./test-setup.ts --preload ./test-preview-setup.ts --timeout 20000 ./src/renderer/preview",
+        "test:preview": "bun scripts/preview-fixtures.mts && bun test --parallel --environment happy-dom --preload ./test-setup.ts --preload ./test-preview-setup.ts --timeout 20000 ./src/renderer/preview",
         "format": "bun fmt --no-script",
         "format:check": "bun fmt --no-script --check",
         "lint": "bun lint --no-script --type-aware src/renderer/src src/renderer/preview scripts/*.mts",

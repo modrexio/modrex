@@ -7,7 +7,7 @@ import { GAMES, isGameId, type GameId } from '../../shared/types'
 import { loadLoaderRegistry } from './loaders'
 import { loadSourceRegistry } from './sources'
 import { t, useLocale } from './i18n'
-import { MarkdownContent } from './components/MarkdownContent'
+import { MarkdownContent, usePrefetchMarkdownRenderer } from './components/MarkdownContent'
 import { Sidebar } from './components/Sidebar'
 import { SettingsPage } from './components/SettingsPage'
 import { WelcomeScreen } from './components/WelcomeScreen'
@@ -55,6 +55,7 @@ function logUpdateCheckFailure(error: unknown) {
 
 export default function App({ updated = null }: { updated?: UpdatedNotice | null }) {
     useEffect(() => api.observeInstalls(), [])
+    usePrefetchMarkdownRenderer()
     const locale = useLocale()
     const [route, setRoute] = useState<AppRoute>(readAppRoute)
     const [sourceLoad, setSourceLoad] = useState<
