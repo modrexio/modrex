@@ -1,3 +1,25 @@
 {
-    "css.lint.unknownAtRules": "ignore"
+    // Tailwind directives such as @theme are not standard CSS, so the built-in linter flags them.
+    "css.lint.unknownAtRules": "ignore",
+    // bun format is the only formatter. Its style lives in bunfig.toml, which editor formatters
+    // do not read, so Prettier or any other formatter on save would rewrite whole files.
+    "editor.formatOnSave": false,
+    // The Cargo workspace is three folders down, deeper than rust-analyzer searches on its own.
+    "rust-analyzer.linkedProjects": ["apps/desktop/src-tauri/Cargo.toml"],
+    // Astro reads only this key and needs the TypeScript 6 the site pins. It uses it after
+    // Astro: Select TypeScript Version picks the workspace version. The TypeScript 7 extension
+    // skips this key because it points at a TypeScript 6 install.
+    "js/ts.tsdk.path": "apps/site/node_modules/typescript/lib",
+    // The TypeScript 7 extension asks once per checkout before using this pinned copy.
+    "typescript.native-preview.tsdk": "node_modules/typescript/lib",
+    // VS Code picks yarn on its own because package.json declares workspaces. A script started
+    // from a package folder misses the root bunfig.toml and runs its tools on Node, so only the
+    // root scripts are listed.
+    "npm.packageManager": "bun",
+    "npm.scriptRunner": "bun",
+    "npm.exclude": "**/apps/**",
+    // The same 100 character header and body line limits that .husky/commit-msg.mts enforces.
+    "git.inputValidation": true,
+    "git.inputValidationLength": 100,
+    "git.inputValidationSubjectLength": 100
 }
