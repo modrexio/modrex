@@ -1,14 +1,7 @@
+# bun fmt reads only the .gitignore of the directory it runs in, so the site format scripts
+# need dist here even though the root .gitignore already covers it for git.
 dist/
 .astro/
 .wrangler/
-node_modules/
-.env
-.env.*
-!.env.example
 .dev.vars*
 .DS_Store
-*.log
-
-# Claude Code — ignore everything except shared slash commands
-.claude/*
-!.claude/commands/

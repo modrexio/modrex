@@ -152,9 +152,4 @@ out/
 !.claude/hooks/
 !.claude/settings.json
 
-# Mod index build artifacts
-apps/index/index.db*
-apps/index/builder-state.db*
-apps/index/index-stats.json
-
 apps/desktop/src/renderer/preview/fixtures/

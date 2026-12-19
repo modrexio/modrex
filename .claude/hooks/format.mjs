@@ -2,15 +2,16 @@ import { readFileSync, existsSync } from 'fs'
 import { dirname, join } from 'path'
 import { execSync } from 'child_process'
 
-// PostToolUse hook: format the file Claude just wrote with the formatter that owns it, so
-// pre-commit format checks never fail on agent edits. apps/site keeps Prettier for its Astro
-// plugin, and everything else uses bun fmt with the root .oxfmtrc.json. Files outside a
-// configured directory are skipped. Edits can leave incomplete syntax, so a formatter failure
-// is reported and never blocks the edit.
+// PostToolUse hook: format the file Claude just wrote with bun fmt, so pre-commit format checks
+// never fail on agent edits. It runs from apps/site for site files, because only there are
+// Prettier and its Astro plugin installed, and from the root bunfig.toml for everything else.
+// Files outside a configured directory are skipped. Edits can leave incomplete syntax, so a
+// formatter failure is reported and never blocks the edit.
 
+const bunFmt = (file) => `bun fmt --no-script --no-error-on-unmatched-pattern "${file}"`
 const formatters = [
-    ['.prettierrc.json', (file) => `bun --bun x prettier --write --ignore-unknown "${file}"`],
-    ['.oxfmtrc.json', (file) => `bun fmt --no-script --no-error-on-unmatched-pattern "${file}"`],
+    ['.prettierrc.json', bunFmt],
+    ['bunfig.toml', bunFmt],
 ]
 
 const input = JSON.parse(readFileSync(0, 'utf8'))

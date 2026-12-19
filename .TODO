@@ -955,9 +955,9 @@ Recheck the condition first:
 
 - Formatting: bun fmt formats .astro files natively in a released version. Bun 1.5.0
   hands them to the installed prettier-plugin-astro instead. Then remove
-  apps/site/.prettierrc.json, the site's .prettierignore, prettier and
-  prettier-plugin-astro, drop apps/site/ from the root .oxfmtrc.json ignorePatterns,
-  and reduce .claude/hooks/format.mjs to bun fmt only.
+  apps/site/.prettierrc.json, prettier and prettier-plugin-astro, drop
+  --ignore-pattern apps/site/ from the root format scripts so one root bun fmt run
+  covers the site, and drop the .prettierrc.json entry from .claude/hooks/format.mjs.
 
 Prove parity the way #132 did: the same file coverage for bun fmt as for Prettier.
 

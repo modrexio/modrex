@@ -1,5 +1,3 @@
-node_modules/
-*.lock
 index.db*
 builder-state.db*
 index-stats.json
