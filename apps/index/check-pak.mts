@@ -1,4 +1,4 @@
-import Database from 'better-sqlite3'
+import { Database } from 'bun:sqlite'
 import { createHash } from 'crypto'
 import { readFileSync } from 'fs'
 
@@ -20,8 +20,9 @@ if (magic[0] === 0x50 && magic[1] === 0x4b) console.log('  -> This is a ZIP file
 else console.log('  -> Looks like a real pak (not a ZIP)')
 
 const db = new Database(APP_DB, { readonly: true })
+db.run('PRAGMA busy_timeout = 5000')
 const row = db
-    .prepare<[string], { name: string; remote_id: number; file_id: number; version: string }>(
+    .prepare<{ name: string; remote_id: number; file_id: number; version: string }, [string]>(
         `
     SELECT m.name, m.remote_id, f.remote_id as file_id, f.version
     FROM files f JOIN mods m ON m.id = f.mod_id
@@ -39,4 +40,4 @@ if (row) {
     // Check if this SHA256 is close to any mod (by searching name)
     console.log('(SHA256 not in index — possible version mismatch or extraction difference)')
 }
-db.close()
+db.close(true)

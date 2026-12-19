@@ -1,4 +1,4 @@
-import Database from 'better-sqlite3'
+import { Database } from 'bun:sqlite'
 import { mkdirSync, renameSync, rmSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 
@@ -154,11 +154,11 @@ export function writeSnapshot(
             }
             insertMetadata.run('game', game)
         })()
-        db.pragma('optimize')
-        db.close()
+        db.run('PRAGMA optimize')
+        db.close(true)
         renameSync(temporaryPath, outputPath)
     } catch (error) {
-        db.close()
+        db.close(true)
         rmSync(temporaryPath, { force: true })
         throw error
     }

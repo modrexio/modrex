@@ -1,4 +1,4 @@
-import Database from 'better-sqlite3'
+import { Database } from 'bun:sqlite'
 import { strict as assert } from 'node:assert'
 import { spawn } from 'node:child_process'
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
@@ -110,21 +110,17 @@ try {
     const db = new Database(join(outputDir, 'index.db'), { readonly: true })
     const startedAt = db
         .prepare("SELECT value FROM metadata WHERE key = 'staged_rebuild_started_at'")
-        .pluck()
-        .get()
+        .values()[0]?.[0]
     assert.ok(startedAt)
     assert.deepEqual(
         JSON.parse(
             db
-                .prepare<[], string>(
-                    "SELECT value FROM metadata WHERE key = 'staged_rebuild_completed_games'"
-                )
-                .pluck()
-                .get()!
+                .prepare("SELECT value FROM metadata WHERE key = 'staged_rebuild_completed_games'")
+                .values()[0]?.[0] as string
         ),
         ['pd3']
     )
-    db.close()
+    db.close(true)
 
     await run(['--staged-rebuild', '--game=pd2', '--max-runtime-minutes=0.0001'], 3)
     await run(['--staged-rebuild', '--game=pd2'])
@@ -135,7 +131,7 @@ try {
 
     const finalDb = new Database(join(outputDir, 'index.db'), { readonly: true })
     try {
-        assert.equal(finalDb.pragma('integrity_check', { simple: true }), 'ok')
+        assert.equal(finalDb.query('PRAGMA integrity_check').values()[0]?.[0], 'ok')
         assert.deepEqual(
             finalDb.prepare('SELECT slug, name FROM games ORDER BY slug').all(),
             modworkshopGames.toSorted().map((slug) => ({ slug, name: GAMES[slug].name }))
@@ -153,18 +149,19 @@ try {
             }))
         )
         assert.equal(
-            finalDb.prepare("SELECT value FROM metadata WHERE key = 'last_run_at'").pluck().get(),
+            finalDb
+                .prepare("SELECT value FROM metadata WHERE key = 'last_run_at'")
+                .values()[0]?.[0],
             startedAt
         )
         assert.equal(
             finalDb
                 .prepare("SELECT COUNT(*) FROM metadata WHERE key LIKE 'staged_rebuild_%'")
-                .pluck()
-                .get(),
+                .values()[0]?.[0],
             0
         )
     } finally {
-        finalDb.close()
+        finalDb.close(true)
     }
 
     const stats = JSON.parse(await readFile(join(outputDir, 'index-stats.json'), 'utf8')) as {

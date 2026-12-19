@@ -1,4 +1,4 @@
-import Database from 'better-sqlite3'
+import { Database } from 'bun:sqlite'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 
@@ -128,7 +128,7 @@ export function readPreviousSnapshot(
     if (actual !== expectedSha256)
         throw new Error(`Snapshot checksum mismatch for ${game}: ${file}`)
 
-    const db = new Database(bytes, { readonly: true })
+    const db = Database.deserialize(bytes, { readonly: true })
     try {
         const sources = db
             .prepare(snapshotSourceQuery.replaceAll('$1', '?'))
@@ -139,7 +139,7 @@ export function readPreviousSnapshot(
             .all(game) as SnapshotRow[]
         return { source: sources[0]!, rows }
     } finally {
-        db.close()
+        db.close(true)
     }
 }
 

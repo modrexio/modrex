@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
-import Sqlite from 'better-sqlite3'
+import { Database } from 'bun:sqlite'
 
 import { migrations } from './postgres/schema.js'
 import {
@@ -86,9 +86,13 @@ async function exportResources(label: string) {
         [...queried].reverse().sort(compareResourceRows)
     )
     assert.equal(hash(first), hash(second), label + ' must export identical bytes')
-    const sqlite = new Sqlite(first, { readonly: true })
+    const sqlite = new Database(first, { readonly: true })
     try {
-        assert.deepEqual(sqlite.pragma('foreign_key_check'), [], label + ' foreign keys')
+        assert.deepEqual(
+            sqlite.query('PRAGMA foreign_key_check').all(),
+            [],
+            label + ' foreign keys'
+        )
         checks++
         return {
             shard: first,
@@ -97,21 +101,21 @@ async function exportResources(label: string) {
                     `SELECT mod_id, sha256, resource_kind, byte_length FROM resource_entries
                      ORDER BY rowid`
                 )
-                .raw()
-                .all(),
+                .values(),
         }
     } finally {
-        sqlite.close()
+        sqlite.close(true)
     }
 }
 
 // Rewrites a published shard in place so it looks like one written by another exporter version.
 function reshapeShard(file: string, statements: string): string {
-    const db = new Sqlite(file)
+    const db = new Database(file)
     try {
+        db.run('PRAGMA foreign_keys = ON')
         db.exec(statements)
     } finally {
-        db.close()
+        db.close(true)
     }
     return hash(file)
 }
@@ -326,10 +330,10 @@ try {
         ],
         'names and releases of one hash collapse to one identity per project'
     )
-    const resourceShard = new Sqlite(initial.shard, { readonly: true })
+    const resourceShard = new Database(initial.shard, { readonly: true })
     try {
         assert.equal(
-            resourceShard.prepare('SELECT COUNT(*) FROM files').pluck().get(),
+            resourceShard.prepare('SELECT COUNT(*) FROM files').values()[0]?.[0],
             0,
             'resources never enter the files projection'
         )
@@ -344,7 +348,7 @@ try {
             'a resource-only mod is not an ordinary name match'
         )
     } finally {
-        resourceShard.close()
+        resourceShard.close(true)
     }
 
     const resourceEdits: Array<[string, string, unknown[][]]> = [
