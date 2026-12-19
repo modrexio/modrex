@@ -11,8 +11,8 @@
         "typecheck": "astro check",
         "typecheck:functions": "tsc -p functions/tsconfig.json",
         "check-legal-dates": "bun scripts/check-legal-dates.mts",
-        "test": "vitest",
-        "test:run": "vitest run",
+        "test": "bun test --watch functions src scripts",
+        "test:run": "bun test functions src scripts",
         "lint": "eslint src/ socials/src/",
         "lint:fix": "eslint src/ socials/src/ --fix",
         "format": "bun fmt --no-script .",
@@ -26,6 +26,7 @@
         "@pagefind/default-ui": "1.6.0",
         "@tailwindcss/vite": "4.3.5",
         "astro": "7.4.14",
+        "bun-types": "1.5.0",
         "eslint": "10.16.0",
         "eslint-plugin-astro": "3.2.3",
         "pagefind": "1.6.0",
@@ -36,7 +37,6 @@
         "typescript": "6.0.3",
         "typescript-eslint": "8.74.0",
         "vite": "8.4.1",
-        "vitest": "5.1.2",
         "zod": "4.6.7"
     },
     "dependencies": {
