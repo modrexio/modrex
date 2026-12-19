@@ -38,14 +38,14 @@ plugin({
             if (resolve(args.importer, '..', `${args.path}.ts`) !== bindingsPath) return undefined
             return { path: previewBindingsPath }
         })
-        // The tests never look inside an icon, so an SVG renders as its raw markup.
+        // The tests never look inside an icon, so every SVG renders as an empty span.
         build.onResolve({ filter: /\.svg\?react$/ }, (args) => ({
             path: withoutQuery(args.path, '?react', args.importer),
             namespace: 'svg-react',
         }))
-        build.onLoad({ filter: /.*/, namespace: 'svg-react' }, (args) => ({
+        build.onLoad({ filter: /.*/, namespace: 'svg-react' }, () => ({
             loader: 'tsx',
-            contents: `export default (props: object) => <span {...props} dangerouslySetInnerHTML={{ __html: ${JSON.stringify(readFileSync(args.path, 'utf8'))} }} />`,
+            contents: 'export default (props: object) => <span {...props} />',
         }))
         build.onResolve({ filter: /\.json\?translation-coverage$/ }, (args) => ({
             path: withoutQuery(args.path, translationCoverageQuery, args.importer),
