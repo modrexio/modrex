@@ -41,6 +41,12 @@ for desktop and index work, and the Astro extension for website work. Other edit
 the installed server with `bun run tsc --lsp --stdio` from the repository root. The native server
 does not replace Astro's TypeScript 6 language tooling.
 
+VS Code recommends both extensions when you open the repository, and the workspace settings point
+each one at the compiler the repository pins. Accept the TypeScript 7 extension's prompt to use
+the workspace version, and run **Astro: Select TypeScript Version** once to pick the workspace
+version for Astro. The TypeScript 7 extension is published only on the Visual Studio Marketplace,
+so editors that install from Open VSX cannot get it.
+
 Website formatting uses Bun with Prettier delegation for Astro files.
 
 ## Tech stack
