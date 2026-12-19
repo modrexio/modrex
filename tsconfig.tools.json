@@ -10,5 +10,10 @@
         "skipLibCheck": true,
         "allowImportingTsExtensions": true
     },
-    "include": ["commitlint.config.ts", "oxlint.config.ts", ".github/scripts/*.mts"]
+    "include": [
+        "commitlint.config.ts",
+        ".husky/commit-msg.mts",
+        "oxlint.config.ts",
+        ".github/scripts/*.mts"
+    ]
 }
