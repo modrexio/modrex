@@ -112,7 +112,7 @@ subscriptions live above the remounted subtree and survive it. Avoid module-scop
 module-level object and array literal initializers (`oxlint.config.ts`). Import-time translations never
 react to a switch — call `t()` inside a component, typically via `useMemo`. `bun check-i18n`
 validates translated keys and interpolation parameters against English; the translation
-workflow itself is described in `apps/desktop/AGENTS.md`.
+tooling is described in `docs/architecture/i18n-ownership.md`.
 
 ### Styling
 

@@ -193,11 +193,12 @@ if (import.meta.main) {
         .filter((file) => file !== '' && existsSync(join(root, file)))
     const agents = tracked.filter(isAgentsFile)
     const shared = tracked.filter((file) => /^\.agents\/.+\.md$/.test(file))
+    const rules = shared.filter((file) => file.startsWith('.agents/rules/'))
     const base = process.env.AGENTS_BASE || git(root, ['merge-base', 'HEAD', 'origin/main']).trim()
 
     const problems = [
         ...checkSizes(root, agents, base),
-        ...checkNames(root, agents, tracked),
+        ...checkNames(root, [...agents, ...rules], tracked),
         ...checkLinks(root, [...agents, ...shared], tracked),
         ...checkAdapters(root, agents, tracked),
     ]

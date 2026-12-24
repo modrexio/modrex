@@ -1,4 +1,4 @@
-# Enforces the HTTP_CLIENT invariant (see ../CLAUDE.md): every outgoing request must go
+# Enforces the HTTP_CLIENT invariant (see src/commands/AGENTS.md): every outgoing request must go
 # through http_client() in commands::api so it shares the connection pool and carries the
 # modworkshop User-Agent. These two forms build a zero-config client with no User-Agent at
 # all, which is always wrong. Client::builder is intentionally NOT disallowed: http_client

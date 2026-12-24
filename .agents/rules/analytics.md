@@ -73,6 +73,6 @@ a retrospective, exact inventory of everyone's currently installed version.
   requests without sending production events.
 - GA4's `/debug/mp/collect` validates payloads without collecting them. Production
   `/mp/collect` returning 2xx only proves receipt, not successful processing. Setting
-  `debug_mode` alone does not guarantee exclusion from production reports.
+  debug_mode alone does not guarantee exclusion from production reports.
 
 Protocol reference: <https://developers.google.com/analytics/devguides/collection/protocol/ga4/reference>.
