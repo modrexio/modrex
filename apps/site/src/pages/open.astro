@@ -167,8 +167,10 @@ const release = await getLatestRelease().catch((error) => {
 </script>
 
 <style>
+    /* The script picks the content, so main fills the screen below the nav from the
+       start. Any shorter and the footer jumps down once the content appears. */
     main {
-        min-height: 60dvh;
+        min-height: calc(100svh - 61px);
         display: grid;
         align-items: center;
         padding-block: 80px;
@@ -187,6 +189,14 @@ const release = await getLatestRelease().catch((error) => {
         font-size: clamp(40px, 6vw, 72px);
         line-height: 1;
         text-wrap: balance;
+    }
+
+    /* Two lines from the start, because the mod's name replaces its id once the site
+       answers, and a longer title would push the buttons down under the pointer. */
+    #mod-title {
+        display: flex;
+        align-items: end;
+        min-height: 2lh;
     }
 
     .meta {
