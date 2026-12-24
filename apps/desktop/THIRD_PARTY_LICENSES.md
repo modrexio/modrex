@@ -234,7 +234,7 @@ Apache License
 
 ---
 
-### entities 6.0.1
+### entities 8.1.0
 
 **License:** BSD-2-Clause
 
@@ -2386,14 +2386,14 @@ SOFTWARE.
 
 ---
 
-### hast-util-from-html 2.0.3
+### hast-util-from-html 2.1.0
 
 **License:** MIT
 
 ```
 (The MIT License)
 
-Copyright (c) 2022 Titus Wormer <tituswormer@gmail.com>
+Copyright (c) Titus Wormer <tituswormer@gmail.com>
 
 Permission is hereby granted, free of charge, to any person obtaining
 a copy of this software and associated documentation files (the
@@ -4001,7 +4001,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ---
 
-### parse5 7.3.0
+### parse5 8.1.1
 
 **License:** MIT
 
