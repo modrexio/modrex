@@ -20,8 +20,8 @@ Each file's comments hold its design and the reasons behind it. Read them before
 - `GITHUB_TOKEN` is an optional Pages variable shared by the functions and the build. Without it,
   requests share GitHub's 60 per hour limit with other Cloudflare tenants.
 
-`bun typecheck` does not cover this directory. Run `bun typecheck:functions` as well. To run the
-functions locally:
+Inside `apps/site`, `bun typecheck` does not cover this directory, so run `bun typecheck:functions`
+as well. The root `bun typecheck` runs both. To run the functions locally:
 
 ```bash
 bun run build && bunx wrangler pages dev dist
@@ -34,15 +34,18 @@ curl -fsSL http://localhost:8788/install.sh | sh -n   # syntax check only, insta
   `DownloadSection` must all handle a missing release. `Changelog.astro` gets an empty array.
 - The recognized-mod count is rendered at build time, then refreshed in the browser by
   `Features.astro` from the R2 manifest. Never download a SQLite shard for it, in the build or in
-  the browser. The refresh depends on `connect-src` in `public/_headers` and on a CORS rule set on
-  the R2 bucket in the Cloudflare dashboard, which allows `GET` from `https://modrex.net`.
+  the browser. The refresh depends on a CORS rule set on the R2 bucket in the Cloudflare dashboard,
+  which allows `GET` from `https://modrex.net`, and on `connect-src` in `public/_headers` once that
+  policy stops being report-only.
 
 ## Styling
 
 - Colors come only from the tokens in `src/styles/tokens/colors.css`. Never use Tailwind's own
   palette classes (`zinc-*`, `red-*`).
 - `modrexCodeTheme` in `astro.config.mts` repeats token hex values because Shiki cannot read CSS
-  variables. Update both together.
+  variables. The browser theme color in `BaseLayout.astro`, `astro.config.mts` and
+  `public/site.webmanifest`, and both sketches, repeat `--color-surface` the same way. Update them
+  together.
 - Docs pages never load `global.css`. `starlight.css` repeats the `.wrap` and `.btn-lg` rules the
   shared `Nav` needs, so keep the two in step.
 - MDX content cannot receive a parent component's scoped styles. Use `:global()` or `starlight.css`.
@@ -67,9 +70,10 @@ and the banner exist on `BaseLayout` pages only. Docs pages load neither.
 
 ## SEO
 
-- The domain is repeated in `astro.config.mts` (`site` and the homepage match in the sitemap
-  `serialize`), `public/robots.txt`, the JSON-LD in `src/pages/index.astro`, and the `Organization`
-  blocks in `BaseLayout.astro` and `starlight/Head.astro`. They must all match.
+- For search engines, the domain is repeated in `astro.config.mts` (`site` and the homepage match in
+  the sitemap `serialize`), `public/robots.txt`, the JSON-LD in `src/pages/index.astro`, and the
+  `Organization` blocks in `BaseLayout.astro` and `starlight/Head.astro`. They must all match. When
+  changing the domain, search for `modrex.net` too, since links and the install command also use it.
 - Docs pages never render `BaseLayout`, so site-wide head tags and the `Organization` block exist
   twice: there, and in the Starlight `head` array and `Head` override.
 - Never point `og:image` at a raw screenshot. Use `getOgImage()`.

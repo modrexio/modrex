@@ -34,6 +34,8 @@ function updateGameData(gameId: GameId, patch: Partial<GameData>) {
     listeners.get(gameId)?.forEach((listener) => listener())
 }
 
+// A failed detection is not repeated for five minutes, so whatever sets or repairs a game's path
+// must call this first, or refreshGamePath does nothing and the game keeps reading as missing.
 export function clearFailedDetection(gameId: GameId) {
     failedDetectAt.delete(gameId)
 }

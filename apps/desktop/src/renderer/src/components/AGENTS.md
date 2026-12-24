@@ -4,13 +4,12 @@ Paths are relative to `apps/desktop`.
 
 ## Dialogs
 
-- Build every modal on `Dialog.tsx`. Never hand-roll a `fixed inset-0` overlay or call
-  createPortal.
+- Build every modal on `Dialog.tsx`. Never hand-roll a `fixed inset-0` overlay or call createPortal.
 - Portaled content does not inherit the app's text color, so its root needs `text-text`.
 - A dialog that can lead to an install choice must step aside while `useInstallChoiceOpen()` is
   true. Otherwise its Radix focus trap blocks the prompt.
-- In `StorageSettings.tsx`, every clear and reset goes through its one shared confirm dialog. Nothing
-  there may delete on a single click.
+- In `StorageSettings.tsx`, every clear and reset goes through its one shared confirm dialog.
+  Nothing there may delete on a single click.
 
 ## Browse and news
 
@@ -39,22 +38,22 @@ Paths are relative to `apps/desktop`.
   failure must not set it. An install failure goes to `installError`, a banner beside the content.
 - "Got it" in the dependency warning only dismisses it. The user clicks Install again. This is
   intentional.
-- User avatars load straight from `AVATAR_BASE_URL`. They are the one image that skips the disk
-  cache, which serves mod images only.
+- User avatars load straight from `AVATAR_BASE_URL` on purpose, since the disk cache serves mod
+  images only.
 - In the Downloads tab, a Nexus file row starts `startNexusDownload`, never a direct install.
 
 ## Archive picker
 
-`ZipPickerModal.tsx` handles every archive with more than one installable entry. Updates call its
+`ZipPickerModal.tsx` handles archives with more than one installable entry. Updates call its
 exported `computeAutoUpdateSelection` and `installZipPickerEntries` without showing it, and ask only
-when the earlier selection does not match exactly.
+when an installed file has no counterpart in the new archive.
 
 - Entries install one at a time, and `api.discardStagedArchive` runs once after the last one.
 - Identify entries by position. Two can share a display name.
 - A fresh install starts with everything selected, except on shared Paks targets, where nothing is.
 - App folders are created from the archive's own folders, except for shared Paks, when
-  `payload.targetTag` is set (another target's mods cannot sit in the primary target's folders), when
-  `entryTags` span several targets, and for Crime Boss pak entries, where the backend builds its own
-  folder skeleton and a recreated wrapper would nest it twice.
+  `payload.targetTag` is set (another target's mods cannot sit in the primary target's folders),
+  when `entryTags` span several targets, and for Crime Boss pak entries, where the backend builds
+  its own folder skeleton and a recreated wrapper would nest it twice.
 - Pass each entry's own `entryTags` element as its location for a mixed archive, and
   `payload.targetTag` otherwise.

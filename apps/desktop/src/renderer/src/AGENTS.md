@@ -7,11 +7,13 @@ behavior. This file holds the rules that span modules.
 
 - `api.ts` is the only file that talks to the backend. Never edit the generated
   `src/shared/bindings.ts`, and never import it elsewhere.
-- Command results are assigned to the types in `src/shared/types.ts` without a cast, so a drifted
-  shape fails to compile. Do not add a cast to silence that.
+- Mod data from commands is assigned to the types in `src/shared/types.ts` without a cast, so a
+  drifted shape fails to compile. Do not add a cast to silence that. A few other calls still cast,
+  so a drifted shape there compiles.
 - Every game-scoped call takes a required game id. Pass `activeGame`, never a literal such as
   `'pd3'` or `853`, and read other per-game values from `GAMES[activeGame]`. That catalog is
-  generated from the Rust packages, so adding a game never touches the renderer.
+  generated from the Rust packages, so the renderer needs no entry for a new game beyond its cover
+  art in `WelcomeScreen.tsx`.
 - `ModSummary` is a list entry with no authoritative version or default download. `Mod` is the full
   detail. Read detail-only fields only from a loaded `Mod`.
 - Which sources and loaders a game has comes from `sources.ts` and `loaders.ts`, which mirror the
@@ -19,20 +21,21 @@ behavior. This file holds the rules that span modules.
 
 ## Caches
 
-| Data                         | Use                                                                | Never                                         |
-| ---------------------------- | ------------------------------------------------------------------ | --------------------------------------------- |
-| ModWorkshop detail and files | `getCachedMod`, `getCachedModFiles`, `getCachedModLinks`           | `api.getMod` and the matching list calls      |
-| Nexus detail and files       | `nexusModCache.ts`, keyed by game because Nexus ids repeat         | `modCache.ts`                                 |
-| Installed-mod display data   | the separate installed metadata cache in `modCache.ts`             | treating it as full detail                    |
-| Versions for update checks   | `modVersions.ts`                                                   | a version from display data                   |
-| Images                       | `getLocalImage`, or `getCachedThumbnailUrl` for a synchronous look | `api.getThumbnail`, or a bare CDN image URL   |
-| Browse pages                 | `browseCache.ts`, with `workshopId` as the first argument          | a key without the game, which mixes two games |
+| Data                                   | Use                                                                | Never                                         |
+| -------------------------------------- | ------------------------------------------------------------------ | --------------------------------------------- |
+| ModWorkshop detail and files           | `getCachedMod`, `getCachedModFiles`, `getCachedModLinks`           | `api.getMod` and the matching list calls      |
+| Nexus detail and files                 | `nexusModCache.ts`, keyed by game because Nexus ids repeat         | `modCache.ts`                                 |
+| Installed-mod display data             | the separate installed metadata cache in `modCache.ts`             | treating it as full detail                    |
+| ModWorkshop versions for update checks | `modVersions.ts`                                                   | a version from display data                   |
+| Images                                 | `getLocalImage`, or `getCachedThumbnailUrl` for a synchronous look | `api.getThumbnail`, or a bare CDN image URL   |
+| Browse pages                           | `browseCache.ts`, with `workshopId` as the first argument          | a key without the game, which mixes two games |
 
 - Only a fresh `known` version may be compared for an update. An omitted id and an empty version
   string mean different things and must stay apart.
 - Background requests share ModWorkshop's rate limit with what the user is waiting for. Await
   `waitForForegroundClear()` before sending one.
-- In `gameData.ts`, undefined means still loading. It never means a missing game or an empty library.
+- In `gameData.ts`, undefined means still loading. It never means a missing game or an empty
+  library.
 - localStorage keys are `modrex:<key>` for the app and
   `` `modrex:${GAMES[activeGame].storageKey}:<key>` `` for one game.
 
@@ -48,12 +51,14 @@ behavior. This file holds the rules that span modules.
 
 ## Installing
 
-Every place that starts an install must:
+A new place that starts an install must:
 
-1. For a download, check `isUnsupportedFormat` from `formatCheck.ts` against the destination game.
-2. Handle every variant of the typed `InstallOutcome`. Catalog flows await `requestInstallChoice`.
-   Local drops use `handleInstallOutcome` in `installSentinels.ts`, whose required handlers turn a
-   missed prompt into a compile error.
+1. Check `isUnsupportedFormat` from `formatCheck.ts` against the destination game when the user
+   picks a mod or file to download.
+2. Handle every variant of the typed `InstallOutcome`. Catalog flows await `requestInstallChoice`. A
+   row that cannot offer the choice, such as a dependency, calls `rejectInstallPrompt`, which also
+   discards the staged archive. Local drops use `handleInstallOutcome` in `installSentinels.ts`,
+   whose required handlers turn a missed prompt into a compile error.
 
 The archive picker's rules are in `src/renderer/src/components/AGENTS.md`.
 
@@ -71,9 +76,10 @@ Never hardcode a string.
 
 ## Styling
 
-Lint enforces semantic color tokens, named motion tokens, `Dialog` over browser prompts, and
-`api.openExternal` over raw links. It does not enforce these:
+Lint enforces semantic color tokens inside `className`, named motion tokens, `Dialog` over browser
+prompts, and `api.openExternal` over raw links. It does not enforce these:
 
+- Semantic color tokens in `cva()` calls and class constants.
 - Use `components/ui/Button.tsx` for every button, with layout classes in `className`.
 - Use the existing `Dialog`, `Select`, `Tooltip` and `Toggle` components instead of new ones. Give
   an icon-only button a `Tooltip`, never a `title` attribute.

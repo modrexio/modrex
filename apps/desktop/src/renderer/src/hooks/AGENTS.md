@@ -7,8 +7,8 @@ Paths are relative to `apps/desktop`. Each hook's own comments explain its inter
 `installedUtils.ts` answers three separate questions. Mixing them up is the bug the split prevents:
 
 - `isIdentified` asks whether Modrex knows what the mod is, even with no catalog entry.
-- `hasCatalogLink` asks whether a catalog can be queried for it. Thumbnails, update checks, reinstall
-  and the detail page all need this one, so use it unless you mean the question above.
+- `hasCatalogLink` asks whether a catalog can be queried for it. Thumbnails, update checks,
+  reinstall and the detail page all need this one, so use it unless you mean the question above.
 - `identityKey` is the grouping key.
 
 `InstalledMod.id` is a local key. Take real ids from `remoteId`, through `modworkshopRemoteIds` or
@@ -20,9 +20,10 @@ Paths are relative to `apps/desktop`. Each hook's own comments explain its inter
 
 ## Updates
 
-- Group a mod's installed files before comparing. It has an update only when every present file
-  differs from the remote version, or when Rust has marked its bytes `outdated`. An unknown, missing, failed, stale or unversioned remote state is
-  never an update.
+- `updatePolicy.ts` alone decides whether a mod has an update, per mod and not per file. The order
+  matters: a Nexus replacement chain wins even at the same version, then bytes Rust marked
+  `outdated`, then a version comparison that never offers an older page version. A remote version
+  that is not freshly known is never an update.
 - `resolveUpdateTarget` in `updatePolicy.ts` decides what an update installs. For a ModWorkshop mod
   it never opens the mod page or a browser.
 - A mod whose download is a link, or whose author closed it to mod managers, is never offered.
@@ -35,10 +36,11 @@ dependency check.
 
 ## Thumbnails
 
-`useThumbnail` races the disk cache against the CDN. Never swap `src` after the CDN image may have
-painted, because the webview loads it again and flickers. Consumers must render a placeholder for a
-null `src`. The size to request is set by the policy in the `thumbnails.rs` entry of
-`src-tauri/src/commands/AGENTS.md`.
+For small and full images, `useThumbnail` races the disk cache against the CDN. A card always waits
+for its resized local copy. Never swap `src` after the CDN image may have painted, because the
+webview loads it again and flickers. Consumers must render a placeholder for a null `src`. The size
+to request is set by the policy in the `thumbnails.rs` section of
+`.agents/rules/backend-services.md`.
 
 ## Drag and drop
 
