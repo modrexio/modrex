@@ -38,7 +38,6 @@ import mdx from '@astrojs/mdx'
 import sitemap from '@astrojs/sitemap'
 import starlight from '@astrojs/starlight'
 import tailwindcss from '@tailwindcss/vite'
-import { siteFonts } from './fonts.mts'
 import devSearch from './src/integrations/dev-search'
 
 const previewNumber = process.env.SITE_PREVIEW_PR
@@ -50,7 +49,6 @@ const base = previewNumber ? `/pr/${previewNumber}/` : '/'
 export default defineConfig({
     site: previewNumber ? 'https://site-preview.modrex.net' : 'https://modrex.net',
     base,
-    fonts: siteFonts,
     integrations: [
         starlight({
             title: 'Modrex',
@@ -60,6 +58,9 @@ export default defineConfig({
             titleDelimiter: '|',
             customCss: ['./src/styles/starlight.css'],
             expressiveCode: {
+                // A linked stylesheet sits inside the first code block, and OverlayScrollbars
+                // reattaches the whole body on init, which reloads it and unstyles the blocks.
+                emitExternalStylesheet: false,
                 themes: [modrexCodeTheme],
                 useStarlightUiThemeColors: true,
                 // Wrapped code never scrolls sideways, see Scrollbars.astro.

@@ -88,6 +88,9 @@ const jsonLd = {
     ogImageHeight={630}
 >
     <script type="application/ld+json" is:inline set:html={JSON.stringify(jsonLd)} slot="head" />
+    {/* Holds the first paint until the section after the hero has arrived. A page painted
+         sooner grows by the download button and the screenshot tabs. */}
+    <link rel="expect" href="#features" blocking="render" slot="head" />
     <Nav release={release} />
     <Hero release={release} />
     <Features indexStats={indexStats} nexusModCounts={nexusModCounts} />

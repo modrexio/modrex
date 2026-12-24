@@ -1,5 +1,5 @@
 ---
-import { siteNames } from '../../lib/mod-badge'
+import { emptyInputHint, siteNames } from '../../lib/mod-badge'
 import { sitePath } from '../../lib/site-path'
 ---
 
@@ -14,7 +14,9 @@ import { sitePath } from '../../lib/site-path'
             placeholder={`Paste your mod page link from ${siteNames}`}
             aria-describedby="badge-hint"
         />
-        <span class="hint" id="badge-hint" aria-live="polite"></span>
+        <span class="hint" id="badge-hint" aria-live="polite">
+            {emptyInputHint}
+        </span>
     </label>
 
     <div class="result">
@@ -54,6 +56,7 @@ import { sitePath } from '../../lib/site-path'
 <script>
     import {
         badgeSnippets,
+        emptyInputHint,
         parseModInput,
         siteNames,
         type Format,
@@ -69,7 +72,7 @@ import { sitePath } from '../../lib/site-path'
         Link: 'The plain link, to put behind your own image or button.',
     }
     const problems: Record<InputProblem, string> = {
-        empty: 'Open your mod page and copy the link from the address bar.',
+        empty: emptyInputHint,
         'unsupported-game': 'Modrex does not support this game yet.',
         invalid: `Paste the link to your mod's page on ${siteNames}.`,
     }

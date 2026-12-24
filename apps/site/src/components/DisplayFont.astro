@@ -1,0 +1,28 @@
+---
+import ascii from '../assets/fonts/bebas-neue-ascii-400-normal.woff2?inline'
+import latin from '../assets/fonts/bebas-neue-latin-400-normal.woff2?url'
+
+// Any later font swap resizes the wordmark and the titles and moves what is around them.
+// Every CSS route can swap late: linked files, embedded data and font-display optional.
+// A FontFace built from bytes is ready at once, so this goes before the first text that
+// uses it. In the head it would sit ahead of the stylesheet links and delay them.
+// The bytes are the latin file cut down to the characters in this range. typography.css
+// covers the rest.
+const range = 'U+0020-007E, U+00A0, U+2013-2014, U+2018-2019, U+201C-201D, U+2026'
+const register = `document.fonts.add(new FontFace(
+    'Bebas Neue',
+    Uint8Array.from(atob('${ascii.slice(ascii.indexOf(',') + 1)}'), (c) => c.charCodeAt(0)),
+    { unicodeRange: '${range}' }
+))`
+const withoutScripts = `@font-face {
+    font-family: 'Bebas Neue';
+    font-display: swap;
+    src: url('${latin}') format('woff2');
+    unicode-range: ${range};
+}`
+---
+
+<script is:inline set:html={register} />
+<noscript>
+    <style is:inline set:html={withoutScripts}></style>
+</noscript>

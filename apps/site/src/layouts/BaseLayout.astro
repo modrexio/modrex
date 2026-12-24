@@ -1,7 +1,7 @@
 ---
 import { sitePath } from '../lib/site-path'
 import '../styles/global.css'
-import { Font } from 'astro:assets'
+import DisplayFont from '../components/DisplayFont.astro'
 import CookieBanner from '../components/CookieBanner.astro'
 import Scrollbars from '../components/Scrollbars.astro'
 
@@ -62,7 +62,6 @@ const organizationJsonLd = {
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <meta name="theme-color" content="#131313" />
-        <Font cssVariable="--font-bebas-neue" preload />
         <meta name="description" content={description} />
         <meta
             name="google-site-verification"
@@ -128,6 +127,7 @@ const organizationJsonLd = {
         ></script>
     </head>
     <body>
+        <DisplayFont />
         <slot />
         <CookieBanner />
     </body>

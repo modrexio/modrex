@@ -1,7 +1,6 @@
 ---
 import { sitePath } from '../../lib/site-path'
 import Default from '@astrojs/starlight/components/Head.astro'
-import { Font } from 'astro:assets'
 import { getOgImage } from '../../lib/og-image'
 import Scrollbars from '../Scrollbars.astro'
 
@@ -171,7 +170,6 @@ const faqPage = {
         // localStorage can be unavailable in restricted browser contexts.
     }
 </script>
-<Font cssVariable="--font-bebas-neue" preload />
 <Scrollbars />
 <meta property="og:image" content={ogImageUrl} />
 <meta property="og:image:alt" content={ogImageAlt} />

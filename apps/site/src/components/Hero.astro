@@ -2,6 +2,7 @@
 import { sitePath } from '../lib/site-path'
 import { Picture } from 'astro:assets'
 import { getDownloadUrls, type Release } from '../lib/github'
+import { detectPlatform } from '../lib/os-detect'
 import gamePicker from '../assets/screenshots/game-picker-window.webp'
 import browseMods from '../assets/screenshots/browse-mods-window.webp'
 import installedMods from '../assets/screenshots/installed-mods-window.webp'
@@ -48,6 +49,7 @@ const shots = [
 
 // Browse mods opens first: the game picker is a mostly empty window, and the stage
 // should lead with the screen that shows what the app is for.
+// It decodes in sync with the page, or Chromium paints the stage empty for a frame.
 const FIRST = 1
 
 // The stage is 7/12 of the content column beside the hero text (775px at the full
@@ -69,6 +71,13 @@ const releasedOn = release
           timeZone: 'UTC',
       }).format(new Date(release.published_at))
     : null
+
+// Runs inline, before the hero is first painted. In a deferred script the button
+// would appear after that paint and push the centered text apart on every load.
+const revealDownload = `{
+    const platform = (${detectPlatform})()
+    if (platform) document.querySelector('.hero-dl[data-platform="' + platform + '"]').hidden = false
+}`
 ---
 
 <header class="hero">
@@ -88,7 +97,7 @@ const releasedOn = release
                     data-platform="windows"
                     hidden
                 >
-                    <img src={sitePath('/icons/windows-white.svg')} alt="" width="16" height="16" />
+                    <img src={sitePath('/icons/windows-white.svg')} alt="" width="16" height="18" />
                     Download for Windows
                 </a>
                 <a
@@ -97,13 +106,14 @@ const releasedOn = release
                     data-platform="linux"
                     hidden
                 >
-                    <img src={sitePath('/icons/linux-white.svg')} alt="" width="16" height="16" />
+                    <img src={sitePath('/icons/linux-white.svg')} alt="" width="16" height="18" />
                     Download for Linux
                 </a>
                 <a href={sitePath('/#download')} class="other-link">
                     Download options
                 </a>
             </div>
+            <script is:inline set:html={revealDownload} />
             <p class="hero-meta">
                 Free and open source.{' '}
                 {release && (
@@ -142,6 +152,7 @@ const releasedOn = release
                                     fallbackFormat="webp"
                                     loading={i === FIRST ? 'eager' : 'lazy'}
                                     fetchpriority={i === FIRST ? 'high' : 'auto'}
+                                    decoding={i === FIRST ? 'sync' : 'async'}
                                 />
                             </span>
                         ))}
@@ -233,16 +244,8 @@ const releasedOn = release
 
 <script>
     import { createIcons, ChevronLeft, ChevronRight, X } from 'lucide'
-    import { detectPlatform } from '../lib/os-detect'
 
     createIcons({ icons: { ChevronLeft, ChevronRight, X } })
-
-    // Each platform's button stays hidden until its platform is recognized, so
-    // anywhere else only the link to the download section shows.
-    const platform = detectPlatform()
-    if (platform) {
-        document.querySelector<HTMLElement>(`.hero-dl[data-platform="${platform}"]`)!.hidden = false
-    }
 
     const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>('.tablist [role="tab"]'))
     const stageShots = Array.from(document.querySelectorAll<HTMLElement>('.stage-shot'))

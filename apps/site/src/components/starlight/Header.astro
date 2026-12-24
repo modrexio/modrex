@@ -1,9 +1,11 @@
 ---
+import DisplayFont from '../DisplayFont.astro'
 import Nav from '../Nav.astro'
 
 const { hasSidebar } = Astro.locals.starlightRoute
 ---
 
+<DisplayFont />
 <Nav activePage="docs" />
 
 {hasSidebar && (

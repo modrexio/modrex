@@ -27,7 +27,9 @@ const release = await getLatestRelease().catch((error) => {
             </a>
         </section>
         <section id="mod-details" hidden>
-            <h1 id="mod-title"></h1>
+            <h1 class="mod-name">
+                <span id="mod-title"></span>
+            </h1>
             <p class="meta" id="mod-meta"></p>
             <p class="lead" id="mod-message" hidden></p>
             <h2 class="question" id="question" hidden>
@@ -155,6 +157,7 @@ const release = await getLatestRelease().catch((error) => {
                     return
                 }
                 title.textContent = found.name
+                title.title = found.name
                 if (found.kind === 'unsupported-game') {
                     showUnavailable('This mod is for a game Modrex does not support yet.')
                     return
@@ -167,8 +170,10 @@ const release = await getLatestRelease().catch((error) => {
 </script>
 
 <style>
+    /* The script picks the content, so main fills the screen below the nav from the
+       start. Any shorter and the footer jumps down once the content appears. */
     main {
-        min-height: 60dvh;
+        min-height: calc(100svh - 61px);
         display: grid;
         align-items: center;
         padding-block: 80px;
@@ -189,10 +194,36 @@ const release = await getLatestRelease().catch((error) => {
         text-wrap: balance;
     }
 
+    /* Always two lines, because the mod's name replaces its id once the site answers,
+       and a longer title would push the buttons down under the pointer. */
+    .mod-name {
+        display: flex;
+        align-items: end;
+        min-height: 2lh;
+    }
+
+    /* The top padding keeps accents on capitals inside the clipped box. */
+    #mod-title {
+        display: -webkit-box;
+        margin-top: -0.2em;
+        padding-top: 0.2em;
+        overflow: hidden;
+        overflow-wrap: anywhere;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+    }
+
     .meta {
         margin: 12px 0 0;
         color: var(--text-secondary);
         font-weight: var(--weight-medium);
+    }
+
+    /* The game's name arrives with the title, and the longest ones wrap on a phone. */
+    @media (max-width: 480px) {
+        .meta {
+            min-height: 2lh;
+        }
     }
 
     .lead {

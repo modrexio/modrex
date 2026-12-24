@@ -1,6 +1,7 @@
 ---
 import { sitePath } from '../lib/site-path'
 import type { Release } from '../lib/github'
+import { detectPlatform } from '../lib/os-detect'
 
 interface Props {
     release: Release | null
@@ -65,6 +66,14 @@ const linuxFiles: DlFile[] = [
 const nightlyUrl = 'https://github.com/modrexio/modrex/releases/tag/nightly'
 
 const extension = (file: DlFile) => file.name.split('.').pop()
+
+// Every download is secondary in the markup. Only a recognized platform gets its
+// main build filled, so there is at most one primary download. Runs inline because
+// the filled button is wider, and a deferred script would resize it after first paint.
+const fillMainDownload = `{
+    const platform = (${detectPlatform})()
+    if (platform) document.querySelector('[data-os-main="' + platform + '"]').classList.replace('secondary', 'primary')
+}`
 ---
 
 <section id="download">
@@ -77,7 +86,7 @@ const extension = (file: DlFile) => file.name.split('.').pop()
         <div class="dl-table">
             <div class="dl-row">
                 <h3 class="os">
-                    <img src={sitePath('/icons/windows-white.svg')} alt="" width="20" height="20" />
+                    <img src={sitePath('/icons/windows-white.svg')} alt="" width="20" height="23" />
                     Windows
                 </h3>
                 <div class="dl-body">
@@ -108,7 +117,7 @@ const extension = (file: DlFile) => file.name.split('.').pop()
 
             <div class="dl-row">
                 <h3 class="os">
-                    <img src={sitePath('/icons/linux-white.svg')} alt="" width="20" height="20" />
+                    <img src={sitePath('/icons/linux-white.svg')} alt="" width="20" height="23" />
                     Linux
                 </h3>
                 <div class="dl-body">
@@ -142,7 +151,7 @@ const extension = (file: DlFile) => file.name.split('.').pop()
                 </div>
             </div>
         </div>
-
+        <script is:inline set:html={fillMainDownload} />
         <p class="dl-note">
             Works with Steam, Epic Games and the Xbox app on Windows, and Steam on Linux. See the{' '}
             <a href={sitePath('/docs/getting-started')}>installation guide</a>.
@@ -176,7 +185,6 @@ const extension = (file: DlFile) => file.name.split('.').pop()
 
 <script>
     import { createIcons, Check, ChevronDown, Copy, TriangleAlert } from 'lucide'
-    import { detectPlatform } from '../lib/os-detect'
     createIcons({ icons: { Check, ChevronDown, Copy, TriangleAlert } })
 
     document.querySelectorAll<HTMLElement>('.copy-btn').forEach((copyBtn) => {
@@ -195,14 +203,6 @@ const extension = (file: DlFile) => file.name.split('.').pop()
             }
         })
     })
-
-    // Every download is secondary in the markup. Only a recognized platform gets its
-    // main build filled, so there is at most one primary download.
-    const platform = detectPlatform()
-    if (platform) {
-        const main = document.querySelector<HTMLElement>(`[data-os-main="${platform}"]`)!
-        main.classList.replace('secondary', 'primary')
-    }
 </script>
 
 <style>
