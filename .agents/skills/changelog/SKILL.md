@@ -1,6 +1,6 @@
 ---
 name: changelog
-description: Write or update .changes/ files for user-facing changes
+description: Write or update .changes/ files for user-facing changes in recent commits or uncommitted changes. Pass a ref or range (e.g. HEAD~3..HEAD) to scope it, or nothing to reconcile against the last tag.
 ---
 
 # changelog
@@ -14,7 +14,8 @@ first. Never edit `CHANGELOG.md`: `bun release` builds each version's section fr
 
 Determine which changes to record based on the argument passed:
 
-- **No argument** — find the last tag (`git describe --tags --abbrev=0`) and read
+- **No argument** — find the last release tag
+  (`git describe --tags --abbrev=0 --match 'v*'`, since `nightly` is a tag too) and read
   `git log <tag>..HEAD` (full messages, not just subjects). Compare against the files
   already in `.changes/` and add only what's missing — safe to re-run after every change.
 - **A ref or range** (e.g. `HEAD~3..HEAD`, a single SHA) — read exactly that range

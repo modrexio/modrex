@@ -66,6 +66,10 @@ jobs:
             - run: bun run check-i18n
             - run: bun run check-lexmit
             - run: bun run check-changes
+            # Instruction sizes are compared with the version before this push or pull request.
+            - run: bun run check-agents
+              env:
+                  AGENTS_BASE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
             - name: i18n read-only check
               run: bun run i18n:check-readonly
             - run: bun run format:check

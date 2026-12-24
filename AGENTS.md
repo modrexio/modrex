@@ -7,8 +7,8 @@ beside it and holds nothing of its own.
 ## How these instructions are organized
 
 - This file holds what applies everywhere.
-- A directory that carries an `AGENTS.md` owns the rules for the files under it. Read the
-  nearest `AGENTS.md` above each file you change before changing it, whether or not your
+- A directory that carries an `AGENTS.md` owns the rules for the files under it. Before
+  changing a file, read every `AGENTS.md` from the root down to it, whether or not your
   tool loads nested files on its own.
 - `.agents/rules/ai-danger-patterns.md` holds worked examples of the five dangerous
   patterns below.

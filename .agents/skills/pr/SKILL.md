@@ -1,6 +1,6 @@
 ---
 name: pr
-description: Prepare a pull request's title, body and labels, and open it after approval
+description: Prepare a pull request's title, body and labels, and open it after approval.
 ---
 
 # pr

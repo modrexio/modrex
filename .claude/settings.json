@@ -6,12 +6,12 @@
                 "hooks": [
                     {
                         "type": "command",
-                        "command": "bun .claude/hooks/format.mjs",
+                        "command": "bun \"${CLAUDE_PROJECT_DIR}/.claude/hooks/format.mjs\"",
                         "timeout": 30
                     },
                     {
                         "type": "command",
-                        "command": "bun .claude/hooks/check-commands.mjs",
+                        "command": "bun \"${CLAUDE_PROJECT_DIR}/.claude/hooks/check-commands.mjs\"",
                         "timeout": 60
                     }
                 ]

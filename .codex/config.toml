@@ -1,0 +1,3 @@
+# Codex stops reading AGENTS.md files after 32 KiB and does not say so. Some chains here are
+# longer. Delete this file once bun check-agents reports none over the limit.
+project_doc_max_bytes = 131072

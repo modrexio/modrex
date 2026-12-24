@@ -1,6 +1,6 @@
 ---
 name: ai-review
-description: Review a diff for AI-shaped code before a PR, commit, or final summary
+description: Review a diff for AI-shaped code before a PR, commit, or final summary. Pass a path or commit range to review only that target, or nothing to review `git diff HEAD`.
 ---
 
 # ai-review
@@ -40,7 +40,7 @@ Then check for:
 - bare JSX strings (use `t('key')`)
 - missing Tauri command wiring (all three places)
 - user-facing behavior missing a `.changes/` file when appropriate
-- code that contradicts the nearest `AGENTS.md` above it
+- code that contradicts any `AGENTS.md` above it
 
 ## Severity
 

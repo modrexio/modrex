@@ -16,9 +16,10 @@ workspace never publishes legacy assets.
 
 ```bash
 bun install
-bun index:build                         # Build index.db for all games
+bun index:build                         # From repo root, build local index.db
 bun index:build --concurrency=10    # Higher concurrency (careful: rate limits)
-bun index:test                          # Checkpoint/recovery test with a local mock API
+bun index:test                          # Run the index test suite from repo root
+cd apps/index
 bun check-pak.mts <path>               # Inspect a single .pak file (reads local app DB, not index.db)
 bun check-index.mts                    # Stats + duplicate summary (reads local app DB, not index.db)
 bun lookup-mod.mts <name-or-id>        # Look up a mod by name or remote_id (reads local app DB)
@@ -30,20 +31,21 @@ bun lookup-mod.mts <name-or-id>        # Look up a mod by name or remote_id (rea
 
 ## Architecture
 
-### SQLite schema
+### Per-game SQLite snapshot schema
 
 ```sql
-games         (id, name, slug)                                      -- "PAYDAY 3"/"pd3", "PAYDAY 2"/"pd2", "PAYDAY: The Heist"/"pdth", "Crime Boss: Rockay City"/"cb", "RAID: World War II"/"raid"
+games         (id, name, slug)
 sources       (id, game_id, name, base_url, game_ref)               -- modworkshop source per game
 mods          (id, source_id, remote_id, name, url)                 -- one row per mod
 file_contents (sha256)                                              -- deduplication; sha256 is PK
-files         (id, mod_id, remote_id, version, sha256, entry_name)  -- one row per hashed file; sha256 FK → file_contents
-metadata      (key, value)                                          -- last_run_at timestamp
+files         (id, mod_id, sha256, remote_id, version, indexed_at, entry_name)
+resource_entries (mod_id, sha256, resource_kind, byte_length)
+metadata      (key, value)                                          -- game
 ```
 
-`entry_name` is the file's path inside its archive (forward slashes; the download's filename for bare files). Rows indexed before the column existed hold `''` — run `bun build-index --backfill` once to fill them (it re-downloads only files whose rows lack names). `modrex-main` uses it to list a mod's full pak set for the reinstall-missing-files UI.
+`entry_name` is the file's path inside its archive (forward slashes; the download's filename for bare files). In the local monolithic database, rows predating this column hold `''`. Run `bun build-index --backfill` from `apps/index` to fill them. `modrex-main` uses it to list a mod's full pak set for the reinstall-missing-files UI.
 
-`modrex-main` queries via `files → mods → sources → games` filtered by `games.name`. Cross-game isolation is enforced: a PD2 SHA256 never matches a PD3 mod. The `games.name` string is load-bearing, not cosmetic — it must match `modrex-main`'s `ModEngineConfig.index_game_name` exactly (e.g. Crime Boss's row is `"Crime Boss: Rockay City"`, matching `CRIMEBOSS_ENGINE.index_game_name`).
+`modrex-main` queries via `files → mods → sources → games` filtered by `games.name`. Cross-game isolation is enforced: a PD2 SHA256 never matches a PD3 mod. The `games.name` string is load-bearing, not cosmetic — it must match `modrex-main`'s `ModEngineConfig.index_game_name` exactly (e.g. Crime Boss's row is `"Crime Boss: Rockay City"`).
 
 ### Legacy workflow
 
@@ -53,7 +55,7 @@ The legacy production workflow lives in the independent `modrexio/modrex-index` 
 
 `.github/workflows/refresh-postgres-index.yml` is externally dispatched every 30 minutes.
 It applies idempotent migrations, syncs listings, processes pending archive content,
-exports only changed per-game SQLite shards, uploads immutable generation keys to R2, and
+exports per-game SQLite shards, compares hashes, uploads changed shards to immutable R2 keys, and
 atomically updates `catalog/latest.json`. The manual migration, sync, process, export,
 and publish workflows remain available for recovery and diagnosis. They need
 `INDEX_DATABASE_URL` plus the R2 credentials configured as repository secrets.
@@ -120,4 +122,4 @@ Links are followed only for the marker games: that extractor reads a few hundred
 
 Migration `003_recheck_empty_listings` deletes `mod_checks` rows whose pass yielded no files, which is what lets the already-checked backlog of link-hosted mods be picked up — checks are otherwise skipped until ModWorkshop bumps a listing's `updated_at`. It re-checks a few thousand listings once, at `--limit` per run; dispatch the workflow with a high limit to drain it faster. A listing that reaches the same empty result again is recorded empty again, so any later widening of what this pipeline can read needs its own migration to re-open that set, the way 003 and 004 did.
 
-PDTH additionally handles `.pdmod` files: decrypted via `7z` with a hardcoded password, then the `pdmod.json` manifest's `BundlePath`/`BundleExtension` uint64 fields are resolved against `pdmod_hashlist.txt` (committed, 130k entries, Bob Jenkins lookup8) to recover asset paths — the replacement whose resolved path sorts first by UTF-8 bytes is hashed, the file the desktop identifies. `pdmod_hashlist.txt` must stay committed; without it all `.pdmod` mods produce zero indexed files.
+PDTH additionally handles `.pdmod` files: decrypted via `7z` with a hardcoded password, then the `pdmod.json` manifest's `BundlePath`/`BundleExtension` uint64 fields are resolved against `pdmod_hashlist.txt` (committed, Bob Jenkins lookup8) to recover asset paths — the replacement whose resolved path sorts first by UTF-8 bytes is hashed, the file the desktop identifies. `pdmod_hashlist.txt` must stay committed; without it all `.pdmod` mods produce zero indexed files.

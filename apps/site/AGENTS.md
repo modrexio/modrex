@@ -2,7 +2,7 @@
 
 ## Architecture
 
-Astro 6 site, static output — everything under `src/` is rendered at build time, no SSR adapter. Docs at `/docs/*` are rendered by the Starlight integration configured in `astro.config.mts`; every other page uses `BaseLayout`. The one exception to "static" is `functions/`, a Cloudflare Pages Functions directory that sits alongside the static build (not part of Astro/Vite at all — Cloudflare's own build step picks it up).
+Astro site, static output — everything under `src/` is rendered at build time, no SSR adapter. Docs at `/docs/*` are rendered by the Starlight integration configured in `astro.config.mts`; every other page uses `BaseLayout`. The one exception to "static" is `functions/`, a Cloudflare Pages Functions directory that sits alongside the static build (not part of Astro/Vite at all — Cloudflare's own build step picks it up).
 
 ```
 src/pages/               ← routes (index, 404, privacy, terms; docs routes come from Starlight)
@@ -15,7 +15,7 @@ src/data/docsGames.ts    ← typed per-game docs data; drives the docs table/fac
 src/lib/github.ts        ← GitHub Releases API (build-time only): getLatestRelease, getRecentReleases
 src/lib/mod-index.ts     ← build-time recognized-mod count from the R2 catalog manifest (never a SQLite shard)
 src/lib/mod-index-shared.ts ← R2 manifest URL + payload type, shared with the browser refresh in Features
-src/lib/os-detect.ts     ← detectOs(): shared client-side OS detection for Hero/DownloadSection/Nav
+src/lib/os-detect.ts     ← detectPlatform() for Hero/DownloadSection/Nav/open
 src/lib/og-image.ts      ← getOgImage(): the shared 1200x630 og:image, derived from a screenshot at build time
 src/styles/global.css    ← imports tokens + shared utilities + mobile breakpoints
 src/styles/starlight.css ← docs-only styling layered over Starlight (loaded via customCss)
@@ -27,7 +27,7 @@ functions/install.sh.ts  ← Cloudflare Pages Function serving modrex.net/instal
 
 ### API (Cloudflare Pages Functions)
 
-`functions/api/collect.ts` is a near-transparent proxy for the desktop app's analytics: it forwards `POST /api/collect` (query string + body) to GA4's Measurement Protocol `mp/collect` endpoint. It exists because DNS-level/hosts-file blocklists and outbound firewalls commonly block `google-analytics.com` itself, for every process on a machine — not just browsers — and modrex-main's audience runs that tooling heavily; routing through `modrex.net` means the request only has to survive being blocked by name, not by Google's domain. See `modrex-main/src-tauri/src/commands/analytics.rs` for the other half. File-based routing: a file at `functions/<path>.ts` maps to that route (`functions/api/collect.ts` → `/api/collect`); export `onRequestPost`/`onRequestGet`/etc. per HTTP method. Deploys automatically alongside the static site via the existing Cloudflare Pages Git integration — no separate build step, not part of `bun run build`. `bun typecheck` checks it twice: `astro check` walks the whole app (tests and `scripts/` included), and `typecheck:functions` checks the deployed files against `functions/tsconfig.json`, which carries the Workers environment instead of the DOM/Astro one.
+`functions/api/collect.ts` is a near-transparent proxy for the desktop app's analytics: it forwards `POST /api/collect` (query string + body) to GA4's Measurement Protocol `mp/collect` endpoint. It exists because DNS-level/hosts-file blocklists and outbound firewalls commonly block `google-analytics.com` itself, for every process on a machine — not just browsers — and modrex-main's audience runs that tooling heavily; routing through `modrex.net` means the request only has to survive being blocked by name, not by Google's domain. See `apps/desktop/src-tauri/src/commands/analytics.rs` for the other half. File-based routing: a file at `functions/<path>.ts` maps to that route (`functions/api/collect.ts` → `/api/collect`); export `onRequestPost`/`onRequestGet`/etc. per HTTP method. Deploys automatically alongside the static site via the existing Cloudflare Pages Git integration — no separate build step, not part of `bun run build`. In `apps/site`, `bun typecheck` runs `astro check`. Run `bun typecheck:functions` separately against `functions/tsconfig.json`, which carries the Workers environment instead of the DOM/Astro one.
 
 The function requires the `MODREX_GA_API_SECRET` Pages secret (503 without it), a `measurement_id` query param and an object-shaped JSON body (400 otherwise). The GA4 API secret is injected here and never ships in the desktop binary; an `api_secret` query param from older releases is ignored. It checks the measurement ID against `MODREX_GA_MEASUREMENT_ID` when configured, otherwise only its `G-[A-Z0-9]{4,}` shape (403 on mismatch). Configure the environment variable to restrict the relay to one property. **Fire-and-forget**: it returns 204 and performs the upstream fetch inside `waitUntil`, with a ten-second timeout. Upstream failures are recorded in Pages logs without request URLs, payloads or secrets. A 204 acknowledges proxy receipt, not acceptance into GA4 reports.
 
@@ -107,17 +107,11 @@ Principle: a build is proposed only once its platform is recognized, never by de
 
 `BaseLayout.astro` includes GA4 (measurement ID `G-51PXP0HVZD`) with Consent Mode v2. Analytics tracking is **denied by default** and only enabled after the user accepts via `CookieBanner.astro`.
 
-Key constraint: the lint config's `prefer-rest-params` rule fires inside `<script is:inline>` blocks, so the gtag function uses rest params, and it reaches shared globals through the `window.` prefix:
-
-```js
-window.gtag = function (...args) {
-    window.dataLayer.push(args)
-}
-```
+The inline gtag function passes `arguments` to the data layer with a local `prefer-rest-params` suppression.
 
 `CookieBanner.astro` stores consent in `localStorage` (`cookie_consent = 'granted' | 'denied'`) and calls `window.gtag('consent', 'update', ...)` on accept. It renders at the bottom-left corner of every `BaseLayout` page.
 
-GA4 and the consent banner exist only on `BaseLayout` pages (`index`, `privacy`, `terms`, `404`) — Starlight docs pages load neither; their `Head` override adds structured data only.
+GA4 and the consent banner exist only on `BaseLayout` pages (`index`, `open`, `privacy`, `terms`, `404`) — Starlight docs pages load neither.
 
 ### SEO
 
@@ -129,7 +123,7 @@ The shared `og:image` is generated at build time by `getOgImage()` (`src/lib/og-
 
 `src/pages/index.astro` injects a `SoftwareApplication` JSON-LD block via `<script type="application/ld+json" is:inline set:html={...} slot="head">`. The `is:inline` directive is required when using `set:html` on a script tag.
 
-Docs pages get their structured data from the Starlight `Head` override (`src/components/starlight/Head.astro`): a `BreadcrumbList` per docs page (section labels for `games`/`concepts`) and a `HowTo` block on `/docs/getting-started`. The starlight config `head` array injects the shared site-wide head tags on docs pages: `google-site-verification`, `apple-touch-icon`, the web manifest link, and `theme-color` (Starlight emits none of these itself, so there is no duplicate).
+Docs pages get their structured data from the Starlight `Head` override (`src/components/starlight/Head.astro`): a `BreadcrumbList` when there are at least two items (section labels for `games`/`concepts`) and a `HowTo` block on `/docs/getting-started`. The starlight config `head` array injects the shared site-wide head tags on docs pages: `google-site-verification`, `apple-touch-icon`, the web manifest link, and `theme-color` (Starlight emits none of these itself, so there is no duplicate).
 
 `public/robots.txt` allows all crawlers and points to the sitemap URL. If the domain changes, update `site` in `astro.config.mts`, the sitemap URL in `robots.txt`, the `url`/`downloadUrl` in the JSON-LD in `index.astro`, the `Organization` blocks in `BaseLayout.astro` and `starlight/Head.astro`, and the homepage URL match in the sitemap `serialize` — they must all match.
 

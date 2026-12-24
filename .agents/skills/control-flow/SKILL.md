@@ -1,6 +1,6 @@
 ---
 name: control-flow
-description: Flatten nested conditionals and make the happy path readable
+description: Flatten nested conditionals and make the happy path readable. Pass a path to audit that file or directory, or nothing to audit the current uncommitted changes.
 ---
 
 # control-flow
