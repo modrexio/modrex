@@ -7,49 +7,92 @@ import { errorMessage } from './error-message.mts'
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
 const rootDir = resolve(__dirname, '..')
 
+function mitLicense(copyright: string) {
+    return `MIT License
+
+${copyright}
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.`
+}
+
+// These npm packages ship no license text. Each one here is copied from the LICENSE file in the
+// repository of that package.
+const unshippedLicenses: Record<string, string> = {
+    '@tauri-apps/plugin-log': mitLicense('Copyright (c) 2017 - Present Tauri Apps Contributors'),
+    overlayscrollbars: mitLicense('Copyright (c) 2022 Rene Haas'),
+}
+
 function findLicenseText(pkgPath: string) {
-    let files: string[]
-    try {
-        files = readdirSync(pkgPath)
-    } catch {
-        return null
-    }
-    const match = files.find((f) => /^licen[sc]e(\.txt|\.md)?$/i.test(f))
+    const match = readdirSync(pkgPath).find((f) => /^licen[sc]e(-mit)?(\.txt|\.md)?$/i.test(f))
     if (!match) return null
 
     const licensePath = join(pkgPath, match)
     return statSync(licensePath).isFile() ? readFileSync(licensePath, 'utf-8').trim() : null
 }
 
-const raw = execSync('bun pm licenses --filter modrex --prod --json', {
-    cwd: rootDir,
-}).toString()
-// The shape bun pm licenses --json prints: packages grouped by license.
-type LicensedPackage = { name: string; versions?: string[]; license: string; paths?: string[] }
-const npmData = JSON.parse(raw) as Record<string, LicensedPackage[]>
+// Each version sits at the same index as its install path.
+type LicensedPackage = { name: string; versions: string[]; license: string; paths: string[] }
+
+function listPackages(command: string) {
+    const json = execSync(command, { cwd: rootDir }).toString()
+    // The shape bun pm licenses --json prints: packages grouped by license.
+    return Object.values(JSON.parse(json) as Record<string, LicensedPackage[]>).flat()
+}
+
+// Tailwind is a dev dependency, but its base styles are compiled into the shipped CSS.
+const npmPackages = [
+    ...listPackages('bun pm licenses --filter modrex --prod --json'),
+    ...listPackages('bun pm licenses --filter modrex --dev --json').filter(
+        (pkg) => pkg.name === 'tailwindcss'
+    ),
+]
 
 const npmLines: string[] = []
-const seen = new Set<string>()
+const missing: string[] = []
 
-for (const packages of Object.values(npmData)) {
-    for (const pkg of packages) {
-        if (seen.has(pkg.name)) continue
-        seen.add(pkg.name)
-
-        const text = pkg.paths?.[0] ? findLicenseText(pkg.paths[0]) : null
-        npmLines.push(`### ${pkg.name} ${pkg.versions?.[0] ?? ''}`)
-        npmLines.push(``)
-        npmLines.push(`**License:** ${pkg.license}`)
-        npmLines.push(``)
-        if (text) {
-            npmLines.push('```')
-            npmLines.push(text)
-            npmLines.push('```')
+for (const pkg of npmPackages) {
+    for (const [i, version] of pkg.versions.entries()) {
+        const text = findLicenseText(pkg.paths[i]!) ?? unshippedLicenses[pkg.name]
+        if (!text) {
+            missing.push(`${pkg.name} ${version} (${pkg.license})`)
+            continue
         }
-        npmLines.push(``)
-        npmLines.push('---')
-        npmLines.push(``)
+        npmLines.push(
+            `### ${pkg.name} ${version}`,
+            '',
+            `**License:** ${pkg.license}`,
+            '',
+            '```',
+            text,
+            '```',
+            '',
+            '---',
+            ''
+        )
     }
+}
+
+if (missing.length > 0) {
+    console.error('No license text found, THIRD_PARTY_LICENSES.md left unchanged:')
+    for (const entry of missing) console.error(`  ${entry}`)
+    console.error("Add the text from the package's repository to unshippedLicenses.")
+    process.exit(1)
 }
 
 // The pre-commit hook stages whatever this writes, so a missing tool must stop the
@@ -95,27 +138,7 @@ const referenceLines = [
     'lookup8 hash function is a Rust port of `src/hash.cpp`; the extraction logic mirrors `src/main.cpp`.',
     '',
     '```',
-    'MIT License',
-    '',
-    'Copyright (c) HW12Dev',
-    '',
-    'Permission is hereby granted, free of charge, to any person obtaining a copy',
-    'of this software and associated documentation files (the "Software"), to deal',
-    'in the Software without restriction, including without limitation the rights',
-    'to use, copy, modify, merge, publish, distribute, sublicense, and/or sell',
-    'copies of the Software, and to permit persons to whom the Software is',
-    'furnished to do so, subject to the following conditions:',
-    '',
-    'The above copyright notice and this permission notice shall be included in all',
-    'copies or substantial portions of the Software.',
-    '',
-    'THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR',
-    'IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,',
-    'FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE',
-    'AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER',
-    'LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,',
-    'OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE',
-    'SOFTWARE.',
+    mitLicense('Copyright (c) HW12Dev'),
     '```',
     '',
 ]
