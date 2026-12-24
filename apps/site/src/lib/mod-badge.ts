@@ -128,6 +128,9 @@ export const siteNames = new Intl.ListFormat('en', { type: 'disjunction' }).form
     badgeSources.map((source) => source.name)
 )
 
+/** Shown until a link is pasted. In the markup too, so the form keeps its height when the script starts. */
+export const emptyInputHint = 'Open your mod page and copy the link from the address bar.'
+
 export function parseModQuery(params: URLSearchParams) {
     const single = (key: string) => {
         const values = params.getAll(key)

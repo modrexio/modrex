@@ -58,6 +58,9 @@ export default defineConfig({
             titleDelimiter: '|',
             customCss: ['./src/styles/starlight.css'],
             expressiveCode: {
+                // A linked stylesheet sits inside the first code block, and OverlayScrollbars
+                // reattaches the whole body on init, which reloads it and unstyles the blocks.
+                emitExternalStylesheet: false,
                 themes: [modrexCodeTheme],
                 useStarlightUiThemeColors: true,
                 // Wrapped code never scrolls sideways, see Scrollbars.astro.
