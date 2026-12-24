@@ -38,7 +38,6 @@ import mdx from '@astrojs/mdx'
 import sitemap from '@astrojs/sitemap'
 import starlight from '@astrojs/starlight'
 import tailwindcss from '@tailwindcss/vite'
-import { siteFonts } from './fonts.mts'
 import devSearch from './src/integrations/dev-search'
 
 const previewNumber = process.env.SITE_PREVIEW_PR
@@ -50,7 +49,6 @@ const base = previewNumber ? `/pr/${previewNumber}/` : '/'
 export default defineConfig({
     site: previewNumber ? 'https://site-preview.modrex.net' : 'https://modrex.net',
     base,
-    fonts: siteFonts,
     integrations: [
         starlight({
             title: 'Modrex',

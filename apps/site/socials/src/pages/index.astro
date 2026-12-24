@@ -1,5 +1,5 @@
 ---
-import { Font } from 'astro:assets'
+import DisplayFont from '../../../src/components/DisplayFont.astro'
 import logo from '../../../public/icon.png?url'
 import bluesky from '../../../public/icons/bluesky.svg?url'
 import discord from '../../../public/icons/discord.svg?url'
@@ -42,9 +42,9 @@ const canonicalUrl = new URL('/', Astro.site).href
         <meta property="og:url" content={canonicalUrl} />
         <meta property="og:image" content={new URL(logo, canonicalUrl).href} />
         <meta property="og:image:alt" content="Modrex logo" />
-        <Font cssVariable="--font-bebas-neue" preload />
     </head>
     <body>
+        <DisplayFont />
         <main class="wrap socials">
             <div class="directory">
                 <header>
