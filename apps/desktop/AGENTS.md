@@ -12,9 +12,10 @@ say:
   the `AZURE_*` secrets. Updater signatures are made afterwards in a step of their own, so no build
   ever holds `TAURI_SIGNING_PRIVATE_KEY`.
 - The renderer's type config loads no Node or Bun types, so webview code cannot import them.
-- Run one Rust test with `cargo test <name>` in `src-tauri/`, and one renderer test file with `bun
-  test --preload ./test-setup.ts <file>`. Adding a file to `bun test:renderer` still runs the whole
-  suite, but `-t "<name>"` filters it.
+- Run one Rust test with `cargo test <name>` in `src-tauri/`. Run one renderer test file with
+  `bun test --preload ./test-setup.ts <file>`, after `bun scripts/preview-fixtures.mts` on a fresh
+  checkout. `bun test:renderer` fetches the fixtures itself, but adding a file to it still runs the
+  whole suite. Its `-t "<name>"` does filter.
 - CI runs clippy with `-D warnings` and the tree is clean, so any warning comes from your change. A
   deliberate exception carries `#[allow]` at the site.
 - The pre-commit hook regenerates and stages `THIRD_PARTY_LICENSES.md` when a dependency file is

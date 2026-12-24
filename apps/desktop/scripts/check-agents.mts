@@ -128,6 +128,11 @@ export function checkLinks(root: string, files: string[], tracked: string[]): st
             if (tracked.some((entry) => entry === path || entry.startsWith(`${path}/`))) continue
             problems.push(`${file}: link to ${target} has no tracked file behind it`)
         }
+        // Agents are sent to topic files by name, so a dead path silently loses the rules in it.
+        for (const { line, span } of codeSpans(read(root, file))) {
+            if (!/^\.agents\/[\w./-]+\.md$/.test(span) || tracked.includes(span)) continue
+            problems.push(`${file}:${line}: ${span} does not exist`)
+        }
     }
     return problems
 }

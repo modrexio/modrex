@@ -24,9 +24,9 @@ These rules apply to every command:
   console program on Windows needs `.creation_flags(0x08000000)`, or release builds flash a console
   window that debug builds never show.
 - ModWorkshop allows 90 requests a minute per IP across all endpoints. Read from it through
-  `api_get` or `api_get_as` in `api.rs`, which add the rate limiting, retries, timeout and required
-  `User-Agent`. `http_client()` alone adds none of these, so any request that uses it directly must
-  set its own timeout and `User-Agent`.
+  `api_get`, `api_get_as` or `get_json` in `api.rs`, which add the rate limiting, retries, timeout
+  and required `User-Agent`. `http_client()` alone adds none of these, so any request that uses it
+  directly must set its own timeout and `User-Agent`.
 - Listing and detail are separate contracts in `domain.rs`. Never fill a version or download missing
   from a summary with an empty placeholder, because an empty version means something else.
 - An unknown game id or loader id is a hard error. Never fall back to a default game.

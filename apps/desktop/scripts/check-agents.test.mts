@@ -103,6 +103,18 @@ test('links resolve from the file that holds them, case included', (t) => {
     ])
 })
 
+test('a topic file named in backticks must exist', (t) => {
+    const root = tempRoot(t)
+    const tracked = write(root, {
+        'AGENTS.md':
+            'Read `.agents/rules/games.md`.\nRead `.agents/rules/gone.md`.\nSee `.agents/skills/<name>/SKILL.md`.',
+        '.agents/rules/games.md': '',
+    })
+    assert.deepEqual(checkLinks(root, ['AGENTS.md'], tracked), [
+        'AGENTS.md:2: .agents/rules/gone.md does not exist',
+    ])
+})
+
 const adapters = {
     'AGENTS.md': 'rules',
     'CLAUDE.md': '@AGENTS.md\n',
