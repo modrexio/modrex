@@ -1,6 +1,6 @@
 ---
 name: danger-audit
-description: Audit a diff for the five dangerous AI patterns
+description: Audit a diff for the five dangerous AI patterns (silent catch, generic helpers, defensive checks, deep nesting, fake abstractions). Pass a path, branch, or file to audit that target, or nothing to audit `git diff HEAD`.
 ---
 
 # danger-audit

@@ -1,200 +1,125 @@
 # Desktop application
 
+Tauri v2 app: a Rust backend (`src-tauri/src/commands/`) and a React renderer
+(`src/renderer/src/`), which talk only through `src/renderer/src/api.ts`.
+
 ## Commands
 
-```bash
-bun dev          # Start Tauri app (launches Vite dev server then Tauri)
-bun dev-preview  # Renderer in a browser against fixtures, no Rust backend; compose ?library=, ?network=, ?games= and ?onboarding= states, see preview/previewState.ts
-bun build-preview # Static build of the same into out/preview/
-bun test:preview # Mount the app through the preview backend in happy-dom and assert the browse grid renders
-bun run build        # Local production build, unsigned (tauri.local.conf.json disables updater artifacts) — exits 0, installer in src-tauri/target/release/bundle/nsis/
-bun build:signed # CI production build with Authenticode signing — on Windows it requires the AZURE_* secrets read by src-tauri/scripts/sign-windows.ps1 (desktop-build.yml only). Updater signatures are made afterwards in their own step, so the build never holds TAURI_SIGNING_PRIVATE_KEY
-bun dist:win     # Same as build but with explicit --target x86_64-pc-windows-msvc
-bun dist:linux   # Package Linux AppImage + .deb (unsigned, like build)
-bun typecheck    # Type-check the renderer, the Vite config, the test preloads, and scripts/; the renderer config loads no Node or Bun types, so webview code cannot import them
-bun check-version # Verify package, Tauri, Cargo, and lockfile versions agree
-bun check-commands # Verify api.ts uses every command registered in collect_commands! in lib.rs, that the generated bindings are not stale, and that the invoke API stays api.ts-only (also runs in pre-commit and CI)
-bun check-csp    # Verify csp and devCsp in tauri.conf.json agree on all external origins (also runs in pre-commit and CI)
-bun check-updater # Verify the release, nightly and shared build workflows match the updater config in tauri.conf.json (CI only)
-bun check-i18n   # Validate each locale's translated subset and {var} interpolation against en.json, and report coverage (pre-commit + CI)
-bun checks       # Run the full CI gate locally: all check-* scripts, format:check, lint, typecheck, tests
-bun format       # Format all files
-bun format:check # Check formatting without writing
-bun lint         # bun lint on renderer source and scripts, configured by oxlint.config.ts at the repository root
-bun lint:fix     # bun lint with auto-fix
-bun run test         # Run all tests: script tests, Rust (cargo test), renderer and preview (bun test)
-bun test:renderer # Run only renderer TypeScript tests (bun test)
-cd src-tauri && cargo test --test export_preview_fixtures -- --ignored # Export live ModWorkshop data locally, or to PREVIEW_FIXTURES_DIR when set
-bun generate-licenses # Regenerate THIRD_PARTY_LICENSES.md (run after adding/updating deps)
-cargo clippy      # Rust lints (run from src-tauri/); the tree is clippy-clean and CI enforces it with -D warnings — any warning is signal. Deliberate exceptions carry #[allow] at the site (too_many_arguments on the four archive-install commands, dead_code on the unwired ue4ss_modstxt read helpers)
-cargo fmt         # Format Rust code (run from src-tauri/)
-```
+`package.json` lists the scripts and `CONTRIBUTING.md` explains the common ones. What they do not
+say:
 
-Run a single Rust test by name filter:
+- `bun run build` is unsigned and works locally. `bun build:signed` is for CI: on Windows it needs
+  the `AZURE_*` secrets. Updater signatures are made afterwards in a step of their own, so no build
+  ever holds `TAURI_SIGNING_PRIVATE_KEY`.
+- The renderer's type config loads no Node or Bun types, so webview code cannot import them.
+- Run one Rust test with `cargo test <name>` in `src-tauri/`. Run one renderer test file with
+  `bun test --preload ./test-setup.ts <file>`, after `bun scripts/preview-fixtures.mts` on a fresh
+  checkout. `bun test:renderer` fetches the fixtures itself, but adding a file to it still runs the
+  whole suite. Its `-t "<name>"` does filter.
+- CI runs clippy with `-D warnings` and the tree is clean, so any warning comes from your change. A
+  deliberate exception carries `#[allow]` at the site.
+- The pre-commit hook regenerates and stages `THIRD_PARTY_LICENSES.md` when a dependency file is
+  staged.
 
-```bash
-cd src-tauri && cargo test strip_priority
-```
+### Browser preview
 
-Run a single renderer test file or filter by name:
+`bun dev-preview` runs the renderer in a browser against fixtures, with no Rust backend. Its state
+comes from independent URL dimensions, parsed in `src/renderer/preview/previewState.ts`. Add a value
+to the dimension that owns the behavior, and a new dimension only for a genuinely independent state.
+Never add a cross-product name such as `offline-large-library`. The old `?scenario=` values are
+aliases kept for shared links and must not gain new states.
 
-```bash
-bun test:renderer src/renderer/src/browseCache.test.ts
-bun test:renderer -t "returns stale"
-```
+Browse fixtures are generated by `src-tauri/src/preview_fixtures.rs`, published to R2 by
+`preview-fixtures.yml`, downloaded by the scripts that need them and never committed. Set
+`PREVIEW_FIXTURES_READY=1` to test a local export instead, made with
+`cargo test --test export_preview_fixtures -- --ignored` in `src-tauri/`. Larger libraries are derived from those
+records in `preview/library.ts`, so do not write large JSON libraries by hand.
 
-### Browser preview state
+## Game packages
 
-The browser preview composes independent URL dimensions rather than adding a scenario for every
-combination. `library`, `network`, `games`, and `onboarding` are parsed and validated in
-`src/renderer/preview/previewState.ts`; omitted dimensions use the normal state. Add a value to the
-dimension that owns the behavior, and add a new dimension only for a genuinely independent state.
-Do not add cross-product names such as `offline-large-library`.
+Each built-in game is one `src-tauri/src/games/<id>/package.toml`, and nothing else in the desktop
+backend enumerates the games. `apps/index`, its workflows and `docsGames.ts` on the site still name
+them. `docs/architecture/game-packages.md` explains the design. Read it before changing the contract
+or the adapter in `commands/games.rs`.
 
-Remote browse content is generated by `src-tauri/src/preview_fixtures.rs`, published to R2 by
-`preview-fixtures.yml`, and never committed: the preview, renderer test and renderer typecheck scripts download it from
-`https://index.modrex.net/preview/` into the ignored fixtures directory, and `PREVIEW_FIXTURES_READY=1`
-skips the download to test a local export. Installed-library volume profiles are generated
-deterministically from those records in `preview/library.ts`; do not hand-author large JSON
-libraries. The old `?scenario=` values
-remain read-only compatibility aliases for shared links and must not gain new states.
+- Manifests use TOML 1.1. Taplo 0.9 and other TOML 1.0 tools report false errors on them, so no
+  formatter runs over these files and `cargo test` is the authoritative check.
+- `docs/reference/game-package.md` is generated by `tests/export_reference.rs`, and CI fails when it
+  is stale.
+- A file target declares its family as an extension plus the companions sharing its stem, and every
+  operation reads it. Nothing may assume `.pak`.
+- A game reaches a mod source only by declaring a binding. A game absent from ModWorkshop has no
+  `workshopId`, and the ModWorkshop browser never mounts for it.
 
-Optional dev tooling (machine setup, not required by any script or CI): `cargo nextest run` (inside `src-tauri/`) is a faster drop-in test runner with the same name-filter syntax (`cargo nextest run strip_priority`); CI stays on `cargo test`. `sccache` is configured machine-wide as the rustc wrapper (`~/.cargo/config.toml`: `[build] rustc-wrapper = "sccache"`) so dependency compiles are cached across clones (`modrex-main`, `modrex-main-nexus`); delete that line to disable it if a toolchain issue is ever suspected.
+`.agents/rules/games.md` holds how each game loads mods and why Modrex handles it that way. Read the
+game's section before changing how its mods are installed, scanned, identified, disabled or
+launched.
 
-In `bun dev`, renderer changes (`src/renderer/`) apply instantly via Vite HMR — no restart needed. Rust changes (`src-tauri/`) trigger an automatic `cargo` recompile via Tauri's file watcher; the window reloads when done.
+## IPC
 
-**Pre-commit hooks** (`.husky/pre-commit`): runs the root format and lint gates (desktop plus site), then desktop command and CSP checks. Run `bun format` and `bun lint:fix` from the repository root to fix the first two. When dep files (`Cargo.toml`/`Cargo.lock`/`package.json`/`bun.lock`) are staged it also regenerates `THIRD_PARTY_LICENSES.md` (~15 s) and stages it. `commit-msg` runs `.husky/commit-msg.mts` to enforce the conventional commit format.
+To add a command:
 
-## Architecture
+1. Implement `#[tauri::command] #[specta::specta] pub fn my_cmd(...)` under `src-tauri/src/commands/`,
+   with both attributes in that order.
+2. Register it in `ipc_builder()` in `src-tauri/src/lib.rs`.
+3. Regenerate `src/shared/bindings.ts`: `cd src-tauri && cargo test --test export_bindings`.
+4. Add a wrapper in `src/renderer/src/api.ts` that calls the generated binding.
 
-Tauri v2 app: **Rust backend** (`src-tauri/src/commands/`) + **React renderer** (`src/renderer/src/`), communicating via Tauri's `invoke` / `emit` through the one IPC surface `src/renderer/src/api.ts`.
+`bun check-commands` fails on a command that is called but not registered, or registered but never
+called. CI also diffs the regenerated bindings.
 
-### Game packages
+- Types that cross IPC derive `specta::Type`, so a renamed Rust field becomes a renderer compile
+  error. Optional Rust parameters export as `T | null`, so pass `x ?? null`.
+- Use `api::Json` for an untyped passthrough. The Value impl in specta recurses forever at export.
+- Mod data from an external site never crosses IPC as raw JSON. ModWorkshop and Nexus both translate
+  into the neutral shapes in `commands/domain.rs`. The `domain.rs` section of
+  `.agents/rules/backend-services.md` explains why there are two structs per shape.
 
-Each built-in game is one `src-tauri/src/games/<id>/package.toml`, and nothing else enumerates
-the games. `build.rs` reads every manifest, runs `validate::check`, and writes the Rust that
-rebuilds them into `OUT_DIR`, so a manifest error is a build failure and the app carries the
-packages as typed data with no parser. `src-tauri/game-package/` is a workspace member holding
-the contract, the validator, the literal printer and the reference generator (the last three
-behind the `codegen` feature, which only the build and dev dependencies enable);
-`src/game_package.rs` re-exports it, and `commands/games.rs` adapts a package into the
-`ModEngineConfig` and `GameDef` the rest of the backend reads.
+## Startup
 
-The manifest is authored in three layers: identity and integrations at the root, `[install]`,
-then `[[targets]]`, where each target composes a `[targets.unit]` and, for directory units, a
-`discovery` policy. Components are values rather than table headers: a repeated component is a
-list of multiline inline objects, so one target reads as one object. This is TOML 1.1, which the
-Rust `toml` crate implements; Taplo 0.9 and other TOML 1.0-only tools report false errors on it,
-so no TOML formatter runs over these files and `cargo test` is the authoritative check.
-`docs/reference/game-package.md` at the repository root is generated from the contract by
-`tests/export_reference.rs` and CI fails when it is stale.
-
-The adapter is a real translation, not a copy: marker rules fan out into the flat per-mode
-lists the scan reads, `ignore_preset` expands to a host name list, the disabled folder is
-derived as the target path plus `disabled`, and `label` becomes the `settings.folders` key.
-
-A file target declares its family as an extension plus the companions sharing its stem, and
-every operation reads it: scanning both states, archive classification, install naming,
-identification, enable, disable and uninstall. Nothing assumes `.pak`. A game reaches a mod
-source only by declaring a binding, so a game absent from modworkshop has no `workshopId` in
-the generated catalogue and the modworkshop browser never mounts for it.
-
-### Adding a new command
-
-1. Implement `#[tauri::command] #[specta::specta] pub fn my_cmd(...)` in the appropriate `src-tauri/src/commands/*.rs` file (both attributes, in that order)
-2. Register it in `src-tauri/src/lib.rs` inside `ipc_builder()`'s `tauri_specta::collect_commands![...]`
-3. Regenerate `src/shared/bindings.ts`: `cd src-tauri && cargo test --test export_bindings` (any `cargo test` run does it too)
-4. Add a wrapper in `src/renderer/src/api.ts` calling the generated `commands.myCmd(...)` from the bindings
-
-Mod data from an external site does NOT cross IPC as raw JSON any more. `commands/domain.rs`
-owns the neutral shapes (`ModSummary`, `ModDetail`, `ModFile`, `ModLink`, `ModPage`) and both
-ModWorkshop and Nexus translate into them there; see `src-tauri/src/commands/AGENTS.md` for why it is two
-structs per shape. `api::Json` remains only for the handful of passthroughs that are still
-untyped.
-
-The payload shapes are typed end to end by tauri-specta: renaming or retyping a field on the Rust side changes the generated bindings and becomes a renderer compile error instead of a silent runtime break. Optional Rust params export as `T | null` (pass `x ?? null` in wrappers). Types crossing IPC derive `specta::Type`; `serde_json::Value` passthroughs use `api::Json` (specta's own Value impl recurses infinitely at export). `bun check-commands` (pre-commit + CI) still enforces usage in both directions (a command called in api.ts but unregistered, or registered but never called, both fail) plus bindings freshness by name; CI's bindings-diff check catches shape-only drift.
-
-### Startup: two hidden windows, phased splash
-
-`tauri.conf.json` defines two windows, both starting hidden: `main` (the app) and `splash` (`splash.html`, its own non-React entry `src/renderer/src/splash.ts`). `lib.rs`'s `on_page_load` hook shows the splash when its page finishes loading (skipped if startup already completed). The main renderer reports progress through `report_startup_phase` (`prepare → interface → game → mods → ready`, plus `error`, tracked in `commands/startup.rs` and re-emitted to the splash as `startup:progress`). On a nightly build `main.tsx` first waits on `wait_for_startup_gate`, and Rust itself reports `updating` while an update on open downloads (`commands/startup.rs`, `commands/on_open_update.rs`). On `ready` the splash calls `finish_startup`, which shows + focuses `main` and closes the splash; the splash's recovery button invokes the same command on the `error` state, so a failed startup still lets the user into the app, and during `updating` it skips the update through `skip_startup_update`.
+`tauri.conf.json` defines two hidden windows, `main` and `splash`. The renderer reports each phase
+through `report_startup_phase`, and `commands/startup.rs` forwards it to the splash, which calls
+`finish_startup` on `ready` to show `main`. The splash's recovery button calls the same command on
+`error`, so a failed startup must still let the user into the app. On a nightly build `main.tsx`
+first waits on `wait_for_startup_gate` while an update on open may install.
 
 ## Key domain facts
 
-- **modworkshop game IDs**: PD3 = `853`, PD2 = `1`, PDTH = `2`, Crime Boss: Rockay City = `857`, RAID: World War II = `543` — stored in `packages/games` and used by `BrowsePage` via `GAMES[activeGame].workshopId`. The Rust `api.rs` no longer hardcodes a game ID for list calls; it receives the ID as a parameter.
-- **Crime Boss: Rockay City** (`game_id: "cb"`) is UE4. Steam app id `2933080`, install folder `CrimeBossRockayCity`, launcher exe `CrimeBoss.exe`, running process `CrimeBoss-Win64-Shipping`. Available on Steam and Epic Games Store on PC (also on PS5/Xbox Series X|S, but those are console releases — out of scope for a desktop app). Mods install into `{gamePath}/CrimeBoss/Mods/<name>/Content/Paks/WindowsNoEditor/<name>-WindowsNoEditor.{pak,ucas,utoc}` (the official ModKit's "Package Mod" output location) — **not** the legacy `~mods` File-unit convention PD3 uses, even though both games are UE pak-based. Reason: the official UGC mod-loader, which enumerates `Mods/<name>/` folders, additively merges multiple mods' Data Table Extensions (e.g. several mods each adding rows to the jobs/weapons tables); plain `~mods` is generic Unreal pak-mounting with no merge semantics, so two mods that both extend the same table silently conflict there (last-loaded wins) — confirmed by user reports, not just isolated single-mod testing. `zip.rs::resolve_crimeboss_archive` (gated by `cfg.game_id == "cb"`) always synthesizes the `Content/Paks/WindowsNoEditor/` skeleton itself around the found `.pak` + `.ucas`/`.utoc` siblings, regardless of whether the source archive shipped a loose triplet or the ModKit's already-wrapped folder — Modrex never copies an archive's wrapper folder as-is for this game. This applies identically to the multi-pak path: `install_from_zip_entry` calls the same `extract_entry_into_crimeboss_skeleton` for every CB pak entry, which is why `ZipPickerModal` must never recreate a CB pak archive's internal wrapper directory as real app folders — see `isCrimeBossPakArchive` in the archive install flow in `src/renderer/src/components/AGENTS.md`. A zip whose multiple pak entries all sit inside one ModKit-wrapped directory (e.g. several variants packaged together) is a real, observed shape, not a hypothetical. `naming.rs::mod_folder_name` derives the `Mods/<name>/` folder name from the mod's display name. UE IoStore's `.ucas`/`.utoc` sidecars (present for nearly every real Crime Boss mod, unlike PD3 where most mods ship a bare `.pak`) are declared by the package as `companion_extensions` and reach every op through `cfg.companion_extensions`, carried alongside the `.pak` by `naming.rs::sidecar_path`/`zip.rs::extract_staged_entry_with_sidecars` — `Path::with_extension` is unsafe for this since a disabled mod's filename is `Foo.pak.disabled`. **Safety invariant**: the Directory-unit temp-cleanup path in `install_mod`/`install_file` assumes PD2/PDTH's two-level temp scheme (`{uuid_dir}/{dir_name}`, where `tmp.parent()` is safe to `remove_dir_all`) — Crime Boss's synthesized skeleton root _is_ `tmp` itself, one level under the OS temp dir, so both functions have an explicit `cfg.game_id == "cb"` branch that removes `tmp` directly instead of `tmp.parent()`.
-
-**Manual target override** (`install.rs::move_crimeboss_mod_target_op`, command `move_crimeboss_mod_target`): there's no file-content signal that tells Modrex whether a `.pak` was built by the official ModKit (belongs in `Mods/`, gets the Data Table merge above) or is a pre-ModKit-era loose pak (belongs in `~mods`, no merge) — `resolve_crimeboss_archive` always assumes the former for new installs. This op is the user-initiated escape hatch: it toggles a tracked mod between the two targets by unwrapping the skeleton into a flat prefixed pak (`Mods/` → `~mods`) or wrapping a flat pak into a fresh skeleton (`~mods` → `Mods/`), reusing `install_mod_from_path` for the actual write/state update — but that function's own stale-entry cleanup computes the old path inside the _new_ target's directory, which never matches on a cross-target move, so the op removes the real old location itself afterward. Since `install_mod_from_path` always installs as enabled, the op re-runs `disable_mod_op` afterward if the mod was disabled before the move, to restore that state (and resync `crimeboss_settings`). Renderer: `InstalledModItem` shows a persistent "ModKit"/"Legacy" badge plus a `FolderSymlink` icon button (gated on `activeGame === 'cb'` and `location` being `undefined`/`"paks"` — never shown for `ue4ss_mods`/host packs) — the move is otherwise silent, so the badge is what tells the user which target a mod is currently in. Either direction confirms first via `MoveCrimeBossTargetModal`'s `toLegacy` prop, which only changes the wording (the merge-tradeoff explanation for `Mods/` → `~mods`, a plain confirmation for the reverse) — both directions need a confirm step since neither has any other feedback.
-
-**Per-install target choice** (`GameSettings.crimeboss_install_mode`, `"auto"` default or `"ask"`, set via `set_crimeboss_install_mode` — always writes to the `"cb"` game entry regardless of `activeGame`, since the setting is meaningless elsewhere): lets the user decide the destination up front instead of relying on the move op after the fact. `src/renderer/src/hooks/useCrimeBossInstallTarget.ts` is the single place this is implemented — `runInstall(modId, modName, install)` checks `getSettingsCache('cb')?.settings.crimebossInstallMode` and, when `"ask"`, defers `install` until the user picks in `CrimeBossInstallTargetModal` instead of calling it immediately. There is still no install path that writes directly into `~mods` — choosing "legacy" runs the normal install (always `Mods/`) via `confirmChoice`, then fetches a fresh `get_installed` (not the caller's possibly-stale `installed` prop) to find the entries whose `id` matches and whose `location` is still unset, and relocates each via `moveCrimeBossModTarget`. Wired into all three install entry points that can trigger a _new_ Crime Boss install — `BrowsePage`, `ModDetailPage`'s header, and `DownloadsTab` — but deliberately not reinstall/update, which keep installing wherever the existing tracked entry already lives.
-
-- PD3 runs on Unreal Engine 5.5 since Update 3.8 and has two mod formats. Loose paks: active `{gamePath}/PAYDAY3/Content/Paks/~mods/`, disabled `~mods/disabled/foo.pak.disabled`. `gamePath` is the game install root (the `Content` folder for Xbox). State: `.modrex.json` inside `~mods/` (was `.pd3mm.json`; migrated transparently on first launch after upgrade; travels with the game folder on dual-boot setups). PDML plugin mods (target `plugins`): one folder per plugin under `PAYDAY3/Mods/`, named after its `.uplugin`, disabled into `PAYDAY3/Mods.disabled/` because Unreal loads a plugin from anywhere below `Mods/`. Archive routing, scanning and identification for them live in `commands/mods/unreal_plugin.rs`; a plugin install removing the same mod's loose paks, and the repair of plugins earlier releases unpacked into `~mods`, live in `commands/mods/plugin_repair.rs`. PDML itself (modworkshop 59255) is a loader that installs and updates as one of those plugins.
-- PDTH supports a fourth mod format: `.pdmod` — a ZipCrypto-encrypted ZIP (password `0$45'5))66S2ixF51a<6}L2UK`) containing `pdmod.json` (an `ItemQueue` manifest) plus replacement asset files. `BundlePath` and `BundleExtension` fields in the manifest are Bob Jenkins lookup8 hashes; `commands/mods/pdmod.rs` resolves them via an embedded 130k-entry hashlist (`pdmod_hashlist.txt`, sourced from HW12Dev/PDModExtractor) and writes each asset to `assets/mod_overrides/<mod_name>/<resolved_path>.<resolved_ext>`. `zip.rs::resolve_archive_download` intercepts `.pdmod` files before `detect_archive` (since they are valid ZIPs by magic bytes and would otherwise fall through to the Directory-unit path). Location tag is `"mod_overrides"`.
-- PD2 mods come in three flavors: BLT mods (`mod.txt`) and BeardLib mods (`main.xml`) both live in `{gamePath}/mods/` — Modrex scans for either marker (`entry_markers: &["mod.txt", "main.xml"]`); asset-replacement mods (any directory) live in `{gamePath}/assets/mod_overrides/` (`entry_markers: &[]`). Disabled mods of any flavor move to their respective `disabled/` subdirectories. State: `.modrex.json` inside `{gamePath}/mods/`. No numeric priority prefix — BLT/BeardLib load alphabetically. Disabling moves the whole folder; no extension rename. PDTH has BLT mods (`mods/` + `mod.txt`) and DAHM sub-mods (`mods/` + `base.lua`); it also has `mod_overrides` like PD2. PDTH reads `assets/mod_overrides` itself since Update 23, so its package binds PDTHModOverrides (id 53474) as a `built_in` loader: a dependency on it always reads as met and nothing is installed, because its `DINPUT8.dll` proxy would overwrite DAHM's. DAHM (id 14267) is detected by its `pdthhook.dll` payload, not the shared `dinput8.dll` proxy name or the pre-Update-23 `lightfx.dll` hook, and installed via a dedicated command rather than the normal mod-install flow. BeardLib mods declare their modworkshop id in `main.xml` (`<AssetUpdates provider="modworkshop" id="N">`); `get_installed` uses this to identify them when the SHA256 hash misses — see the `get_installed` identification pipeline.
-- **RAID: World War II** (`game_id: "raid"`) is Diesel-engine like PD2/PDTH. Steam-only on PC: app id `414740`, install folder `RAID World War II`, exe `raid_win64_release.exe`, process `raid_win64_release`; no Epic/Xbox release and no native Linux build (unlike PD2, so no `.so` loader variant). **Unlike PD2/PDTH, RAID has a single blanket-accept `mods` target (`RAID_ENGINE`), not a `mods` + `assets/mod_overrides` pair.** The modern loader (RAID-SuperBLT + RAIDWW2-BeardLib, mod 49760) reads BLT script mods (`supermod.xml` for SuperBLT, `mod.xml` for legacy RaidBLT — `mod.txt` does not exist in RAID's fork) **and** asset override packs (textures, `soundbanks/` sound replacements, etc.) from one `{gamePath}/mods/<name>/` folder: the older `assets/mod_overrides` mount was removed (current builds show a "MOD OVERRIDES IS NO LONGER USED" migration dialog, and BeardLib's `FindOverrides` scans each `mods/<name>/` folder for override subfolders instead — verified against a real install). So the target has no markers; any folder in `mods/` is a user mod unless its name is on `RAID_INFRA_FOLDERS` (`base`/`downloads`/`logs`/`saves` — mirrors BeardLib's own `_ignore_folders`, minus BeardLib itself, which is a normal installable mod tracked like any other). State: `.modrex.json` inside `{gamePath}/mods/`. The top-level `base` skip in `find_untracked_paks` also covers `mods/base/supermod.xml`, which a blanket scan would otherwise treat as a user mod. Loader: **RAID-SuperBLT** (modworkshop id 49744) is detected by `WSOCK32.dll` or `IPHLPAPI.dll` in the game root and installed as a full-zip extraction to the game root, DAHM-style, because the zip ships the Lua basemod `mods/base/` inside (unlike PD2's DLL-only SuperBLT zip); `IPHLPAPI.dll` may also be the discontinued RaidBLT. Its detection markers and download endpoint live in the loader registry (`commands/loaders.rs`). RAID mods declare the loader as an instructs-template dependency on 49744, resolved to the loader via the registry and routed to `install_loader`, never the normal mod flow. Both BLT marker formats embed the mod's own modworkshop id — `supermod.xml`: update element with an `identifier` attribute, version on the root mod element; `mod.xml`: `auto_updates` element with `id` + `version` attributes — parsed by `embedded_modworkshop_id` as an identification fallback (asset packs carry no marker and identify by SHA256/name); both repos hash the marker file itself (`hashable_file_for_mod_dir` / modrex-index's `selectMarkerPath` agree on `main.xml` then `supermod.xml` then `mod.xml`).
-- **Host-mod content packs** (PD2): some add-ons (e.g. Menu Backgrounds background sets) carry no marker and no asset structure — they install _inside another mod's_ folder, which the scan-target model can't infer. `host_mods.rs` recognizes them by content signature and routes them via `install_host_pack`; they're tracked with a `host:<id>:<subpath>` `location`. A flat folder of loose files matching no host falls back to `UNRECOGNIZED_ARCHIVE` (the UI shows the author's instructions) rather than being silently dropped into `mod_overrides`. The manager places files and stops: it never writes a host mod's runtime/in-game settings to "activate" a pack (selecting it inside the host mod is the user's job).
-- "Launch without mods" sets each target aside in `{gamePath}/.modrex/vanilla/<tag>` (`engine.rs::vanilla_dir`), outside every folder a game loads; for PD3 the whole `~mods` folder is renamed there, so its `.modrex.json` travels with it. Releases before that layout used a backup each package declares as `legacy_backup` (`~mods.bak`, `Mods.bak`, `mods.bak`, `assets/mod_overrides.bak`); every reader goes through `set_aside_dir`/`set_aside_locations` so a backup an older release left is still restored. It is not `.modrex/hidden`, because Cyberpunk's bundle restore moves every file below that folder back into the game. For directory targets only user mod subdirectories are moved; `base/` is excluded from the primary target only (BLT recreates it if missing, showing a "base mod missing" dialog). `fs::remove_dir` (not `remove_dir_all`) on cleanup so failed renames are never silently deleted.
 - **Mod priority**: Unreal loads `.pak` files alphabetically, so higher prefix number = loads later = overrides earlier mods. Top of `InstalledPage` = highest priority.
-- `InstalledMod.uid` is the stable per-file identity for all commands and DnD. It is derived from file ids and names and changes with each release, so anything that must find the same installation after an update keys off `install_id`, and every path that replaces a record calls `inherit_install_id` with the record it replaces (the field's comment in `mods/types.rs`). `id` is an opaque, source-scoped local key for every source (including modworkshop) — never a real callable id and never sign-meaningful, derived via `sources::source_native_local_id` (FNV-1a hash of `"{source}:{remote_id}"`, always negative) once a mod is identified, or a local hash/sentinel otherwise. The real remote id for any source lives only in `InstalledMod.remoteId: Option<String>`; "identified" means `remoteId.is_some()` (renderer: `isIdentified()` in `installedUtils.ts`), never `id`'s sign. Every call site that needs to call a source's real API must read `remoteId`, not `id`. Use `installedMod?.fileId === file.id` to identify installed variant — version string comparison is unreliable.
-- `Mod.download` is `| null` even when `mod.has_download` is true — this happens when a mod has files but no default download set. `Mod.download.type` and `ModFile.type` are typed `string | undefined` — the API omits the field for some mods even when the parent object is present. Use `isUnsupportedFormat(type, downloadUrl)` from `src/renderer/src/formatCheck.ts` rather than comparing `.toLowerCase()` directly — it guards both the `type` field and falls back to the URL path extension when `type` is absent.
+- `InstalledMod.uid` is the stable per-file identity for all commands and DnD. It is derived from file ids and names and changes with each release, so anything that must find the same installation after an update keys off `install_id`, and every path that replaces a record calls `inherit_install_id` with the record it replaces (the field's comment in `mods/types.rs`). `id` is an opaque, source-scoped local key for every source (including modworkshop) — never a real callable id and never sign-meaningful, derived via `sources::source_native_local_id` (FNV-1a hash of `"{source}:{remote_id}"`, always negative) once a mod has a catalog link, or a local hash/sentinel otherwise. The real remote id for any source lives only in `InstalledMod.remoteId: Option<String>`; a mod has a catalog link when it is set (renderer: `hasCatalogLink()` in `installedUtils.ts`), never by `id`'s sign. `isIdentified()` is a different question, whether Modrex knows what the mod is, and a mod can be identified without any catalog page. Every call site that needs to call a source's real API must read `remoteId`, not `id`. Use `installedMod?.fileId === file.id` to identify installed variant — version string comparison is unreliable.
+- `Mod.download` is `| null` even when `mod.has_download` is true — this happens when a mod has files but no default download set. `Mod.download.type` and `ModFile.type` are typed `string | null` — the API omits the field for some mods even when the parent object is present. Use `isUnsupportedFormat(game, type, downloadUrl)` from `src/renderer/src/formatCheck.ts` rather than comparing `.toLowerCase()` directly — it guards both the `type` field and falls back to the URL path extension when `type` is absent.
 - **`Mod.download.url` vs `download_url`**: modworkshop has two distinct download object shapes. File-hosted mods: `download.download_url` (CDN URL), `download.type`, `download.size` present, no `url`. External-link mods: `download.url` (third-party site), no `download_url`/`type`/`size`. Detect link-type with `download.url && !download.download_url`. Links also have a separate endpoint `/mods/{id}/links` (→ `ModLink[]`) for a mod's associated external links list — distinct from the default download object.`ModLink` has `url` but no `download_url`, `type`, or `size`.
-- `ModDependency.mod` is `Mod | null` — the modworkshop API returns `null` when a dependency mod has been deleted. Always guard with `d.mod !== null` before accessing any field. `allDeps` arrays must be filtered with `.filter((d) => d.mod !== null)` at the source before being passed downstream.
-- **modworkshop has two distinct version fields**: `/mods/{id}` returns a `version` field (e.g. `"2.11"`) and `/mods/{id}/files/latest` returns its own `version` field (e.g. `"1.9.4"`). `InstalledMod.version` must store the **mod-level** value so it matches what `getCachedMod` returns and `useModData` can compare them. Never store the file-level version.
+- `ModDependency.mod` is `ModSummary | null`. Guard it before reading fields. Use `collectDeps` to retain offsite dependencies such as SuperBLT when `mod` is null but `url` is present. Drop only entries with neither.
+- **modworkshop has two distinct version fields**: `/mods/{id}` returns a `version` field (e.g. `"2.11"`) and `/mods/{id}/files/latest` returns its own `version` field (e.g. `"1.9.4"`). `InstalledMod.version` must store the **mod-level** value, because the update check compares it with the mod-level version from `/mods/versions`. Never store the file-level version.
 - **Mod folders**: arbitrary nesting. `ModFolder.parentId` is `string | null` (null = root). Disk paths built by `get_folder_path` walking the `parentId` chain. Priority scoped to siblings within the same parent.
 
-### Mod-identification index
+The mod-identification index is built by `apps/index` and published to R2. The app downloads one
+snapshot per game and checks it by sha256 against the catalog manifest (`commands/mod_index.rs`).
 
-The live pipeline is `apps/index` in this monorepo (see its `AGENTS.md`): Neon Postgres is the source of truth, exported as per-game SQLite snapshots and published to R2 at `index.modrex.net`, with the catalog manifest at `catalog/latest.json`. The desktop app downloads each configured game's snapshot to `app_data_dir()/indexes/<game_id>.db`, verified by sha256 against the manifest (`mod_index.rs`, detailed in `src-tauri/src/commands/AGENTS.md`). Snapshots keep the schema `games`, `sources`, `mods`, `files`, so identification queries are unchanged. The standalone `modrexio/modrex-index` repo only maintains the frozen `latest-index` release (monolithic `index.db`) for desktop versions through 0.12.2. This monorepo never publishes legacy index assets.
+## Usage analytics
 
-## Usage analytics (opt-in telemetry)
-
-Anonymous, opt-in GA4 usage analytics sent from Rust (`commands/analytics.rs`), proxied
-through `modrex.net`. Full design + local proxy-testing steps live in
-`.agents/rules/analytics.md`; read it before changing the analytics code on either side.
+Opt-in GA4 analytics are sent from `commands/analytics.rs` through `modrex.net`. Read
+`.agents/rules/analytics.md` before changing either side.
 
 ## Localization
 
-The string mechanism (typed `t()`, build-time locale discovery, English fallback, the
-remount on language switch) is documented in `src/renderer/src/AGENTS.md`. The root
-`AGENTS.md` owns the AI translation policy. Missing keys are valid and use the English
-fallback, and so is a translation awaiting review after an English change.
+The root `AGENTS.md` owns the AI translation policy, `src/renderer/src/AGENTS.md` covers how strings
+work, and `docs/architecture/i18n-ownership.md` covers the tooling. `bun i18n:help` lists the
+commands. Its hints say `lexmit translate de`, which runs here as `bun i18n:translate de`.
 
-The tooling is the `@lexmit/lexmit` package. Every `bun i18n:*` script runs its installed
-`lexmit` command, `bun i18n:help` lists the commands, and
-`docs/architecture/i18n-ownership.md` describes the wiring and how upgrades stay in step.
-Its hints name translator commands as `lexmit translate de`, which run here as
-`bun i18n:translate de`. The `translation-status` workflow rewrites the README translation block
-and the status SVGs in `assets/i18n/status/` after locale changes reach `main`, so manual edits to
-either are overwritten on the next run. The `presentation-check` and `check-sync` scripts answer
-whether that writer has caught up, which is never a contributor's problem.
+The `translation-status` workflow rewrites the README translation block and the SVGs in
+`assets/i18n/status/`, so manual edits to either are overwritten. `presentation-check` and
+`check-sync` tell whether that workflow has caught up, which is never a contributor's problem.
 
 ## Rules
 
-- **When adding or updating dependencies** (Cargo.toml or package.json), remind the user to run `bun generate-licenses` to update `THIRD_PARTY_LICENSES.md`. The pre-commit hook does this automatically when dep files are staged. CI enforces it via the `check-licenses` job in `ci.yml`.
+- **When adding or updating dependencies**, remind the user to run `bun generate-licenses`. CI
+  enforces it.
 - **Never break the in-app update pipeline.** The stable updater endpoint is `https://github.com/modrexio/modrex/releases/latest/download/latest.json`; the Nightly channel reads the rolling `nightly` release, chosen per check in `updater.rs`. Any change to draft/publish behavior, `latest.json` generation, or the startup update check can silently stop all users on the current release from ever receiving future updates. Verify the full pipeline end-to-end when touching anything updater-related.
-- **Content Security Policy** lives in `tauri.conf.json` as `csp` (production) + `devCsp` (dev, relaxed with `'unsafe-inline'`/`'unsafe-eval'` and localhost ws/http for Vite HMR). `img-src` and `media-src` allow any `https:` host because mod descriptions embed images and videos from arbitrary hosts (imgur, Discord, catbox). Any other external resource, an iframe/embed provider, web font, or a renderer `fetch`, needs its origin added to the matching directive in **both** `csp` and `devCsp`. `dangerousDisableAssetCspModification: ["style-src"]` stops Tauri injecting style hashes (which would void `'unsafe-inline'` and break Tailwind/Radix/`createDragImage` inline styles); scripts still get Tauri's nonce injection, so `script-src` stays `'self'`. Mod descriptions are parsed by markdown-it with raw HTML escaped, as ModWorkshop does (`markdown.ts`), then sanitized by `rehype-sanitize` (explicit schema in `MarkdownContentImpl.tsx`; hostile-payload tests in `MarkdownContent.test.tsx`), with the CSP as defense-in-depth behind it — keep both tight.
-- **External URL opening is gated.** Every renderer call site funnels through the `shell_open_external` command, which runs `sanitize_external_url` (allow `http`/`https`/`mailto` only; reject `cmd`-breakout chars) before shelling out. Mod-description links are attacker-controlled — never bypass this command or pass untrusted URLs to a shell directly. The markdown link handler in `MarkdownContent.tsx` mirrors the scheme allowlist so disallowed links render as plain text.
+- **Content Security Policy** lives in `tauri.conf.json` as `csp` (production) + `devCsp` (dev, relaxed with `'unsafe-inline'`/`'unsafe-eval'` and localhost ws/http for Vite HMR). `img-src` and `media-src` allow any `https:` host because mod descriptions embed images and videos from arbitrary hosts (imgur, Discord, catbox). Keep both thumb origins in `img-src`: cached thumbnails use one or the other depending on the platform, and `check-csp` passes when an origin is missing from both policies. Any other external resource, an iframe/embed provider, web font, or a renderer `fetch`, needs its origin added to the matching directive in **both** `csp` and `devCsp`. `dangerousDisableAssetCspModification: ["style-src"]` stops Tauri injecting style hashes (which would void `'unsafe-inline'` and break Tailwind/Radix/drag image inline styles); scripts still get Tauri's nonce injection, so `script-src` stays `'self'`. Mod descriptions are parsed by markdown-it with raw HTML escaped, as ModWorkshop does (`markdown.ts`), then sanitized by `rehype-sanitize` (explicit schema in `MarkdownContentImpl.tsx`; hostile-payload tests in `MarkdownContent.test.tsx`), with the CSP as defense-in-depth behind it — keep both tight.
+- **External URL opening is gated.** Every renderer call site funnels through the `shell_open_external` command, which runs `sanitize_external_url` (allow `http`/`https`/`mailto` only; reject `cmd`-breakout chars) before shelling out. Mod-description links are attacker-controlled — never bypass this command or pass untrusted URLs to a shell directly. The markdown link handler in `MarkdownContentImpl.tsx` mirrors the scheme allowlist so disallowed links render as plain text.
 
 ## Releasing
 
-With a clean tracked tree, run `bun release patch|minor|major` from the repository root
-(`scripts/release.mts`). `bun pm version` is blocked in both packages because it bumps one
-`package.json` only. The command bumps the root and desktop packages, Tauri and Cargo, commits
-as `chore(release): X.Y.Z`, and creates an annotated `vX.Y.Z` tag. In the same commit it
-renders the root `.changes/` files into a new `## X.Y.Z` section of `CHANGELOG.md` and deletes
-them (`scripts/changes.mts`, format in `docs/contributing/changelog.md`). Rendering looks every
-PR and co-author up through `gh`, so it needs a `gh` login, and it stops before writing anything
-on a co-author email that `.changes/co-authors.json` does not classify yet.
-
-`git push --follow-tags` pushes the release commit and annotated tag. The release
-workflow waits for CI to pass on that exact commit, builds the signed updater artifacts,
-and creates a draft GitHub Release named `vX.Y.Z`. Publishing that draft makes its
-`latest.json` available to installed clients and triggers
-`.github/workflows/distribute-release.yml`, which waits out the `release` environment's
-timer and then rebuilds modrex.net, posts to Discord and submits to WinGet.
-
-Stable and nightly GitHub release bodies use the plain form from `scripts/github-release-body.mts`.
-`CHANGELOG.md`, `latest.json` notes, the site changelog and Discord keep linked PRs and contributors.
-
-`.github/workflows/nightly.yml` publishes the rolling `nightly` pre-release through the same
-`desktop-build.yml`. Its stamped version is never committed, and its notes come from
-`scripts/nightly-notes.mts`, which reads the `.changes/` files without consuming them. To pause a broken nightly, replace the release's `latest.json` (`gh release upload nightly latest.json --clobber`) with a copy that keeps its `version` and has an empty `platforms` (see the check in `on_open_update.rs`). Keeping the version matters because `scripts/nightly-version.mts` numbers the next dispatch from it.
+Read `.agents/rules/releasing.md` before touching the release scripts, the nightly workflow or
+`latest.json`.

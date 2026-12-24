@@ -100,7 +100,7 @@ export function InstalledModItem({
             : () => {}
 
     // CB-only: the primary mods/ (ModKit) and legacy ~mods targets are alternate shapes of the
-    // same content (see CLAUDE.md's Crime Boss section). ue4ss_mods and host packs are not.
+    // same content (see .agents/rules/games.md). ue4ss_mods and host packs are not.
     const canMoveCrimeBossTarget =
         !combined.deployment &&
         activeGame === 'cb' &&

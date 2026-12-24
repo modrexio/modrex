@@ -1,40 +1,30 @@
 import { readFileSync, existsSync } from 'fs'
 import { dirname, join } from 'path'
-import { execSync } from 'child_process'
+import { spawnSync } from 'child_process'
 
 // PostToolUse hook: format the file Claude just wrote with bun fmt, so pre-commit format checks
 // never fail on agent edits. It runs from apps/site for site files, because only there are
 // Prettier and its Astro plugin installed, and from the root bunfig.toml for everything else.
-// Files outside a configured directory are skipped. Edits can leave incomplete syntax, so a
-// formatter failure is reported and never blocks the edit.
+// Files outside a configured directory are skipped. The edit is already on disk, so exit 2 does
+// not undo it. It is the only exit code whose stderr reaches Claude.
 
-const bunFmt = (file) => `bun fmt --no-script --no-error-on-unmatched-pattern "${file}"`
-const formatters = [
-    ['.prettierrc.json', bunFmt],
-    ['bunfig.toml', bunFmt],
-]
+const configs = ['.prettierrc.json', 'bunfig.toml']
 
 const input = JSON.parse(readFileSync(0, 'utf8'))
 const file = input.tool_input?.file_path
 if (!file || !existsSync(file)) process.exit(0)
 
-let dir = dirname(file)
-let match = null
-for (;;) {
-    const found = formatters.find(([config]) => existsSync(join(dir, config)))
-    if (found) {
-        match = { root: dir, command: found[1](file) }
-        break
-    }
-    const parent = dirname(dir)
-    if (parent === dir) break
-    dir = parent
+let root = dirname(file)
+while (!configs.some((config) => existsSync(join(root, config)))) {
+    const parent = dirname(root)
+    if (parent === root) process.exit(0)
+    root = parent
 }
-if (!match) process.exit(0)
 
-try {
-    execSync(match.command, { cwd: match.root, stdio: 'ignore' })
-} catch (error) {
-    console.error(`Unable to format ${file}:`, error)
-    process.exit(0)
-}
+const args = ['fmt', '--no-script', '--no-error-on-unmatched-pattern', file]
+const result = spawnSync('bun', args, { cwd: root, encoding: 'utf8' })
+if (result.status === 0) process.exit(0)
+
+console.error(`Unable to format ${file}:`)
+console.error(result.error?.message ?? result.stdout + result.stderr)
+process.exit(2)

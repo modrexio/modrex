@@ -543,8 +543,8 @@ interface ContentEntry {
 }
 
 // .pak/.ucas/.utoc are UE5 IoStore's three pieces of a mod's cooked content (PD3, Crime
-// Boss). .lua is a UE4SS Lua sub-mod's script entry point, see the desktop app's CLAUDE.md
-// "UE4SS" section for why this is needed for sub-mod identification, and the known
+// Boss). .lua is a UE4SS Lua sub-mod's script entry point, see
+// .agents/rules/loaders.md for why this is needed for sub-mod identification, and the known
 // caveat (first_file_in_dir's alphabetical pick doesn't always agree with which .lua this
 // hashes when a sub-mod has other root-level files).
 const CONTENT_EXTENSIONS = ['.pak', '.ucas', '.utoc', '.lua']

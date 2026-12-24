@@ -1,6 +1,6 @@
 ---
 name: commit
-description: Propose a conventional commit message for the current diff
+description: Read the current diff, propose a conventional commit message, and wait for confirmation before committing.
 ---
 
 # commit

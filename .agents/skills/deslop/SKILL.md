@@ -1,6 +1,6 @@
 ---
 name: deslop
-description: Remove AI-generated code slop from a diff, path, branch, or repository
+description: Audit code for AI-generated slop and fix each issue found. Pass a path to scan a specific directory, --diff to scan the current branch diff, --all to scan all desktop source, or nothing to scan uncommitted changes.
 ---
 
 # deslop
@@ -16,7 +16,7 @@ Determine the target based on the argument passed:
 - **No argument** — scan uncommitted changes only (`git diff HEAD`)
 - **Path argument** (e.g. `apps/desktop/src/renderer/`) — scan that path only
 - **`--diff`** — scan the diff of the current branch against main (`git diff main...HEAD`)
-- **`--all`** — scan the full codebase (`apps/desktop/src/` and
+- **`--all`** — scan all desktop source (`apps/desktop/src/` and
   `apps/desktop/src-tauri/src/`)
 
 Fix each issue you find, then report a 1-3 sentence summary of what you changed.
@@ -27,7 +27,7 @@ Before editing, read:
 
 1. `.agents/rules/ai-danger-patterns.md`
 2. the repository-root `AGENTS.md`
-3. the nearest `AGENTS.md` above each touched path
+3. every `AGENTS.md` from the root down to each touched path
 
 ## Priority order
 
@@ -128,8 +128,8 @@ Fix these when found:
 - native `<select>` — use `components/Select.tsx`
 - bare string literals in JSX — use `t('key')` from `../i18n`
 - direct `api.getMod`, `api.listModFiles`, or `api.listModLinks` calls in renderer components — use `getCachedMod`, `getCachedModFiles`, or `getCachedModLinks`
-- direct `api.getThumbnail` calls — use `getLocalThumbnail` or `getCachedThumbnailUrl`
-- new Tauri commands not wired in all three required places: Rust implementation, `generate_handler![...]`, and `src/renderer/src/api.ts`
+- direct `api.getThumbnail` calls — use `getLocalImage`, or `getCachedThumbnailUrl` for a cache lookup that may miss
+- new Tauri commands not wired in all three required places: Rust implementation, `collect_commands![...]`, and `src/renderer/src/api.ts`
 - debug `console.log` or `console.warn`
 
 ## Procedure
