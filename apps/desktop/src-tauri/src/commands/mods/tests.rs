@@ -4843,7 +4843,7 @@ fn hashable_file_for_mod_dir_prefers_supermod_over_legacy_mod_xml() {
 }
 
 // ── crimeboss_settings: ModSettings id derivation / file sync ────────────────
-// Derivation and schema verified against real installs (see AGENTS.md in this directory):
+// Derivation and schema verified against real installs (see .agents/rules/games.md):
 // e.g. DallasPDCrimeBoss-WindowsNoEditor.pak <-> Saved/ModSettings/dallaspd.json.
 
 #[test]

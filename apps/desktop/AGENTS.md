@@ -12,8 +12,9 @@ say:
   the `AZURE_*` secrets. Updater signatures are made afterwards in a step of their own, so no build
   ever holds `TAURI_SIGNING_PRIVATE_KEY`.
 - The renderer's type config loads no Node or Bun types, so webview code cannot import them.
-- Run one Rust test with `cargo test <name>` in `src-tauri/`, and one renderer test with
-  `bun test:renderer <file>` or `bun test:renderer -t "<name>"`.
+- Run one Rust test with `cargo test <name>` in `src-tauri/`, and one renderer test file with `bun
+  test --preload ./test-setup.ts <file>`. Adding a file to `bun test:renderer` still runs the whole
+  suite, but `-t "<name>"` filters it.
 - CI runs clippy with `-D warnings` and the tree is clean, so any warning comes from your change. A
   deliberate exception carries `#[allow]` at the site.
 - The pre-commit hook regenerates and stages `THIRD_PARTY_LICENSES.md` when a dependency file is
@@ -35,9 +36,10 @@ records in `preview/library.ts`, so do not write large JSON libraries by hand.
 
 ## Game packages
 
-Each built-in game is one `src-tauri/src/games/<id>/package.toml`, and nothing else enumerates the
-games. `docs/architecture/game-packages.md` explains the design. Read it before changing the
-contract or the adapter in `commands/games.rs`.
+Each built-in game is one `src-tauri/src/games/<id>/package.toml`, and nothing else in the desktop
+backend enumerates the games. `apps/index`, its workflows and `docsGames.ts` on the site still name
+them. `docs/architecture/game-packages.md` explains the design. Read it before changing the contract
+or the adapter in `commands/games.rs`.
 
 - Manifests use TOML 1.1. Taplo 0.9 and other TOML 1.0 tools report false errors on them, so no
   formatter runs over these files and `cargo test` is the authoritative check.
@@ -68,9 +70,9 @@ called. CI also diffs the regenerated bindings.
 - Types that cross IPC derive `specta::Type`, so a renamed Rust field becomes a renderer compile
   error. Optional Rust parameters export as `T | null`, so pass `x ?? null`.
 - Use `api::Json` for an untyped passthrough. The Value impl in specta recurses forever at export.
-- Mod data from an external site never crosses IPC as raw JSON. ModWorkshop and Nexus both
-  translate into the neutral shapes in `commands/domain.rs`. `src-tauri/src/commands/AGENTS.md`
-  explains why there are two structs per shape.
+- Mod data from an external site never crosses IPC as raw JSON. ModWorkshop and Nexus both translate
+  into the neutral shapes in `commands/domain.rs`. The `domain.rs` section of
+  `.agents/rules/backend-services.md` explains why there are two structs per shape.
 
 ## Startup
 
@@ -83,11 +85,11 @@ first waits on `wait_for_startup_gate` while an update on open may install.
 ## Key domain facts
 
 - **Mod priority**: Unreal loads `.pak` files alphabetically, so higher prefix number = loads later = overrides earlier mods. Top of `InstalledPage` = highest priority.
-- `InstalledMod.uid` is the stable per-file identity for all commands and DnD. It is derived from file ids and names and changes with each release, so anything that must find the same installation after an update keys off `install_id`, and every path that replaces a record calls `inherit_install_id` with the record it replaces (the field's comment in `mods/types.rs`). `id` is an opaque, source-scoped local key for every source (including modworkshop) — never a real callable id and never sign-meaningful, derived via `sources::source_native_local_id` (FNV-1a hash of `"{source}:{remote_id}"`, always negative) once a mod is identified, or a local hash/sentinel otherwise. The real remote id for any source lives only in `InstalledMod.remoteId: Option<String>`; "identified" means `remoteId.is_some()` (renderer: `isIdentified()` in `installedUtils.ts`), never `id`'s sign. Every call site that needs to call a source's real API must read `remoteId`, not `id`. Use `installedMod?.fileId === file.id` to identify installed variant — version string comparison is unreliable.
+- `InstalledMod.uid` is the stable per-file identity for all commands and DnD. It is derived from file ids and names and changes with each release, so anything that must find the same installation after an update keys off `install_id`, and every path that replaces a record calls `inherit_install_id` with the record it replaces (the field's comment in `mods/types.rs`). `id` is an opaque, source-scoped local key for every source (including modworkshop) — never a real callable id and never sign-meaningful, derived via `sources::source_native_local_id` (FNV-1a hash of `"{source}:{remote_id}"`, always negative) once a mod has a catalog link, or a local hash/sentinel otherwise. The real remote id for any source lives only in `InstalledMod.remoteId: Option<String>`; a mod has a catalog link when it is set (renderer: `hasCatalogLink()` in `installedUtils.ts`), never by `id`'s sign. `isIdentified()` is a different question, whether Modrex knows what the mod is, and a mod can be identified without any catalog page. Every call site that needs to call a source's real API must read `remoteId`, not `id`. Use `installedMod?.fileId === file.id` to identify installed variant — version string comparison is unreliable.
 - `Mod.download` is `| null` even when `mod.has_download` is true — this happens when a mod has files but no default download set. `Mod.download.type` and `ModFile.type` are typed `string | null` — the API omits the field for some mods even when the parent object is present. Use `isUnsupportedFormat(game, type, downloadUrl)` from `src/renderer/src/formatCheck.ts` rather than comparing `.toLowerCase()` directly — it guards both the `type` field and falls back to the URL path extension when `type` is absent.
 - **`Mod.download.url` vs `download_url`**: modworkshop has two distinct download object shapes. File-hosted mods: `download.download_url` (CDN URL), `download.type`, `download.size` present, no `url`. External-link mods: `download.url` (third-party site), no `download_url`/`type`/`size`. Detect link-type with `download.url && !download.download_url`. Links also have a separate endpoint `/mods/{id}/links` (→ `ModLink[]`) for a mod's associated external links list — distinct from the default download object.`ModLink` has `url` but no `download_url`, `type`, or `size`.
 - `ModDependency.mod` is `ModSummary | null`. Guard it before reading fields. Use `collectDeps` to retain offsite dependencies such as SuperBLT when `mod` is null but `url` is present. Drop only entries with neither.
-- **modworkshop has two distinct version fields**: `/mods/{id}` returns a `version` field (e.g. `"2.11"`) and `/mods/{id}/files/latest` returns its own `version` field (e.g. `"1.9.4"`). `InstalledMod.version` must store the **mod-level** value so it matches what `getCachedMod` returns and `useModData` can compare them. Never store the file-level version.
+- **modworkshop has two distinct version fields**: `/mods/{id}` returns a `version` field (e.g. `"2.11"`) and `/mods/{id}/files/latest` returns its own `version` field (e.g. `"1.9.4"`). `InstalledMod.version` must store the **mod-level** value, because the update check compares it with the mod-level version from `/mods/versions`. Never store the file-level version.
 - **Mod folders**: arbitrary nesting. `ModFolder.parentId` is `string | null` (null = root). Disk paths built by `get_folder_path` walking the `parentId` chain. Priority scoped to siblings within the same parent.
 
 The mod-identification index is built by `apps/index` and published to R2. The app downloads one
@@ -113,30 +115,10 @@ The `translation-status` workflow rewrites the README translation block and the 
 - **When adding or updating dependencies**, remind the user to run `bun generate-licenses`. CI
   enforces it.
 - **Never break the in-app update pipeline.** The stable updater endpoint is `https://github.com/modrexio/modrex/releases/latest/download/latest.json`; the Nightly channel reads the rolling `nightly` release, chosen per check in `updater.rs`. Any change to draft/publish behavior, `latest.json` generation, or the startup update check can silently stop all users on the current release from ever receiving future updates. Verify the full pipeline end-to-end when touching anything updater-related.
-- **Content Security Policy** lives in `tauri.conf.json` as `csp` (production) + `devCsp` (dev, relaxed with `'unsafe-inline'`/`'unsafe-eval'` and localhost ws/http for Vite HMR). `img-src` and `media-src` allow any `https:` host because mod descriptions embed images and videos from arbitrary hosts (imgur, Discord, catbox). Any other external resource, an iframe/embed provider, web font, or a renderer `fetch`, needs its origin added to the matching directive in **both** `csp` and `devCsp`. `dangerousDisableAssetCspModification: ["style-src"]` stops Tauri injecting style hashes (which would void `'unsafe-inline'` and break Tailwind/Radix/drag image inline styles); scripts still get Tauri's nonce injection, so `script-src` stays `'self'`. Mod descriptions are parsed by markdown-it with raw HTML escaped, as ModWorkshop does (`markdown.ts`), then sanitized by `rehype-sanitize` (explicit schema in `MarkdownContentImpl.tsx`; hostile-payload tests in `MarkdownContent.test.tsx`), with the CSP as defense-in-depth behind it — keep both tight.
+- **Content Security Policy** lives in `tauri.conf.json` as `csp` (production) + `devCsp` (dev, relaxed with `'unsafe-inline'`/`'unsafe-eval'` and localhost ws/http for Vite HMR). `img-src` and `media-src` allow any `https:` host because mod descriptions embed images and videos from arbitrary hosts (imgur, Discord, catbox). Keep both thumb origins in `img-src`: cached thumbnails use one or the other depending on the platform, and `check-csp` passes when an origin is missing from both policies. Any other external resource, an iframe/embed provider, web font, or a renderer `fetch`, needs its origin added to the matching directive in **both** `csp` and `devCsp`. `dangerousDisableAssetCspModification: ["style-src"]` stops Tauri injecting style hashes (which would void `'unsafe-inline'` and break Tailwind/Radix/drag image inline styles); scripts still get Tauri's nonce injection, so `script-src` stays `'self'`. Mod descriptions are parsed by markdown-it with raw HTML escaped, as ModWorkshop does (`markdown.ts`), then sanitized by `rehype-sanitize` (explicit schema in `MarkdownContentImpl.tsx`; hostile-payload tests in `MarkdownContent.test.tsx`), with the CSP as defense-in-depth behind it — keep both tight.
 - **External URL opening is gated.** Every renderer call site funnels through the `shell_open_external` command, which runs `sanitize_external_url` (allow `http`/`https`/`mailto` only; reject `cmd`-breakout chars) before shelling out. Mod-description links are attacker-controlled — never bypass this command or pass untrusted URLs to a shell directly. The markdown link handler in `MarkdownContentImpl.tsx` mirrors the scheme allowlist so disallowed links render as plain text.
 
 ## Releasing
 
-With a clean tracked tree, run `bun release patch|minor|major` from the repository root
-(`scripts/release.mts`). `bun pm version` is blocked in both packages because it bumps one
-`package.json` only. The command bumps the root and desktop packages, Tauri and Cargo, commits
-as `chore(release): X.Y.Z`, and creates an annotated `vX.Y.Z` tag. In the same commit it
-renders the root `.changes/` files into a new `## X.Y.Z` section of `CHANGELOG.md` and deletes
-them (`scripts/changes.mts`, format in `docs/contributing/changelog.md`). Rendering looks every
-PR and co-author up through `gh`, so it needs a `gh` login, and it stops before writing anything
-on a co-author email that `.changes/co-authors.json` does not classify yet.
-
-`git push --follow-tags` pushes the release commit and annotated tag. The release
-workflow waits for CI to pass on that exact commit, builds the signed updater artifacts,
-and creates a draft GitHub Release named `vX.Y.Z`. Publishing that draft makes its
-`latest.json` available to installed clients and triggers
-`.github/workflows/distribute-release.yml`, which waits out the `release` environment's
-timer and then rebuilds modrex.net, posts to Discord and submits to WinGet.
-
-Stable and nightly GitHub release bodies use the plain form from `scripts/github-release-body.mts`.
-`CHANGELOG.md`, `latest.json` notes, the site changelog and Discord keep linked PRs and contributors.
-
-`.github/workflows/nightly.yml` publishes the rolling `nightly` pre-release through the same
-`desktop-build.yml`. Its stamped version is never committed, and its notes come from
-`scripts/nightly-notes.mts`, which reads the `.changes/` files without consuming them. To pause a broken nightly, replace the release's `latest.json` (`gh release upload nightly latest.json --clobber`) with a copy that keeps its `version` and has an empty `platforms` (see the check in `on_open_update.rs`). Keeping the version matters because `scripts/nightly-version.mts` numbers the next dispatch from it.
+Read `.agents/rules/releasing.md` before touching the release scripts, the nightly workflow or
+`latest.json`.
