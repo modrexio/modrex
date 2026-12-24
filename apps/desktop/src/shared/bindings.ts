@@ -260,8 +260,8 @@ page: string | null } | null>("take_early_open_mod"),
 	configureGamePath: (gameId: string, gamePath: string | null) => __TAURI_INVOKE<null>("configure_game_path", { gameId, gamePath }),
 	/**
 	 *  Points a game at one specific store's copy, moving the game path and the launcher
-	 *  together. The launcher is recorded as chosen rather than re-derived from the folder's
-	 *  marker files: a Steam PAYDAY 3 folder carries no steam_appid.txt, so deriving it would
+	 *  together. The launcher is recorded as chosen rather than re-derived from the folder: a
+	 *  Steam PAYDAY 3 folder carries no steam_appid.txt, so a copy outside a Steam library would
 	 *  downgrade a deliberate choice to manual and launch the wrong copy.
 	 * 
 	 *  The path comes from a detected_installs probe the renderer already ran, so switching
