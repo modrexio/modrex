@@ -117,3 +117,12 @@ lto = true
 codegen-units = 1
 opt-level = "s"
 panic = "abort"
+# Keeps the paths of the machine that built the app out of the binary.
+trim-paths = "object"
+
+# Thumbnails are decoded and encoded on the user's machine, where speed matters more than size.
+[profile.release.package.image]
+opt-level = 3
+
+[profile.release.package.image-webp]
+opt-level = 3
