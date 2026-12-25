@@ -53,7 +53,7 @@ tauri-plugin-dialog = "2"
 tauri-plugin-log = "2"
 log = "0.4"
 zip = "9"
-sevenz-rust = "0.6"
+sevenz-rust2 = { version = "0.29", default-features = false }
 tar = "0.4"
 flate2 = "1"
 xz2 = { version = "0.1", features = ["static"] }
@@ -90,6 +90,7 @@ windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Storag
 libc = "0.2.191"
 
 [dev-dependencies]
+sevenz-rust2 = { version = "0.29", default-features = false, features = ["compress"] }
 toml = "1"
 modrex-game-package = { path = "game-package", features = ["codegen"] }
 tempfile = "3"
