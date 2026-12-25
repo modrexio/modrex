@@ -1,6 +1,7 @@
 use super::*;
 use crate::commands::mods::tests::make_zip;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
+use std::assert_matches;
 use std::fs;
 use std::path::PathBuf;
 use tempfile::TempDir;
@@ -9,6 +10,7 @@ struct Game {
     root: TempDir,
     state: PathBuf,
     cfg: &'static mods::ModEngineConfig,
+    launcher: Option<&'static str>,
 }
 
 impl Game {
@@ -16,7 +18,12 @@ impl Game {
         let root = TempDir::new().unwrap();
         let cfg = mods::engine_for_game(id).unwrap();
         let state = mods::get_state_path(root.path().to_str().unwrap(), cfg);
-        Self { root, cfg, state }
+        Self {
+            root,
+            state,
+            cfg,
+            launcher: None,
+        }
     }
 
     fn install(&self) -> Install<'_> {
@@ -24,7 +31,7 @@ impl Game {
             game_path: self.root.path().to_str().unwrap(),
             state_path: &self.state,
             cfg: self.cfg,
-            launcher: None,
+            launcher: self.launcher,
         }
     }
 
@@ -149,10 +156,7 @@ async fn workshop_siblings_survive_archive_replay_and_a_profile_switch() {
     ];
     for (index, row) in rows.iter().enumerate() {
         let outcome = deliver(&game, &id, row, files).await;
-        assert!(
-            matches!(outcome, MemberOutcome::Installed { ref install_id } if install_id == &row.pending.install_id),
-            "{outcome:?}"
-        );
+        assert_matches!(outcome, MemberOutcome::Installed { ref install_id } if install_id == &row.pending.install_id, "{outcome:?}");
         let reloaded = snapshot();
         assert_eq!(reloaded.pending.len(), 2 - index);
         assert!(reloaded.pending.iter().all(|p| p.member_key > index + 1));
@@ -203,6 +207,43 @@ async fn workshop_siblings_survive_archive_replay_and_a_profile_switch() {
     assert_layout();
 }
 
+/// Crime Boss keeps the switch of each mod in a file of its own, which a player may have damaged.
+#[tokio::test]
+async fn a_shared_mod_that_cannot_be_switched_off_says_it_is_installed_and_can_be_retried() {
+    let profile = TempDir::new().unwrap();
+    let settings = profile
+        .path()
+        .join("Saved Games/CrimeBoss/Steam/Saved/ModSettings");
+    fs::create_dir_all(&settings).unwrap();
+    let switch = settings.join("foo.json");
+    fs::write(&switch, "not json").unwrap();
+    mods::crimeboss_settings::USER_PROFILE.set(Some(profile.path().to_path_buf()));
+    let game = Game {
+        launcher: Some("steam"),
+        ..Game::new("cb")
+    };
+    let pak = "FooCrimeBoss-WindowsNoEditor.pak";
+    let mut member = workshop(7, 8, "Foo");
+    member["enabled"] = json!(false);
+    member["archiveMember"] = json!(pak);
+    let (id, rows) = setup(&game, vec![member], json!([]), json!([{"mod":1}]));
+    let files: &[(&str, &[u8])] = &[(pak, b"pak")];
+
+    let outcome = deliver(&game, &id, &rows[0], files).await;
+
+    assert_matches!(outcome, MemberOutcome::Failed { error } if error.starts_with("The mod was installed, but it could not be switched off"));
+    assert!(game.install().read().unwrap().mods[0].enabled);
+
+    fs::write(&switch, r#"[{"name":"enabled","value":"true"}]"#).unwrap();
+    let outcome = deliver(&game, &id, &rows[0], files).await;
+
+    assert_matches!(outcome, MemberOutcome::Installed { ref install_id } if install_id == &rows[0].pending.install_id, "{outcome:?}");
+    let installed = game.install().read().unwrap().mods;
+    assert_eq!(installed.len(), 1);
+    assert!(!installed[0].enabled);
+    assert!(game.store().get(&id).unwrap().pending.is_empty());
+}
+
 #[tokio::test]
 async fn ambiguous_and_missing_archive_names_stay_pending() {
     let game = Game::new("pd3");
@@ -216,9 +257,7 @@ async fn ambiguous_and_missing_archive_names_stay_pending() {
         vec![("A/HUD.pak", b"x".as_slice()), ("B/HUD.pak", b"y")],
         vec![("Only.pak", b"z")],
     ] {
-        assert!(
-            matches!(deliver(&game,&id,&rows[0],&entries).await, MemberOutcome::Pending { reason } if reason.contains("Choose"))
-        );
+        assert_matches!(deliver(&game,&id,&rows[0],&entries).await, MemberOutcome::Pending { reason } if reason.contains("Choose"));
         assert!(game.install().read().unwrap().mods.is_empty());
         assert_eq!(game.store().get(&id).unwrap().pending.len(), 1);
     }
@@ -240,9 +279,7 @@ async fn host_set_waits_for_its_host_and_installs_after_a_shared_host() {
         ("Sunset/crimenet.png", b"2"),
         ("Sunset/briefing.png", b"3"),
     ];
-    assert!(
-        matches!(deliver(&game,&id,&rows[0],set).await,MemberOutcome::Pending { reason } if reason.contains("Menu Backgrounds"))
-    );
+    assert_matches!(deliver(&game,&id,&rows[0],set).await,MemberOutcome::Pending { reason } if reason.contains("Menu Backgrounds"));
     assert_eq!(install_order(&rows), [1, 0]);
     for i in install_order(&rows) {
         let files = if i == 1 {
@@ -251,10 +288,7 @@ async fn host_set_waits_for_its_host_and_installs_after_a_shared_host() {
             set
         };
         let outcome = deliver(&game, &id, &rows[i], files).await;
-        assert!(
-            matches!(outcome, MemberOutcome::Installed { .. }),
-            "{outcome:?}"
-        );
+        assert_matches!(outcome, MemberOutcome::Installed { .. }, "{outcome:?}");
     }
     assert_eq!(
         fs::read(
@@ -279,9 +313,11 @@ async fn nexus_completion_matches_the_active_copy_pin_and_replays_placement() {
     for (g, m, f) in [("pd2", 5, 9), ("pd3", 6, 9), ("pd3", 5, 8)] {
         assert!(matching_nexus(&game.store(), g, m, f).unwrap().is_none());
     }
-    assert!(matching_nexus(&Game::new("pd3").store(), "pd3", 5, 9)
-        .unwrap()
-        .is_none());
+    assert!(
+        matching_nexus(&Game::new("pd3").store(), "pd3", 5, 9)
+            .unwrap()
+            .is_none()
+    );
     let other = profiles::create(
         &game.store(),
         &game.install(),
@@ -292,9 +328,11 @@ async fn nexus_completion_matches_the_active_copy_pin_and_replays_placement() {
     )
     .unwrap();
     profiles::switch(&game.store(), &game.install(), &other.id).unwrap();
-    assert!(matching_nexus(&game.store(), "pd3", 5, 9)
-        .unwrap()
-        .is_none());
+    assert!(
+        matching_nexus(&game.store(), "pd3", 5, 9)
+            .unwrap()
+            .is_none()
+    );
     profiles::switch(&game.store(), &game.install(), &id).unwrap();
     let (matched, pins) = matching_nexus(&game.store(), "pd3", 5, 9).unwrap().unwrap();
     let meta = mods::NexusInstallMeta {
@@ -317,10 +355,7 @@ async fn nexus_completion_matches_the_active_copy_pin_and_replays_placement() {
     )
     .await
     .unwrap();
-    assert!(
-        matches!(outcome, MemberOutcome::Installed { .. }),
-        "{outcome:?}"
-    );
+    assert_matches!(outcome, MemberOutcome::Installed { .. }, "{outcome:?}");
     let live = game.install().read().unwrap();
     let m = &live.mods[0];
     assert_eq!(m.source, "nexus");
@@ -339,9 +374,11 @@ async fn nexus_completion_matches_the_active_copy_pin_and_replays_placement() {
         .unwrap(),
         b"wanted"
     );
-    assert!(matching_nexus(&game.store(), "pd3", 5, 9)
-        .unwrap()
-        .is_none());
+    assert!(
+        matching_nexus(&game.store(), "pd3", 5, 9)
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[test]
@@ -367,27 +404,33 @@ fn import_refuses_unsaved_mods_set_aside_mods_and_an_unfinished_switch() {
         game.cfg.primary(),
     )
     .unwrap();
-    assert!(profiles::require_importable(&store, &install)
-        .unwrap_err()
-        .starts_with("No profile is active."));
+    assert!(
+        profiles::require_importable(&store, &install)
+            .unwrap_err()
+            .starts_with("No profile is active.")
+    );
     assert!(store.list().unwrap().is_empty());
     let id = profiles::create(&store, &install, "Main", profiles::ProfileSource::Current)
         .unwrap()
         .id;
     let without_mods = mods::engine::vanilla_dir(install.game_path, game.cfg.primary());
     fs::create_dir_all(&without_mods).unwrap();
-    assert!(profiles::require_importable(&store, &install)
-        .unwrap_err()
-        .contains("set aside"));
+    assert!(
+        profiles::require_importable(&store, &install)
+            .unwrap_err()
+            .contains("set aside")
+    );
     fs::remove_dir(without_mods).unwrap();
     fs::write(
         game.root.path().join(".modrex/switch.json"),
         json!({"schemaVersion":1,"profileId":id}).to_string(),
     )
     .unwrap();
-    assert!(profiles::require_importable(&store, &install)
-        .unwrap_err()
-        .contains("stopped part way"));
+    assert!(
+        profiles::require_importable(&store, &install)
+            .unwrap_err()
+            .contains("stopped part way")
+    );
 }
 
 #[test]
@@ -446,9 +489,11 @@ fn pending_members_link_their_source_and_can_be_dismissed() {
         .map(|p| p.member_key)
         .collect();
     assert_eq!(keys, [1, 3]);
-    assert!(dismiss(&game.store(), 2)
-        .unwrap_err()
-        .contains("no longer waiting"));
+    assert!(
+        dismiss(&game.store(), 2)
+            .unwrap_err()
+            .contains("no longer waiting")
+    );
 }
 
 #[test]

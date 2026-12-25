@@ -1,5 +1,7 @@
+use super::engine::ScanTarget;
 use super::naming::strip_priority_prefix;
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 /// Suffix every Crime Boss ModKit-cooked pak carries, as in
@@ -44,15 +46,32 @@ fn platform_folder(launcher: &str) -> Option<&'static str> {
     }
 }
 
+#[cfg(not(test))]
+fn user_profile() -> Option<PathBuf> {
+    std::env::var("USERPROFILE").ok().map(PathBuf::from)
+}
+
+// Tests run in parallel and the environment is shared by the whole process, so each test sets
+// the profile for its own thread.
+#[cfg(test)]
+thread_local! {
+    pub(super) static USER_PROFILE: std::cell::RefCell<Option<PathBuf>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn user_profile() -> Option<PathBuf> {
+    USER_PROFILE.with_borrow(Clone::clone)
+}
+
 /// %USERPROFILE%\Saved Games\CrimeBoss\<platform>\Saved\ModSettings, outside the game install
 /// dir entirely because the game redirects its UE Saved/ folder there. Resolved via the
 /// USERPROFILE env var rather than the Windows known-folder API, matching how epic.rs reads
 /// PROGRAMDATA, rather than adding a dependency for users who relocated "Saved Games".
 fn mod_settings_dir(launcher: &str) -> Option<PathBuf> {
     let platform = platform_folder(launcher)?;
-    let profile = std::env::var("USERPROFILE").ok()?;
     Some(
-        PathBuf::from(profile)
+        user_profile()?
             .join("Saved Games")
             .join("CrimeBoss")
             .join(platform)
@@ -88,11 +107,17 @@ pub(crate) fn content_path_for_mod(
 /// populates itself). No-ops when the file does not exist yet: the game creates it lazily on
 /// the first launch with the mod present, and synthesizing a guessed schema risks the game
 /// never filling in entries it would have added on that first real scan.
-pub(crate) fn set_enabled_in_file(path: &Path, enabled: bool) -> Result<(), String> {
-    if !path.exists() {
-        return Ok(());
-    }
-    let content = fs::read_to_string(path).map_err(|e| e.to_string())?;
+///
+/// Returns the file as it was, or None when there was no file to change.
+pub(crate) fn set_enabled_in_file(
+    path: &Path,
+    enabled: bool,
+) -> Result<Option<PreviousSettings>, String> {
+    let content = match fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    };
     let mut entries: Vec<serde_json::Value> =
         serde_json::from_str(&content).map_err(|e| e.to_string())?;
     let value = if enabled { "true" } else { "false" };
@@ -104,21 +129,41 @@ pub(crate) fn set_enabled_in_file(path: &Path, enabled: bool) -> Result<(), Stri
         None => entries.push(serde_json::json!({ "name": "enabled", "value": value })),
     }
     let serialized = serde_json::to_string_pretty(&entries).map_err(|e| e.to_string())?;
-    fs::write(path, serialized).map_err(|e| e.to_string())
+    replace_file(path, &serialized)?;
+    Ok(Some(PreviousSettings {
+        path: path.to_path_buf(),
+        content,
+    }))
+}
+
+/// A mod's settings file before a change, so an operation that fails later can put it back.
+pub struct PreviousSettings {
+    path: PathBuf,
+    content: String,
+}
+
+impl PreviousSettings {
+    pub fn restore(&self) -> Result<(), String> {
+        replace_file(&self.path, &self.content)
+    }
+}
+
+// The game keeps the mod's other options in this file, so a failed write must not cut it short.
+fn replace_file(path: &Path, content: &str) -> Result<(), String> {
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, content)
+        .and_then(|()| fs::rename(&tmp, path))
+        .map_err(|e| e.to_string())
 }
 
 /// Resolves the Saved/ModSettings/<id>.json path for the mod installed at mod_path. None if
 /// any step is unresolvable: unverified launcher platform, pak not found, or a filename that
 /// does not follow the ModKit's standard naming.
-fn settings_path_for_mod(
-    mod_path: &Path,
-    is_directory_unit: bool,
-    launcher: &str,
-) -> Option<PathBuf> {
+fn settings_path_for_mod(mod_path: &Path, target: &ScanTarget, launcher: &str) -> Option<PathBuf> {
     let dir = mod_settings_dir(launcher)?;
-    let pak = content_path_for_mod(mod_path, is_directory_unit, "pak")?;
+    let pak = content_path_for_mod(mod_path, target.is_directory_unit(), "pak")?;
     let filename = pak.file_name().and_then(|s| s.to_str())?;
-    let id = settings_id_from_pak_filename(filename)?;
+    let id = settings_id_from_pak_filename(filename.trim_suffix(target.disabled_suffix()))?;
     Some(dir.join(format!("{id}.json")))
 }
 
@@ -127,19 +172,25 @@ fn settings_path_for_mod(
 /// screen, and moving mod files inside Mods/ or ~mods has no effect on it. Confirmed against a
 /// real install: a mod moved into a disabled subfolder kept its settings file reading
 /// "enabled": "true". So this is the only thing that changes whether the game treats a Crime
-/// Boss mod as active. Silently no-ops on any unresolvable step rather than guessing, since
-/// the file move in enable_mod_op and disable_mod_op is what users observe either way.
+/// Boss mod as active, and one that could not be written is an error. A mod whose settings file
+/// cannot be located, or was not created yet, is left as it is.
 pub fn sync_enabled(
     mod_path: &Path,
-    is_directory_unit: bool,
+    target: &ScanTarget,
     launcher: Option<&str>,
     enabled: bool,
-) {
-    let Some(launcher) = launcher else { return };
-    let Some(path) = settings_path_for_mod(mod_path, is_directory_unit, launcher) else {
-        return;
+) -> Result<Option<PreviousSettings>, String> {
+    let Some(launcher) = launcher else {
+        return Ok(None);
     };
-    let _ = set_enabled_in_file(&path, enabled);
+    let Some(path) = settings_path_for_mod(mod_path, target, launcher) else {
+        return Ok(None);
+    };
+    // The file is named so that a player can find a damaged one.
+    set_enabled_in_file(&path, enabled).map_err(|e| {
+        let file = super::naming::log_name(&path);
+        format!("Could not change this mod's switch in Crime Boss ({file}): {e}")
+    })
 }
 
 /// Reads the enabled entry's value out of an existing ModSettings JSON file. None covers both
@@ -160,11 +211,7 @@ pub(crate) fn read_enabled_from_file(path: &Path) -> Option<bool> {
 /// from the game's own Options > Mods screen, and Modrex's tracked enabled flag, driven by
 /// which folder the files sit in, has no way to learn about that. None if anything is
 /// unresolvable, for the reason given on read_enabled_from_file.
-pub fn read_enabled(
-    mod_path: &Path,
-    is_directory_unit: bool,
-    launcher: Option<&str>,
-) -> Option<bool> {
-    let path = settings_path_for_mod(mod_path, is_directory_unit, launcher?)?;
+pub fn read_enabled(mod_path: &Path, target: &ScanTarget, launcher: Option<&str>) -> Option<bool> {
+    let path = settings_path_for_mod(mod_path, target, launcher?)?;
     read_enabled_from_file(&path)
 }

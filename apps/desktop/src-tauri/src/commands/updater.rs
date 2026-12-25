@@ -1,8 +1,8 @@
-use super::on_open_update::{forget_saved_updates, OnOpenUpdate};
-use super::settings::{read_settings, update_channel, update_settings, UpdateChannel};
+use super::on_open_update::{OnOpenUpdate, forget_saved_updates};
+use super::settings::{UpdateChannel, log_unsaved, read_settings, update_channel, update_settings};
 use std::sync::{
-    atomic::{AtomicUsize, Ordering},
     Arc,
+    atomic::{AtomicUsize, Ordering},
 };
 use std::time::Duration;
 use tauri::utils::{config::BundleType, platform::bundle_type};
@@ -185,9 +185,9 @@ async fn move_to_nightly(app: &AppHandle) -> Result<bool, String> {
     let bytes = download(app, &update).await?;
 
     // Saved before installing because the Windows installer ends this process.
-    let previous = update_settings(app, |s| s.update_channel.replace(UpdateChannel::Nightly));
+    let previous = update_settings(app, |s| s.update_channel.replace(UpdateChannel::Nightly))?;
     if let Err(e) = update.install(bytes) {
-        update_settings(app, |s| s.update_channel = previous);
+        log_unsaved(update_settings(app, |s| s.update_channel = previous));
         return Err(e.to_string());
     }
     app.restart()
@@ -200,7 +200,7 @@ pub async fn set_update_channel(app: AppHandle, channel: UpdateChannel) -> Resul
     require_app_updates()?;
     // The epoch changes after the channel is saved and before the pending update is cleared,
     // the order check_for_update relies on.
-    update_settings(&app, |s| s.update_channel = Some(channel));
+    update_settings(&app, |s| s.update_channel = Some(channel))?;
     forget_saved_updates(&app).await;
     let state = app.state::<UpdaterState>();
     *state.update.lock().await = None;

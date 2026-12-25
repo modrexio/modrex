@@ -62,7 +62,7 @@ pub(crate) fn set_enabled_in_mods_txt(
 /// Reads mod_name's current : 1 or : 0 value out of an existing mods.txt. None covers a
 /// missing file, a mod with no entry yet (UE4SS defaults that to enabled, but callers must
 /// treat it as unknown rather than assume either value), and a malformed value.
-#[allow(dead_code)]
+#[cfg(test)]
 pub(crate) fn read_enabled_from_mods_txt(path: &Path, mod_name: &str) -> Option<bool> {
     let content = fs::read_to_string(path).ok()?;
     content.lines().find_map(|line| {
@@ -85,14 +85,6 @@ pub(crate) fn read_enabled_from_mods_txt(path: &Path, mod_name: &str) -> Option<
 /// hear about it rather than record a change the loader will not honour.
 pub fn set_enabled(mods_txt_path: &Path, mod_name: &str, enabled: bool) -> Result<(), String> {
     set_enabled_in_mods_txt(mods_txt_path, mod_name, enabled)
-}
-
-/// Reads the real enabled value back from mods.txt. The player, or UE4SS's own in-game UI,
-/// can toggle a sub-mod by editing this file directly, and Modrex's tracked flag has no way
-/// to learn about that on its own.
-#[allow(dead_code)]
-pub fn read_enabled(mods_txt_path: &Path, mod_name: &str) -> Option<bool> {
-    read_enabled_from_mods_txt(mods_txt_path, mod_name)
 }
 
 /// The name UE4SS reads as "load this mod regardless of mods.txt".

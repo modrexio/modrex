@@ -547,9 +547,16 @@ export function BrowsePage({
                 return
             }
             addInstalling(modId)
+            setActionError(null)
             try {
-                for (const m of records) await api.uninstallMod(m.uid, gamePath, activeGame)
-                await onRefreshInstalled()
+                setActionError(
+                    await runBulkAction(
+                        records,
+                        (m) => m.name,
+                        (m) => api.uninstallMod(m.uid, gamePath, activeGame),
+                        onRefreshInstalled
+                    )
+                )
             } finally {
                 removeInstalling(modId)
             }

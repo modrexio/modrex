@@ -1,4 +1,4 @@
-use super::{commit_install, StateLocks};
+use super::{StateLocks, commit_install};
 use std::sync::Arc;
 
 #[tokio::test]

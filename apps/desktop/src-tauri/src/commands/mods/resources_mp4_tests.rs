@@ -161,14 +161,18 @@ fn movie_assessment_and_saved_payload_apply_reject_the_wrong_format_without_writ
             .1
             .is_ok()
     );
-    assert!(assess("Intro.bk2", Some(&staged), &inventory, ron, None)
-        .1
-        .unwrap_err()
-        .contains(".mp4"));
-    assert!(assess("Intro.mp4", Some(&staged), &inventory, bink, None)
-        .1
-        .unwrap_err()
-        .contains(".bk2"));
+    assert!(
+        assess("Intro.bk2", Some(&staged), &inventory, ron, None)
+            .1
+            .unwrap_err()
+            .contains(".mp4")
+    );
+    assert!(
+        assess("Intro.mp4", Some(&staged), &inventory, bink, None)
+            .1
+            .unwrap_err()
+            .contains(".bk2")
+    );
     fs::write(&staged, b"modified after review").unwrap();
     assert!(movies::validate_payload("ron", "Intro.mp4", &staged).is_err());
     let store = ResourceStore::at(temp.path().join("recovery"));

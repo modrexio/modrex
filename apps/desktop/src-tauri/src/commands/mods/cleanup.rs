@@ -7,12 +7,13 @@
 //! target for .pdmod and loose-file installs.
 
 use super::naming::log_name;
+use std::mem::DropGuard;
 use std::path::{Path, PathBuf};
 
-// The shared Remove-Owned prefix is the point: a variant may only ever name an artifact this
-// operation created, and spelling that out at each one keeps the invariant visible at the
-// construction sites rather than only here.
-#[allow(clippy::enum_variant_names)]
+#[expect(
+    clippy::enum_variant_names,
+    reason = "a variant may only name an artifact this operation created, and the shared prefix says so wherever one is built"
+)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CleanupPlan {
     /// A Modrex-created file, plus any companions sharing its stem. The extensions come from
@@ -80,6 +81,12 @@ pub fn owned_staging_dir(root: &Path, target: &Path) -> Result<PathBuf, Refusal>
 /// that reached a plan by mistake is refused rather than deleted.
 pub fn owned_staging_file(root: &Path, target: &Path) -> Result<PathBuf, Refusal> {
     confine_to(root, target)
+}
+
+/// Carries out plan when dropped. DropGuard::dismiss returns the plan once another step owns the
+/// artifact.
+pub fn on_drop(plan: CleanupPlan) -> DropGuard<CleanupPlan, impl FnOnce(CleanupPlan)> {
+    DropGuard::new(plan, |plan| run_sync(&plan))
 }
 
 /// Carries out plan, logging what it removed or refused. A refusal leaves the artifact in

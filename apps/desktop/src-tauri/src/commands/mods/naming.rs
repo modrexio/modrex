@@ -110,9 +110,7 @@ pub fn published_names(
     disabled_suffix: &str,
     priority_prefix: bool,
 ) -> Vec<String> {
-    let name = on_disk_name
-        .strip_suffix(disabled_suffix)
-        .unwrap_or(on_disk_name);
+    let name = on_disk_name.trim_suffix(disabled_suffix);
     let stripped = strip_priority_prefix(name);
     if !priority_prefix || stripped == name {
         return vec![name.to_string()];

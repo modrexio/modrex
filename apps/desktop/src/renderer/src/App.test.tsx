@@ -171,6 +171,8 @@ beforeEach(() => {
     mocks.language.mockResolvedValue(undefined)
 })
 
+type DialogProps = { open: boolean; onChoice: (accepted: boolean) => void }
+
 afterEach(() => {
     cleanup()
     vi.restoreAllMocks()
@@ -326,7 +328,6 @@ test('the update notice shows on the picker without the other banners', async ()
 test('asks a user who opted in under an earlier policy to review it', async () => {
     mocks.consent.mockResolvedValue('outdated')
     await mount()
-    type DialogProps = { open: boolean; onChoice: (accepted: boolean) => void }
     const policyProps = () => mocks.policyDialog.mock.lastCall![0] as DialogProps
     await vi.waitFor(() => expect(policyProps().open).toBe(true))
     expect(mocks.consentDialog.mock.lastCall![0]).toMatchObject({ open: false })
@@ -340,13 +341,27 @@ test('asks a user who opted in under an earlier policy to review it', async () =
 test('declining the changed policy turns analytics off', async () => {
     mocks.consent.mockResolvedValue('outdated')
     await mount()
-    type DialogProps = { open: boolean; onChoice: (accepted: boolean) => void }
     const policyProps = () => mocks.policyDialog.mock.lastCall![0] as DialogProps
     await vi.waitFor(() => expect(policyProps().open).toBe(true))
 
     act(() => policyProps().onChoice(false))
     expect(mocks.setConsent).toHaveBeenCalledWith(false)
     expect(policyProps().open).toBe(false)
+})
+
+test('an answer that could not be saved still lets the user in', async () => {
+    mocks.consent.mockResolvedValue('outdated')
+    mocks.setConsent.mockRejectedValue(new Error('disk full'))
+    await mount()
+    const policyProps = () => mocks.policyDialog.mock.lastCall![0] as DialogProps
+    await vi.waitFor(() => expect(policyProps().open).toBe(true))
+
+    act(() => policyProps().onChoice(true))
+    await vi.waitFor(() => expect(mocks.consent).toHaveBeenCalledTimes(2))
+    await act(async () => {})
+
+    expect(policyProps().open).toBe(false)
+    expect(mocks.log).toHaveBeenCalledWith(expect.stringContaining('disk full'))
 })
 
 test('a mod link opens its game and page from the game picker', async () => {

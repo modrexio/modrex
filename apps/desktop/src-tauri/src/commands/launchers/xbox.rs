@@ -106,10 +106,10 @@ impl<E: XboxEnvironment> XboxEnvironment for PackageCache<E> {
     // answer instead of spawning a second PowerShell.
     fn package_content_path(&self, product_id: &str) -> Option<PathBuf> {
         let mut answers = self.answers.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((asked, path)) = answers.get(product_id) {
-            if asked.elapsed() < self.ttl {
-                return path.clone();
-            }
+        if let Some((asked, path)) = answers.get(product_id)
+            && asked.elapsed() < self.ttl
+        {
+            return path.clone();
         }
         let path = self.inner.package_content_path(product_id);
         answers.insert(
@@ -138,16 +138,18 @@ impl XboxEnvironment for WindowsEnvironment {
     fn fixed_drive_roots(&self) -> Vec<PathBuf> {
         const DRIVE_FIXED: u32 = 3;
         #[link(name = "kernel32")]
-        extern "system" {
+        unsafe extern "system" {
             fn GetLogicalDrives() -> u32;
             fn GetDriveTypeW(root_path_name: *const u16) -> u32;
         }
+        // SAFETY: the call takes no arguments.
         let mask = unsafe { GetLogicalDrives() };
         (0..26)
             .filter(|i| mask & (1u32 << i) != 0)
             .map(|i| format!("{}:\\", (b'A' + i) as char))
             .filter(|root| {
                 let wide: Vec<u16> = root.encode_utf16().chain(std::iter::once(0)).collect();
+                // SAFETY: wide ends in a null and outlives the call.
                 unsafe { GetDriveTypeW(wide.as_ptr()) == DRIVE_FIXED }
             })
             .map(PathBuf::from)

@@ -18,14 +18,14 @@ const WS_OVERLAPPEDWINDOW: u32 = 0x00cf_0000;
 const SUBCLASS_ID: usize = 0x4d4f_4452;
 
 #[link(name = "comctl32")]
-extern "system" {
+unsafe extern "system" {
     fn SetWindowSubclass(hwnd: isize, callback: SubclassProc, id: usize, data: usize) -> i32;
     fn RemoveWindowSubclass(hwnd: isize, callback: SubclassProc, id: usize) -> i32;
     fn DefSubclassProc(hwnd: isize, message: u32, wparam: usize, lparam: isize) -> isize;
 }
 
 #[link(name = "user32")]
-extern "system" {
+unsafe extern "system" {
     fn GetWindowLongPtrW(hwnd: isize, index: i32) -> isize;
 }
 
@@ -42,6 +42,7 @@ unsafe extern "system" fn window_subclass(
     _data: usize,
 ) -> isize {
     if message == WM_NCCALCSIZE {
+        // SAFETY: Windows calls this procedure with the handle of a live window.
         let style = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) } as u32;
         if needs_client_rect_override(style, wparam != 0) {
             return 0;
@@ -49,16 +50,20 @@ unsafe extern "system" fn window_subclass(
     }
 
     if message == WM_NCDESTROY {
+        // SAFETY: this removes the subclass install added, while the window still exists.
         unsafe {
             RemoveWindowSubclass(hwnd, Some(window_subclass), SUBCLASS_ID);
         }
     }
 
+    // SAFETY: these are the arguments Windows passed in, forwarded unchanged.
     unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
 }
 
 pub fn install(window: &WebviewWindow) -> Result<(), Box<dyn std::error::Error>> {
     let hwnd = window.hwnd()?.0 as isize;
+    // SAFETY: the handle belongs to a window that is still open, and the callback is a plain
+    // function that needs no data.
     let installed = unsafe { SetWindowSubclass(hwnd, Some(window_subclass), SUBCLASS_ID, 0) };
     if installed == 0 {
         return Err(io::Error::other("SetWindowSubclass failed for the main window").into());

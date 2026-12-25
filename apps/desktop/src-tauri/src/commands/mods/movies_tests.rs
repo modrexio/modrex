@@ -155,9 +155,11 @@ fn a_pack_keeps_the_slots_it_created_when_their_files_are_gone() {
     // A recorded slot in a format the game does not declare stays usable, so its pack can
     // be turned off and restore the original.
     let dropped = own("PD3_SplashScreen_01_intro.mp4");
-    assert!(pack_inventory("pd3", &root, std::slice::from_ref(&dropped))
-        .unwrap()
-        .contains(&dropped.slot));
+    assert!(
+        pack_inventory("pd3", &root, std::slice::from_ref(&dropped))
+            .unwrap()
+            .contains(&dropped.slot)
+    );
     for unsafe_slot in [
         "../Intro.bk2",
         "Heists/../Intro.bk2",
@@ -179,13 +181,15 @@ fn declared_movie_directory_cannot_link_outside_the_installation() {
     let install = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir().unwrap();
     std::os::unix::fs::symlink(outside.path(), install.path().join("Media")).unwrap();
-    assert!(movies_dir_for(
-        &declared_movies(),
-        install.path().to_str().unwrap(),
-        Some("steam")
-    )
-    .unwrap_err()
-    .contains("outside the game folder"));
+    assert!(
+        movies_dir_for(
+            &declared_movies(),
+            install.path().to_str().unwrap(),
+            Some("steam")
+        )
+        .unwrap_err()
+        .contains("outside the game folder")
+    );
 }
 
 #[cfg(unix)]
@@ -402,9 +406,11 @@ fn pack_diverged_errors_when_a_matching_size_destination_is_not_a_file() {
     };
     let deployment = pack("a", &path, &payload);
 
-    assert!(pack_diverged(&deployment)
-        .unwrap_err()
-        .contains("is not a regular resource file"));
+    assert!(
+        pack_diverged(&deployment)
+            .unwrap_err()
+            .contains("is not a regular resource file")
+    );
 }
 
 #[cfg(windows)]
@@ -461,11 +467,13 @@ fn pack_diverged_does_not_cache_a_movie_changed_between_stamp_reads() {
     }));
 
     assert!(!pack_diverged(&deployment).unwrap());
-    assert!(MOVIE_STATUS_CONTENT
-        .lock()
-        .unwrap()
-        .keys()
-        .all(|key| key.destination != path));
+    assert!(
+        MOVIE_STATUS_CONTENT
+            .lock()
+            .unwrap()
+            .keys()
+            .all(|key| key.destination != path)
+    );
     assert!(pack_diverged(&deployment).unwrap());
     assert!(pack_diverged(&deployment).unwrap());
     assert_eq!(LIVE_RESOURCE_HASHES.get(), 2);

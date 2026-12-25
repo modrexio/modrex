@@ -21,6 +21,7 @@ function mod(uid: string, name: string): InstalledMod {
 const installMod = vi.fn()
 const identifyModViaNexusContent = vi.fn()
 const uninstallMod = vi.fn().mockResolvedValue(undefined)
+const moveCrimeBossModTarget = vi.fn()
 const discardStagedArchive = vi.fn().mockResolvedValue(undefined)
 const reinstallZipEntries = vi.fn().mockResolvedValue(undefined)
 const refreshModDetail = vi.fn()
@@ -33,6 +34,7 @@ async function loadHook() {
             disableMod,
             enableMod,
             uninstallMod,
+            moveCrimeBossModTarget,
             discardStagedArchive,
             onDownloadProgress: vi.fn(() => () => {}),
             installMod,
@@ -48,6 +50,20 @@ describe('useModActions bulk behaviour', () => {
     beforeEach(() => {
         disableMod.mockReset().mockResolvedValue(undefined)
         enableMod.mockReset().mockResolvedValue(undefined)
+    })
+
+    it('closes the Crime Boss move and refreshes when the move reports an error', async () => {
+        moveCrimeBossModTarget.mockRejectedValue('it could not be switched off again')
+        const onRefresh = vi.fn().mockResolvedValue(undefined)
+        const useModActions = await loadHook()
+        const { result } = renderHook(() => useModActions('C:/game', onRefresh, 'cb'))
+        act(() => result.current.requestMoveCrimeBossTarget(mod('a', 'Alpha')))
+
+        await act(() => result.current.confirmMoveCrimeBossTarget())
+
+        expect(result.current.movingCrimeBossTarget).toBeNull()
+        expect(onRefresh).toHaveBeenCalledTimes(1)
+        expect(result.current.modActionError).toContain('it could not be switched off again')
     })
 
     // A locked file in the middle of a selection must not decide the fate of the mods after

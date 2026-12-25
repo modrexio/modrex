@@ -151,17 +151,23 @@ fn complete_catalog_protects_missing_native_files_and_directory_prefixes() {
     assert_eq!(snapshot.build_id, 56);
     assert_eq!(snapshot.depots, vec![DEPOT]);
     assert!(!game.join("Content/Paks/base.pak").exists());
-    assert!(snapshot
-        .protects(Path::new("CONTENT\\PAKS\\BASE.PAK"))
-        .unwrap());
+    assert!(
+        snapshot
+            .protects(Path::new("CONTENT\\PAKS\\BASE.PAK"))
+            .unwrap()
+    );
     assert!(snapshot.protects_tree(Path::new("Content/Paks")).unwrap());
-    assert!(snapshot
-        .protects_tree(Path::new("Content/Paks/base.sig"))
-        .unwrap());
+    assert!(
+        snapshot
+            .protects_tree(Path::new("Content/Paks/base.sig"))
+            .unwrap()
+    );
     assert!(!snapshot.protects_tree(Path::new("Content/Pak")).unwrap());
-    assert!(!snapshot
-        .protects(Path::new("Content/Paks/manual-mod.pak"))
-        .unwrap());
+    assert!(
+        !snapshot
+            .protects(Path::new("Content/Paks/manual-mod.pak"))
+            .unwrap()
+    );
     assert!(snapshot.protects(Path::new("../base.pak")).is_err());
     snapshot.verify_unchanged().unwrap();
 }
@@ -244,9 +250,11 @@ fn installed_depots_union_uses_primary_cache_and_requires_every_depot() {
         appstate(78, "Synthetic Game", &[DEPOT.clone(), other.clone()]),
     )
     .unwrap();
-    assert!(read_native_files(&steam, &game, 78)
-        .unwrap_err()
-        .contains("90_91.manifest"));
+    assert!(
+        read_native_files(&steam, &game, 78)
+            .unwrap_err()
+            .contains("90_91.manifest")
+    );
     fs::write(
         steam.join("depotcache/90_91.manifest"),
         manifest(&["DLC/extra.pak", "Game.exe"], &other),
@@ -261,9 +269,11 @@ fn installed_depots_union_uses_primary_cache_and_requires_every_depot() {
         manifest(&["game.exe"], &other),
     )
     .unwrap();
-    assert!(read_native_files(&steam, &game, 78)
-        .unwrap_err()
-        .contains("case collision"));
+    assert!(
+        read_native_files(&steam, &game, 78)
+            .unwrap_err()
+            .contains("case collision")
+    );
 }
 
 #[test]
@@ -309,13 +319,17 @@ fn wrong_root_empty_catalog_and_appstate_identity_are_errors() {
         appstate(78, "Other Game", std::slice::from_ref(&DEPOT)),
     )
     .unwrap();
-    assert!(read_native_files(&steam, &game, 78)
-        .unwrap_err()
-        .contains("does not match"));
+    assert!(
+        read_native_files(&steam, &game, 78)
+            .unwrap_err()
+            .contains("does not match")
+    );
     write_test_catalog(&steam, &game, 78, &[]).unwrap();
-    assert!(read_native_files(&steam, &game, 78)
-        .unwrap_err()
-        .contains("contains no files"));
+    assert!(
+        read_native_files(&steam, &game, 78)
+            .unwrap_err()
+            .contains("contains no files")
+    );
 }
 
 #[test]
@@ -377,19 +391,23 @@ fn directory_records_are_validated_but_not_file_protection_entries() {
         (b"linked".as_slice(), SYMLINK_FLAG, 0),
     ] {
         let payload = message(1, &mapping(name, size, flags));
-        assert!(parse_depot_manifest(
-            &manifest_parts(&payload, &metadata(&payload, &DEPOT, size, false), &[]),
-            &DEPOT
-        )
-        .is_err());
+        assert!(
+            parse_depot_manifest(
+                &manifest_parts(&payload, &metadata(&payload, &DEPOT, size, false), &[]),
+                &DEPOT
+            )
+            .is_err()
+        );
     }
     let linked = [mapping(b"link", 0, 0), message(7, b"target")].concat();
     let payload = message(1, &linked);
-    assert!(parse_depot_manifest(
-        &manifest_parts(&payload, &metadata(&payload, &DEPOT, 0, false), &[]),
-        &DEPOT
-    )
-    .is_err());
+    assert!(
+        parse_depot_manifest(
+            &manifest_parts(&payload, &metadata(&payload, &DEPOT, 0, false), &[]),
+            &DEPOT
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -541,16 +559,22 @@ fn pending_update_catalog_protects_native_files_and_rejects_changed_sources() {
     let snapshot = read_native_files(&steam, &game, 78).unwrap();
     assert_eq!(snapshot.build_id, 56);
     assert_eq!(snapshot.depots, vec![DEPOT]);
-    assert!(snapshot
-        .protects(Path::new("Content/Paks/base.pak"))
-        .unwrap());
-    assert!(snapshot
-        .protects(Path::new("Content/Paks/base.sig"))
-        .unwrap());
+    assert!(
+        snapshot
+            .protects(Path::new("Content/Paks/base.pak"))
+            .unwrap()
+    );
+    assert!(
+        snapshot
+            .protects(Path::new("Content/Paks/base.sig"))
+            .unwrap()
+    );
     assert!(snapshot.protects_tree(Path::new("Content/Paks")).unwrap());
-    assert!(!snapshot
-        .protects(Path::new("Content/Paks/manual.pak"))
-        .unwrap());
+    assert!(
+        !snapshot
+            .protects(Path::new("Content/Paks/manual.pak"))
+            .unwrap()
+    );
     snapshot.verify_unchanged().unwrap();
     fs::write(
         &acf,
@@ -608,10 +632,12 @@ fn catalog_errors_show_readable_paths_and_keep_canonical_snapshot_sources() {
     fs::write(&depot, &original_depot).unwrap();
     let snapshot = read_native_files(&steam, &game, 78).unwrap();
     assert!(snapshot.game_root.to_string_lossy().starts_with(r"\\?\"));
-    assert!(snapshot
-        .sources
-        .iter()
-        .all(|source| source.path.to_string_lossy().starts_with(r"\\?\")));
+    assert!(
+        snapshot
+            .sources
+            .iter()
+            .all(|source| source.path.to_string_lossy().starts_with(r"\\?\"))
+    );
     fs::write(&acf, [original_app, b"\n".to_vec()].concat()).unwrap();
     check_path(snapshot.verify_unchanged().unwrap_err(), &readable_acf);
 }

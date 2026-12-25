@@ -1,4 +1,4 @@
-use super::super::engine::{synthetic_shared_paks_target, ModMetadata, ModUnit, SharedPaks};
+use super::super::engine::{ModMetadata, ModUnit, SharedPaks, synthetic_shared_paks_target};
 use super::super::native_files::NativeGuard;
 use super::super::types::{InstalledMod, ModsState};
 use super::super::{install, state};
@@ -111,10 +111,12 @@ fn an_install_never_overwrites_a_file_modrex_did_not_place() {
     let error = fixture.install("Manual.pak", b"replacement").unwrap_err();
 
     assert!(error.contains("not installed by Modrex"), "{error}");
-    assert!(state::read_state(&fixture.state_path)
-        .unwrap()
-        .mods
-        .is_empty());
+    assert!(
+        state::read_state(&fixture.state_path)
+            .unwrap()
+            .mods
+            .is_empty()
+    );
     fixture.assert_game_and_manual_files_untouched();
 }
 
@@ -209,12 +211,16 @@ fn files_modrex_did_not_place_are_protected_and_vacant_names_are_free() {
     let guard = fixture.guard();
 
     assert!(guard.protects(&fixture.paks.join("Manual.pak")).unwrap());
-    assert!(guard
-        .protects(&fixture.paks.join("pakchunk0-WinGDK.pak"))
-        .unwrap());
-    assert!(guard
-        .protects(&fixture.paks.join("pakchunk0-WinGDK.sig"))
-        .unwrap());
+    assert!(
+        guard
+            .protects(&fixture.paks.join("pakchunk0-WinGDK.pak"))
+            .unwrap()
+    );
+    assert!(
+        guard
+            .protects(&fixture.paks.join("pakchunk0-WinGDK.sig"))
+            .unwrap()
+    );
     assert!(!guard.protects(&fixture.paks.join("Vacant_P.pak")).unwrap());
     guard.check_state_path(&fixture.state_path).unwrap();
     guard.check_path(&fixture.paks).unwrap();
@@ -309,9 +315,11 @@ fn a_signature_fences_a_disabled_pak_whatever_the_suffix_case() {
     fs::write(disabled.join("Signed.sig"), b"signature").unwrap();
     let guard = NativeGuard::load(fixture.game_path(), &SHOUTING_SUFFIX_ENGINE).unwrap();
 
-    assert!(guard
-        .protects(&disabled.join("Signed.pak.DISABLED"))
-        .unwrap());
+    assert!(
+        guard
+            .protects(&disabled.join("Signed.pak.DISABLED"))
+            .unwrap()
+    );
 }
 
 #[test]
@@ -368,13 +376,17 @@ fn a_modrex_folder_moves_only_while_it_holds_nothing_foreign() {
     fs::write(dir.join("Dropped.pak"), b"hand installed").unwrap();
 
     assert!(fixture.guard().check_tree(&dir).is_err());
-    assert!(fixture
-        .guard()
-        .check_tree(&fixture.paks.join("Unknown"))
-        .is_ok());
+    assert!(
+        fixture
+            .guard()
+            .check_tree(&fixture.paks.join("Unknown"))
+            .is_ok()
+    );
     fs::create_dir_all(fixture.paks.join("Unknown")).unwrap();
-    assert!(fixture
-        .guard()
-        .check_tree(&fixture.paks.join("Unknown"))
-        .is_err());
+    assert!(
+        fixture
+            .guard()
+            .check_tree(&fixture.paks.join("Unknown"))
+            .is_err()
+    );
 }

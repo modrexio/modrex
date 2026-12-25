@@ -14,6 +14,7 @@ use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::fs::File;
 use std::io::Read;
+use std::mem::DropGuard;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
@@ -394,41 +395,38 @@ fn extract_tar_entry_at<R: Read>(
 
 fn extract_rar_entry_at(archive_path: &Path, index: usize, dest: &Path) -> Result<(), String> {
     let tmp_dir = std::env::temp_dir().join(format!("rar-{}", Uuid::new_v4()));
+    let _cleanup = cleanup::on_drop(CleanupPlan::RemoveOwnedDirectory(tmp_dir.clone()));
     std::fs::create_dir_all(&tmp_dir).map_err(|e| e.to_string())?;
-    let result = (|| -> Result<(), String> {
-        let mut archive = unrar::Archive::new(archive_path)
-            .open_for_processing()
-            .map_err(|e| e.to_string())?;
-        let mut position = 0usize;
-        loop {
-            match archive.read_header().map_err(|e| e.to_string())? {
-                None => return Err(out_of_range(index)),
-                Some(header) => {
-                    if position != index {
-                        position += 1;
-                        archive = header.skip().map_err(|e| e.to_string())?;
-                        continue;
-                    }
-                    let name = header.entry().filename.to_string_lossy().replace('\\', "/");
-                    // extract_with_base writes to tmp_dir joined with the internal name,
-                    // reject traversal so it can't escape tmp_dir.
-                    if safe_dest(&tmp_dir, &name).is_none() {
-                        return Err("archive entry escapes extraction directory".to_string());
-                    }
-                    let entry_filename = header.entry().filename.clone();
-                    header
-                        .extract_with_base(&tmp_dir)
-                        .map_err(|e| e.to_string())?;
-                    let extracted = tmp_dir.join(&entry_filename);
-                    return std::fs::copy(&extracted, dest)
-                        .map(|_| ())
-                        .map_err(|e| e.to_string());
+    let mut archive = unrar::Archive::new(archive_path)
+        .open_for_processing()
+        .map_err(|e| e.to_string())?;
+    let mut position = 0usize;
+    loop {
+        match archive.read_header().map_err(|e| e.to_string())? {
+            None => return Err(out_of_range(index)),
+            Some(header) => {
+                if position != index {
+                    position += 1;
+                    archive = header.skip().map_err(|e| e.to_string())?;
+                    continue;
                 }
+                let name = header.entry().filename.to_string_lossy().replace('\\', "/");
+                // extract_with_base writes to tmp_dir joined with the internal name,
+                // reject traversal so it can't escape tmp_dir.
+                if safe_dest(&tmp_dir, &name).is_none() {
+                    return Err("archive entry escapes extraction directory".to_string());
+                }
+                let entry_filename = header.entry().filename.clone();
+                header
+                    .extract_with_base(&tmp_dir)
+                    .map_err(|e| e.to_string())?;
+                let extracted = tmp_dir.join(&entry_filename);
+                return std::fs::copy(&extracted, dest)
+                    .map(|_| ())
+                    .map_err(|e| e.to_string());
             }
         }
-    })();
-    let _ = std::fs::remove_dir_all(&tmp_dir);
-    result
+    }
 }
 
 pub fn extract_entry(archive_path: &Path, entry_name: &str, dest: &Path) -> Result<(), String> {
@@ -739,14 +737,14 @@ pub(crate) fn classify_archive_dirs(
                     // case-insensitive filesystem and has always accepted either spelling.
                     // UE4SS sub-mods ship Scripts/main.lua and scripts/main.lua both, and a
                     // mod install refused here is one the same mod copied in by hand keeps.
-                    if let Some(pos) = name.to_ascii_lowercase().rfind(&suffix) {
-                        if pos > 0 {
-                            let dir = name[..pos].to_string();
-                            if !marker_dirs.contains(&dir) {
-                                marker_dirs.push(dir.clone());
-                            }
-                            out.entry(dir).or_insert_with(|| tag_for(idx));
+                    if let Some(pos) = name.to_ascii_lowercase().rfind(&suffix)
+                        && pos > 0
+                    {
+                        let dir = name[..pos].to_string();
+                        if !marker_dirs.contains(&dir) {
+                            marker_dirs.push(dir.clone());
                         }
+                        out.entry(dir).or_insert_with(|| tag_for(idx));
                     }
                 }
             }
@@ -791,12 +789,12 @@ pub(crate) fn classify_archive_dirs(
             // No markers and no explicit segment: every top-level directory is an override mod.
             if chosen.is_empty() {
                 for name in names {
-                    if let Some(slash) = name.find('/') {
-                        if slash > 0 {
-                            let d = name[..slash].to_string();
-                            if !chosen.contains(&d) {
-                                chosen.push(d);
-                            }
+                    if let Some(slash) = name.find('/')
+                        && slash > 0
+                    {
+                        let d = name[..slash].to_string();
+                        if !chosen.contains(&d) {
+                            chosen.push(d);
                         }
                     }
                 }
@@ -950,14 +948,17 @@ fn extract_dir_7z(
                 return Ok(EntryDecision::Continue);
             };
             if entry.is_directory() {
-                let _ = std::fs::create_dir_all(&dest_path);
-                return Ok(EntryDecision::Continue);
-            }
-            if let Some(parent) = dest_path.parent() {
-                if let Err(e) = std::fs::create_dir_all(parent) {
+                if let Err(e) = std::fs::create_dir_all(&dest_path) {
                     *write_err.borrow_mut() = Some(e.to_string());
                     return Ok(EntryDecision::Stop);
                 }
+                return Ok(EntryDecision::Continue);
+            }
+            if let Some(parent) = dest_path.parent()
+                && let Err(e) = std::fs::create_dir_all(parent)
+            {
+                *write_err.borrow_mut() = Some(e.to_string());
+                return Ok(EntryDecision::Stop);
             }
             let write = File::create(&dest_path)
                 .map_err(|e| e.to_string())
@@ -1060,10 +1061,7 @@ pub fn flat_files(archive_path: &Path, dest: &Path) -> Result<Vec<PathBuf>, Stri
 /// the UE5 rebuild wraps everything in a folder named after the build, and the proxy DLL has
 /// to end up directly beside the game executable either way.
 pub fn extract_loader_package(archive_path: &Path, dest: &Path) -> Result<(), String> {
-    let root = list_entries(archive_path)
-        .ok()
-        .and_then(|entries| common_root_dir(&entries))
-        .unwrap_or_default();
+    let root = common_root_dir(&list_entries(archive_path)?).unwrap_or_default();
     extract_flat_under(archive_path, dest, &root)
 }
 
@@ -1170,14 +1168,17 @@ fn extract_flat_7z(
                 return Ok(EntryDecision::Continue);
             };
             if entry.is_directory() {
-                let _ = std::fs::create_dir_all(&dest_path);
-                return Ok(EntryDecision::Continue);
-            }
-            if let Some(parent) = dest_path.parent() {
-                if let Err(e) = std::fs::create_dir_all(parent) {
+                if let Err(e) = std::fs::create_dir_all(&dest_path) {
                     *write_err.borrow_mut() = Some(e.to_string());
                     return Ok(EntryDecision::Stop);
                 }
+                return Ok(EntryDecision::Continue);
+            }
+            if let Some(parent) = dest_path.parent()
+                && let Err(e) = std::fs::create_dir_all(parent)
+            {
+                *write_err.borrow_mut() = Some(e.to_string());
+                return Ok(EntryDecision::Stop);
             }
             let write = File::create(&dest_path)
                 .map_err(|e| e.to_string())
@@ -1232,32 +1233,29 @@ fn extract_flat_tar<R: Read>(
 fn extract_flat_rar(archive_path: &Path, dest: &Path, root: &str) -> Result<(), String> {
     std::fs::create_dir_all(dest).map_err(|e| e.to_string())?;
     let tmp_dir = std::env::temp_dir().join(format!("modrex-rar-{}", Uuid::new_v4()));
+    let _cleanup = cleanup::on_drop(CleanupPlan::RemoveOwnedDirectory(tmp_dir.clone()));
     std::fs::create_dir_all(&tmp_dir).map_err(|e| e.to_string())?;
-    let result = (|| -> Result<(), String> {
-        let mut archive = unrar::Archive::new(archive_path)
-            .open_for_processing()
-            .map_err(|e| e.to_string())?;
-        loop {
-            match archive.read_header().map_err(|e| e.to_string())? {
-                None => break,
-                Some(header) => {
-                    let name = header.entry().filename.to_string_lossy().replace('\\', "/");
-                    // extract_with_base writes to tmp_dir joined with the internal name; skip
-                    // any entry whose path would escape tmp_dir (Zip-Slip via ..).
-                    if safe_dest(&tmp_dir, &name).is_some() {
-                        archive = header
-                            .extract_with_base(&tmp_dir)
-                            .map_err(|e| e.to_string())?;
-                    } else {
-                        archive = header.skip().map_err(|e| e.to_string())?;
-                    }
+    let mut archive = unrar::Archive::new(archive_path)
+        .open_for_processing()
+        .map_err(|e| e.to_string())?;
+    loop {
+        match archive.read_header().map_err(|e| e.to_string())? {
+            None => break,
+            Some(header) => {
+                let name = header.entry().filename.to_string_lossy().replace('\\', "/");
+                // extract_with_base writes to tmp_dir joined with the internal name; skip
+                // any entry whose path would escape tmp_dir (Zip-Slip via ..).
+                if safe_dest(&tmp_dir, &name).is_some() {
+                    archive = header
+                        .extract_with_base(&tmp_dir)
+                        .map_err(|e| e.to_string())?;
+                } else {
+                    archive = header.skip().map_err(|e| e.to_string())?;
                 }
             }
         }
-        rar_copy_dir(&tmp_dir.join(root.trim_end_matches('/')), dest)
-    })();
-    let _ = std::fs::remove_dir_all(&tmp_dir);
-    result
+    }
+    rar_copy_dir(&tmp_dir.join(root.trim_end_matches('/')), dest)
 }
 
 /// Archive shapes that need a user decision before installing. Each variant carries the
@@ -1685,12 +1683,12 @@ fn try_classify_as_directory_target(
         // generic Directory-unit single-dir branch below.
         let tmp_parent = std::env::temp_dir().join(format!("modrex-mod-{}", Uuid::new_v4()));
         let tmp = tmp_parent.join(&dir_name);
-        let cleanup = CleanupPlan::RemoveOwnedDirectory(tmp_parent);
+        let staged = cleanup::on_drop(CleanupPlan::RemoveOwnedDirectory(tmp_parent));
         return Some(
             extract_dir_entry(downloaded, dir, &tmp)
                 .map(|_| Staged {
                     root: tmp,
-                    cleanup,
+                    cleanup: DropGuard::dismiss(staged),
                     name_source: NameSource::FromArchive,
                     target_tag: location_tag.clone(),
                     original_archive: Some(downloaded.to_path_buf()),
@@ -1917,11 +1915,11 @@ pub(super) fn resolve_with_selection(
     registry: &StagingRegistry,
     select_single: bool,
 ) -> ResolvedArchive {
-    if cfg.primary().shared_paks.is_some() {
-        if let Err(error) = validate_shared_pak_download(&downloaded, cfg) {
-            cleanup::run_sync(&CleanupPlan::RemoveOwnedFile(downloaded));
-            return Err(ResolveError::Failure(error));
-        }
+    if cfg.primary().shared_paks.is_some()
+        && let Err(error) = validate_shared_pak_download(&downloaded, cfg)
+    {
+        cleanup::run_sync(&CleanupPlan::RemoveOwnedFile(downloaded));
+        return Err(ResolveError::Failure(error));
     }
     // Must run before detect_archive: a decoded container is a ZIP by magic bytes and would
     // fall through to the Directory-unit path without this early check.
@@ -2014,10 +2012,9 @@ pub(super) fn resolve_with_selection(
                             .and_then(|s| s.to_str())
                             .unwrap_or(&name)
                             .to_string();
-                        std::fs::create_dir_all(&parent).map_err(|e| e.to_string())?;
                         (
                             parent.join(file_name),
-                            CleanupPlan::RemoveOwnedDirectory(parent),
+                            CleanupPlan::RemoveOwnedDirectory(parent.clone()),
                         )
                     } else {
                         let tmp = std::env::temp_dir()
@@ -2028,6 +2025,10 @@ pub(super) fn resolve_with_selection(
                         };
                         (tmp, cleanup)
                     };
+                    let staged = cleanup::on_drop(cleanup);
+                    if keeps_name {
+                        std::fs::create_dir_all(&parent).map_err(|e| e.to_string())?;
+                    }
                     extract_staged_entry_with_sidecars(
                         &downloaded,
                         &entry,
@@ -2036,7 +2037,7 @@ pub(super) fn resolve_with_selection(
                     )?;
                     Ok(Staged {
                         root: tmp,
-                        cleanup,
+                        cleanup: DropGuard::dismiss(staged),
                         name_source: if keeps_name {
                             NameSource::FromArchive
                         } else {
@@ -2077,32 +2078,32 @@ pub(super) fn resolve_with_selection(
             // Content packs that install inside another mod (e.g. Menu Backgrounds sets) carry no
             // marker and no asset-DB structure, so the target classification can't place them.
             // Recognize them up front and hand off to the host-pack install path.
-            if cfg.game_id == "pd2" {
-                if let Some(m) = detect_host_pack(&names) {
-                    let zip_path = downloaded.to_string_lossy().to_string();
-                    let staged: Vec<StagedEntry> = m
-                        .dirs
-                        .iter()
-                        .map(|d| StagedEntry {
-                            source: StagedEntrySource::Directory { prefix: d.clone() },
-                            display_name: d.clone(),
-                        })
-                        .collect();
-                    let archive_handle =
-                        stage_archive(registry, StagedArchiveKind::HostPack, &zip_path, staged)?;
-                    return Err(prompt_err(InstallPrompt::HostModPack(HostPackPayload {
-                        archive_handle,
-                        entries: m.dirs,
-                        host_mod_id: m.host.host_mod_id,
-                        host_name: m.host.host_name.to_string(),
-                        host_subpath: m.host.subpath.join("/"),
-                        mod_id: None,
-                        mod_name: None,
-                        file_id: None,
-                        file_type: None,
-                        mod_version: None,
-                    })));
-                }
+            if cfg.game_id == "pd2"
+                && let Some(m) = detect_host_pack(&names)
+            {
+                let zip_path = downloaded.to_string_lossy().to_string();
+                let staged: Vec<StagedEntry> = m
+                    .dirs
+                    .iter()
+                    .map(|d| StagedEntry {
+                        source: StagedEntrySource::Directory { prefix: d.clone() },
+                        display_name: d.clone(),
+                    })
+                    .collect();
+                let archive_handle =
+                    stage_archive(registry, StagedArchiveKind::HostPack, &zip_path, staged)?;
+                return Err(prompt_err(InstallPrompt::HostModPack(HostPackPayload {
+                    archive_handle,
+                    entries: m.dirs,
+                    host_mod_id: m.host.host_mod_id,
+                    host_name: m.host.host_name.to_string(),
+                    host_subpath: m.host.subpath.join("/"),
+                    mod_id: None,
+                    mod_name: None,
+                    file_id: None,
+                    file_type: None,
+                    mod_version: None,
+                })));
             }
             // A flat folder of loose files (no marker, no nested asset structure) can't be a real
             // override mod and is not a known host pack: it installs inside some other mod no
@@ -2149,11 +2150,11 @@ pub(super) fn resolve_with_selection(
                 let tmp_parent =
                     std::env::temp_dir().join(format!("modrex-mod-{}", Uuid::new_v4()));
                 let tmp = tmp_parent.join(&dir_name);
+                let staged = cleanup::on_drop(CleanupPlan::RemoveOwnedDirectory(tmp_parent));
                 extract_dir_entry(&downloaded, dir, &tmp)?;
-                let cleanup = CleanupPlan::RemoveOwnedDirectory(tmp_parent);
                 return Ok(Staged {
                     root: tmp,
-                    cleanup,
+                    cleanup: DropGuard::dismiss(staged),
                     name_source: NameSource::FromArchive,
                     target_tag: location_tag.clone(),
                     original_archive: Some(downloaded),
@@ -2504,6 +2505,7 @@ pub(crate) fn extract_entry_into_crimeboss_skeleton_at(
     companions: &[&str],
 ) -> Result<PathBuf, String> {
     let tmp_root = std::env::temp_dir().join(format!("modrex-cb-mod-{}", Uuid::new_v4()));
+    let staged = cleanup::on_drop(CleanupPlan::RemoveOwnedDirectory(tmp_root.clone()));
     let skeleton_dir = crimeboss_pak_dir(&tmp_root);
     std::fs::create_dir_all(&skeleton_dir).map_err(|e| e.to_string())?;
     let filename = Path::new(&entry.display_name)
@@ -2516,6 +2518,7 @@ pub(crate) fn extract_entry_into_crimeboss_skeleton_at(
         &skeleton_dir.join(filename),
         companions,
     )?;
+    DropGuard::dismiss(staged);
     Ok(tmp_root)
 }
 
@@ -2530,9 +2533,10 @@ pub(crate) fn extract_staged_entry_with_sidecars(
         return Err("that archive entry is not a file".to_string());
     };
     extract_entry_at(archive_path, index, dest)?;
-    let Ok(entries) = list_entries(archive_path) else {
+    if companions.is_empty() {
         return Ok(());
-    };
+    }
+    let entries = list_entries(archive_path)?;
     let key = entry_key(&entry.display_name);
     for ext in companions {
         let sidecar = entries.iter().enumerate().find(|(_, e)| {
@@ -2541,11 +2545,11 @@ pub(crate) fn extract_staged_entry_with_sidecars(
                 && e.name.to_ascii_lowercase().ends_with(&format!(".{ext}"))
         });
         if let Some((sidecar_index, _)) = sidecar {
-            let _ = extract_entry_at(
+            extract_entry_at(
                 archive_path,
                 sidecar_index as u32,
                 &dest.with_extension(ext),
-            );
+            )?;
         }
     }
     Ok(())
@@ -2569,38 +2573,35 @@ pub(crate) fn extract_staged_dir(
 fn extract_rar_entry(archive_path: &Path, entry_name: &str, dest: &Path) -> Result<(), String> {
     let normalized = entry_name.replace('\\', "/");
     let tmp_dir = std::env::temp_dir().join(format!("rar-{}", Uuid::new_v4()));
+    let _cleanup = cleanup::on_drop(CleanupPlan::RemoveOwnedDirectory(tmp_dir.clone()));
     std::fs::create_dir_all(&tmp_dir).map_err(|e| e.to_string())?;
-    let result = (|| -> Result<(), String> {
-        let mut archive = unrar::Archive::new(archive_path)
-            .open_for_processing()
-            .map_err(|e| e.to_string())?;
-        loop {
-            match archive.read_header().map_err(|e| e.to_string())? {
-                None => return Err(format!("entry '{}' not found in archive", entry_name)),
-                Some(header) => {
-                    let name = header.entry().filename.to_string_lossy().replace('\\', "/");
-                    if name == normalized {
-                        // extract_with_base writes to tmp_dir joined with the internal name,
-                        // reject traversal so it can't escape tmp_dir.
-                        if safe_dest(&tmp_dir, &name).is_none() {
-                            return Err("archive entry escapes extraction directory".to_string());
-                        }
-                        let entry_filename = header.entry().filename.clone();
-                        header
-                            .extract_with_base(&tmp_dir)
-                            .map_err(|e| e.to_string())?;
-                        let extracted = tmp_dir.join(&entry_filename);
-                        return std::fs::copy(&extracted, dest)
-                            .map(|_| ())
-                            .map_err(|e| e.to_string());
+    let mut archive = unrar::Archive::new(archive_path)
+        .open_for_processing()
+        .map_err(|e| e.to_string())?;
+    loop {
+        match archive.read_header().map_err(|e| e.to_string())? {
+            None => return Err(format!("entry '{}' not found in archive", entry_name)),
+            Some(header) => {
+                let name = header.entry().filename.to_string_lossy().replace('\\', "/");
+                if name == normalized {
+                    // extract_with_base writes to tmp_dir joined with the internal name,
+                    // reject traversal so it can't escape tmp_dir.
+                    if safe_dest(&tmp_dir, &name).is_none() {
+                        return Err("archive entry escapes extraction directory".to_string());
                     }
-                    archive = header.skip().map_err(|e| e.to_string())?;
+                    let entry_filename = header.entry().filename.clone();
+                    header
+                        .extract_with_base(&tmp_dir)
+                        .map_err(|e| e.to_string())?;
+                    let extracted = tmp_dir.join(&entry_filename);
+                    return std::fs::copy(&extracted, dest)
+                        .map(|_| ())
+                        .map_err(|e| e.to_string());
                 }
+                archive = header.skip().map_err(|e| e.to_string())?;
             }
         }
-    })();
-    let _ = std::fs::remove_dir_all(&tmp_dir);
-    result
+    }
 }
 
 fn rar_copy_dir(src: &Path, dst: &Path) -> Result<(), String> {
@@ -2622,36 +2623,33 @@ fn extract_dir_rar(archive_path: &Path, dir_prefix: &str, dest: &Path) -> Result
     let prefix = format!("{}/", dir_prefix);
     std::fs::create_dir_all(dest).map_err(|e| e.to_string())?;
     let tmp_dir = std::env::temp_dir().join(format!("rar-{}", Uuid::new_v4()));
+    let _cleanup = cleanup::on_drop(CleanupPlan::RemoveOwnedDirectory(tmp_dir.clone()));
     std::fs::create_dir_all(&tmp_dir).map_err(|e| e.to_string())?;
-    let result = (|| -> Result<(), String> {
-        let mut archive = unrar::Archive::new(archive_path)
-            .open_for_processing()
-            .map_err(|e| e.to_string())?;
-        loop {
-            match archive.read_header().map_err(|e| e.to_string())? {
-                None => break,
-                Some(header) => {
-                    let name = header.entry().filename.to_string_lossy().replace('\\', "/");
-                    // extract_with_base writes to tmp_dir joined with the internal name; skip
-                    // any entry whose path would escape tmp_dir (Zip-Slip via ..).
-                    if !header.entry().is_directory()
-                        && name.starts_with(&prefix)
-                        && safe_dest(&tmp_dir, &name).is_some()
-                    {
-                        archive = header
-                            .extract_with_base(&tmp_dir)
-                            .map_err(|e| e.to_string())?;
-                    } else {
-                        archive = header.skip().map_err(|e| e.to_string())?;
-                    }
+    let mut archive = unrar::Archive::new(archive_path)
+        .open_for_processing()
+        .map_err(|e| e.to_string())?;
+    loop {
+        match archive.read_header().map_err(|e| e.to_string())? {
+            None => break,
+            Some(header) => {
+                let name = header.entry().filename.to_string_lossy().replace('\\', "/");
+                // extract_with_base writes to tmp_dir joined with the internal name; skip
+                // any entry whose path would escape tmp_dir (Zip-Slip via ..).
+                if !header.entry().is_directory()
+                    && name.starts_with(&prefix)
+                    && safe_dest(&tmp_dir, &name).is_some()
+                {
+                    archive = header
+                        .extract_with_base(&tmp_dir)
+                        .map_err(|e| e.to_string())?;
+                } else {
+                    archive = header.skip().map_err(|e| e.to_string())?;
                 }
             }
         }
-        let src = tmp_dir.join(dir_prefix.replace('/', std::path::MAIN_SEPARATOR_STR));
-        rar_copy_dir(&src, dest)
-    })();
-    let _ = std::fs::remove_dir_all(&tmp_dir);
-    result
+    }
+    let src = tmp_dir.join(dir_prefix.replace('/', std::path::MAIN_SEPARATOR_STR));
+    rar_copy_dir(&src, dest)
 }
 
 /// Returns the updated mod list and whether any archive_broken value was newly determined.

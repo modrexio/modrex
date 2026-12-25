@@ -9,8 +9,7 @@ const MAX_AGE_SECS: u64 = 3600;
 /// A normal browser UA, sent purely so the site's own analytics see a plausible visitor.
 /// Curl's TLS/HTTP2 fingerprint is what actually gets through Cloudflare here, not this
 /// string (see curl_fetch).
-const BROWSER_UA: &str =
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+const BROWSER_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -76,10 +75,10 @@ fn pick_image(img: &scraper::ElementRef) -> Option<String> {
     if let Some(srcset) = img.value().attr("srcset") {
         for part in srcset.split(',') {
             let part = part.trim();
-            if part.ends_with("700w") {
-                if let Some(url) = part.split_whitespace().next() {
-                    return Some(url.to_string());
-                }
+            if part.ends_with("700w")
+                && let Some(url) = part.split_whitespace().next()
+            {
+                return Some(url.to_string());
             }
         }
     }
@@ -90,16 +89,20 @@ fn text_of(el: &scraper::ElementRef) -> String {
     el.text().collect::<String>().trim().to_string()
 }
 
+fn selector(css: &'static str) -> Selector {
+    Selector::parse(css).expect("a selector written in this file parses")
+}
+
 /// Pure parser over a paydaythegame.com news category page. Kept free of any I/O so it is
 /// directly unit-testable against a saved HTML fixture.
 pub fn parse_news_html(html: &str) -> Vec<NewsItem> {
     let document = Html::parse_document(html);
-    let article_sel = Selector::parse("article.post-linkxd").unwrap();
-    let title_sel = Selector::parse("h3 a").unwrap();
-    let date_sel = Selector::parse(".date").unwrap();
-    let excerpt_sel = Selector::parse("p.blogexcerptx").unwrap();
-    let image_sel = Selector::parse(".post-img img").unwrap();
-    let category_sel = Selector::parse(".categories a").unwrap();
+    let article_sel = selector("article.post-linkxd");
+    let title_sel = selector("h3 a");
+    let date_sel = selector(".date");
+    let excerpt_sel = selector("p.blogexcerptx");
+    let image_sel = selector(".post-img img");
+    let category_sel = selector(".categories a");
 
     document
         .select(&article_sel)
@@ -148,26 +151,25 @@ pub fn parse_news_html(html: &str) -> Vec<NewsItem> {
 /// across every link plus whichever page is marked .current, not just .last's target.
 pub fn extract_total_pages(html: &str) -> u32 {
     let document = Html::parse_document(html);
-    let nav_link_sel = Selector::parse(".wp-pagenavi a").unwrap();
-    let current_sel = Selector::parse(".wp-pagenavi .current").unwrap();
+    let nav_link_sel = selector(".wp-pagenavi a");
+    let current_sel = selector(".wp-pagenavi .current");
 
     let mut max_page = 1u32;
     for link in document.select(&nav_link_sel) {
-        if let Some(href) = link.value().attr("href") {
-            if let Some(n) = href
+        if let Some(href) = link.value().attr("href")
+            && let Some(n) = href
                 .trim_end_matches('/')
                 .rsplit('/')
                 .next()
                 .and_then(|s| s.parse::<u32>().ok())
-            {
-                max_page = max_page.max(n);
-            }
-        }
-    }
-    if let Some(current) = document.select(&current_sel).next() {
-        if let Ok(n) = text_of(&current).parse::<u32>() {
+        {
             max_page = max_page.max(n);
         }
+    }
+    if let Some(current) = document.select(&current_sel).next()
+        && let Ok(n) = text_of(&current).parse::<u32>()
+    {
+        max_page = max_page.max(n);
     }
     max_page
 }
@@ -242,10 +244,10 @@ pub async fn fetch_news(app: AppHandle, game_id: String) -> Result<NewsResult, S
     let Some(path) = cache_path(&app, &game_id) else {
         return Err(no_news(&game_id));
     };
-    if cache_age_secs(&path).is_some_and(|age| age < MAX_AGE_SECS) {
-        if let Some(result) = read_cache(&path) {
-            return Ok(result);
-        }
+    if cache_age_secs(&path).is_some_and(|age| age < MAX_AGE_SECS)
+        && let Some(result) = read_cache(&path)
+    {
+        return Ok(result);
     }
     let result = download_news(&game_id, 1).await?;
     let _ = write_cache(&path, &result);

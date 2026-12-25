@@ -5,13 +5,13 @@
 use reqwest::header::HeaderMap;
 use serde_json::Value;
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 use tauri::AppHandle;
 
 use crate::commands::api::{
-    describe_request_error, http_client, parse_remaining_header, retry_delay, retryable_status,
-    user_agent, TokenBucket, MAX_RETRIES,
+    MAX_RETRIES, TokenBucket, describe_request_error, http_client, parse_remaining_header,
+    retry_delay, retryable_status, user_agent,
 };
 use crate::commands::nexus_oauth;
 use crate::commands::sources;
@@ -40,11 +40,8 @@ fn parse_nexus_remaining(headers: &HeaderMap) -> Option<i64> {
         .min()
 }
 
-static RATE_LIMITER: OnceLock<Mutex<TokenBucket>> = OnceLock::new();
-
-fn rate_limiter() -> &'static Mutex<TokenBucket> {
-    RATE_LIMITER.get_or_init(|| Mutex::new(TokenBucket::new(RATE_BURST, RATE_PER_SEC)))
-}
+static RATE_LIMITER: LazyLock<Mutex<TokenBucket>> =
+    LazyLock::new(|| Mutex::new(TokenBucket::new(RATE_BURST, RATE_PER_SEC)));
 
 // A game reaches Nexus by declaring the domain slug in its package. An unsupported id is a
 // real error, not a silent fallback to a default game.
@@ -189,7 +186,7 @@ async fn request_with_retry(
     let mut token = nexus_oauth::access_token(app).await?;
 
     loop {
-        let wait = rate_limiter()
+        let wait = RATE_LIMITER
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .consume();
@@ -228,7 +225,7 @@ async fn request_with_retry(
             }
             RequestAction::Exhausted(status) => return Err(format!("nexus API {status}: {label}")),
             RequestAction::Return => {
-                return response.map_err(|error| describe_request_error(&error))
+                return response.map_err(|error| describe_request_error(&error));
             }
         }
     }

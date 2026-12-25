@@ -16,10 +16,12 @@ pub(crate) use types::{EpicDef, GameDef, LaunchError, SteamDef, XboxDef};
 use xbox::Xbox;
 
 use crate::commands::mods::{
-    engine_for_game, get_state_path, modrex_dir, mods_base, read_state, set_aside_dir,
-    set_aside_locations, vanilla_dir, ModEngineConfig, ScanTarget,
+    ModEngineConfig, ScanTarget, engine_for_game, get_state_path, modrex_dir, mods_base,
+    read_state, set_aside_dir, set_aside_locations, vanilla_dir,
 };
-use crate::commands::settings::{game_settings, read_settings, update_settings, GameSettings};
+use crate::commands::settings::{
+    GameSettings, game_settings, log_unsaved, read_settings, update_settings,
+};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::fs;
@@ -203,10 +205,15 @@ pub(super) fn run_bounded(
 /// fails to start at all.
 pub(crate) fn outside_bundle(cmd: &mut std::process::Command) -> &mut std::process::Command {
     #[cfg(target_os = "linux")]
-    if std::env::var_os("APPIMAGE").is_some() || std::env::var_os("APPDIR").is_some() {
+    strip_bundle_overrides(cmd, |key| std::env::var_os(key).is_some());
+    cmd
+}
+
+#[cfg(target_os = "linux")]
+fn strip_bundle_overrides(cmd: &mut std::process::Command, is_set: impl Fn(&str) -> bool) {
+    if is_set("APPIMAGE") || is_set("APPDIR") {
         cmd.env_remove("LD_LIBRARY_PATH").env_remove("LD_PRELOAD");
     }
-    cmd
 }
 
 pub(super) fn open_url(url: &str) -> Result<(), String> {
@@ -217,22 +224,27 @@ pub(super) fn open_url(url: &str) -> Result<(), String> {
     // to opening the Documents folder for URLs it considers malformed, which
     // includes query strings. rundll32's FileProtocolHandler takes the URL as
     // one argument and hands it to the shell's URL handler unmodified.
-    #[cfg(target_os = "windows")]
-    let spawned = std::process::Command::new("rundll32")
-        .args(["url.dll,FileProtocolHandler", url])
-        .spawn();
-    #[cfg(not(target_os = "windows"))]
-    let spawned = outside_bundle(std::process::Command::new("xdg-open").arg(url)).spawn();
+    let spawned = cfg_select! {
+        windows => {
+            std::process::Command::new("rundll32")
+                .args(["url.dll,FileProtocolHandler", url])
+                .spawn()
+        }
+        _ => outside_bundle(std::process::Command::new("xdg-open").arg(url)).spawn(),
+    };
     spawned
         .map(|_| ())
         .map_err(|e| format!("Could not hand a URL to the system opener: {e}"))
 }
 
-fn open_path_on_system(path: &str) {
-    #[cfg(target_os = "windows")]
-    let _ = std::process::Command::new("explorer").arg(path).spawn();
-    #[cfg(not(target_os = "windows"))]
-    let _ = outside_bundle(std::process::Command::new("xdg-open").arg(path)).spawn();
+pub(crate) fn open_path_on_system(path: &Path) {
+    let spawned = cfg_select! {
+        windows => std::process::Command::new("explorer").arg(path).spawn(),
+        _ => outside_bundle(std::process::Command::new("xdg-open").arg(path)).spawn(),
+    };
+    if let Err(e) = spawned {
+        log::warn!("could not open {}: {e}", path.display());
+    }
 }
 
 // ── Orchestration ─────────────────────────────────────────────────────────────
@@ -442,11 +454,13 @@ fn resolve_install(
     }
 }
 
+/// Whether the saved path changed, or None for a picked folder that does not hold the game.
 fn resolve_and_save_game_path(
     app: &AppHandle,
     game_id: String,
     game_path: Option<String>,
-) -> Result<bool, String> {
+) -> Result<Option<bool>, String> {
+    let picked = game_path.is_some();
     let game_def = game_def_for_id(&game_id)?;
     let cfg = engine_for_game(&game_id)?;
     // Path validation and detection can stall for seconds (SMB timeouts, wedged services),
@@ -458,11 +472,12 @@ fn resolve_and_save_game_path(
         // unvalidated wrong pick is dropped a moment later with nothing telling the user
         // why. Rejecting up front is what surfaces the error.
         if !game_def.is_installation(&path) {
-            return Err(format!(
-                "'{path}' is not a {} installation (no {} in it)",
+            log::warn!(
+                "the picked folder is not a {} installation (no {} in it)",
                 game_def.name,
                 game_def.executables.join(" or ")
-            ));
+            );
+            return Ok(None);
         }
         // Choosing the folder is choosing the copy, so it settles the game the same way
         // picking a launcher does.
@@ -474,7 +489,7 @@ fn resolve_and_save_game_path(
             .unwrap_or_default();
         resolve_install(game_def, cfg, &existing)
     };
-    let path_changed = update_settings(app, |s| {
+    let saved = update_settings(app, |s| {
         let entry = s
             .games
             .get_or_insert_with(HashMap::new)
@@ -486,26 +501,34 @@ fn resolve_and_save_game_path(
         entry.install_pinned = pinned;
         path_changed
     });
-    Ok(path_changed)
+    if picked {
+        return saved.map(Some);
+    }
+    // Loading a game detects its path every time, so a failed save must not stop it.
+    Ok(Some(log_unsaved(saved).unwrap_or(false)))
 }
 
+/// Returns false when the picked folder does not hold the game.
 #[tauri::command]
 #[specta::specta]
 pub async fn configure_game_path(
     app: AppHandle,
     game_id: String,
     game_path: Option<String>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let index_app = app.clone();
-    let path_changed = tauri::async_runtime::spawn_blocking(move || {
+    let resolved = tauri::async_runtime::spawn_blocking(move || {
         resolve_and_save_game_path(&app, game_id, game_path)
     })
     .await
     .map_err(|e| format!("game path resolution failed to run: {e}"))??;
+    let Some(path_changed) = resolved else {
+        return Ok(false);
+    };
     tauri::async_runtime::spawn(async move {
         crate::commands::mod_index::check_index(index_app, path_changed).await;
     });
-    Ok(())
+    Ok(true)
 }
 
 /// Points a game at one specific store's copy, moving the game path and the launcher
@@ -515,7 +538,7 @@ pub async fn configure_game_path(
 ///
 /// The path comes from a detected_installs probe the renderer already ran, so switching
 /// costs no new probing. It is re-checked here because that probe is cached for the
-/// session and the folder can be gone by now.
+/// session and the folder can be gone by now, which returns false.
 #[tauri::command]
 #[specta::specta]
 pub async fn select_game_install(
@@ -523,18 +546,16 @@ pub async fn select_game_install(
     game_id: String,
     launcher: String,
     game_path: String,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let game_def = game_def_for_id(&game_id)?;
     if !all_launchers().iter().any(|l| l.id() == launcher) {
         return Err(format!("unknown launcher '{launcher}'"));
     }
     let index_app = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    let selected = tauri::async_runtime::spawn_blocking(move || {
         if !game_def.is_installation(&game_path) {
-            return Err(format!(
-                "'{game_path}' is no longer a {} installation",
-                game_def.name
-            ));
+            log::warn!("the {launcher} copy of {} is gone", game_def.name);
+            return Ok(false);
         }
         update_settings(&app, |s| {
             let entry = s
@@ -545,17 +566,20 @@ pub async fn select_game_install(
             entry.game_path = Some(game_path);
             entry.launcher = Some(launcher);
             entry.install_pinned = true;
-        });
-        Ok(())
+        })?;
+        Ok::<_, String>(true)
     })
     .await
     .map_err(|e| format!("install switch failed to run: {e}"))??;
+    if !selected {
+        return Ok(false);
+    }
     // The other copy may be for a game whose index was skipped at startup, when the
     // then-saved path was stale.
     tauri::async_runtime::spawn(async move {
         crate::commands::mod_index::ensure_index(index_app).await;
     });
-    Ok(())
+    Ok(true)
 }
 
 #[tauri::command]
@@ -626,9 +650,20 @@ fn restore_target(target: &ScanTarget, mods_dir: &Path, mods_bak: &Path) -> Resu
         })?;
         return Ok(false);
     }
-    let _ = fs::create_dir_all(mods_dir);
-    if let Ok(entries) = fs::read_dir(mods_bak) {
-        for entry in entries.flatten() {
+    if let Err(e) = fs::create_dir_all(mods_dir) {
+        log::warn!("restore: create {}: {e}", mods_dir.display());
+    }
+    let entries = fs::read_dir(mods_bak)
+        .inspect_err(|e| log::warn!("restore: read {}: {e}", mods_bak.display()));
+    if let Ok(entries) = entries {
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(e) => {
+                    log::warn!("restore: read {}: {e}", mods_bak.display());
+                    continue;
+                }
+            };
             let name = entry.file_name();
             let dest = mods_dir.join(&name);
             // A disposable runtime dir (BLT's logs/downloads) backed up and then
@@ -644,7 +679,9 @@ fn restore_target(target: &ScanTarget, mods_dir: &Path, mods_bak: &Path) -> Resu
                 fs::remove_dir_all(mods_bak.join(&name)).ok();
                 continue;
             }
-            let _ = fs::rename(mods_bak.join(&name), dest);
+            if let Err(e) = fs::rename(mods_bak.join(&name), dest) {
+                log::warn!("restore: {name_str} stays in its backup: {e}");
+            }
         }
     }
     // remove_dir no-ops when non-empty, so any entry that failed to rename is never deleted.
@@ -779,7 +816,9 @@ pub async fn launch_game(
     let launch = crate::commands::mods::resource_launch_preflight(&app, game_id).await?;
     {
         let _state = crate::commands::mods::lock_game_state(&app, game_id).await;
-        let _ = do_restore(game_path, cfg);
+        if let Err(e) = do_restore(game_path, cfg) {
+            log::warn!("launch: {e}");
+        }
     }
     maybe_suppress_crash_reporter(game_id, gs);
     let sisr_issue = crate::commands::sisr::prepare_for_game_launch(s.auto_launch_sisr).await;
@@ -878,12 +917,13 @@ fn no_mods_launch_options(
         .find(|(id, _)| *id == game_id)
         .map(|(_, package)| package)
         .ok_or_else(|| format!("unknown game id '{game_id}'"))?;
-    if cfg!(target_os = "windows") && launcher == "steam" {
-        if let Some(argument) = &package.install.steam_windows_no_mods_argument {
-            return Ok(Some(
-                format!("{} {argument}", options.trim()).trim().to_string(),
-            ));
-        }
+    if cfg!(target_os = "windows")
+        && launcher == "steam"
+        && let Some(argument) = &package.install.steam_windows_no_mods_argument
+    {
+        return Ok(Some(
+            format!("{} {argument}", options.trim()).trim().to_string(),
+        ));
     }
     if package
         .targets
@@ -1085,7 +1125,7 @@ pub fn open_game_folder(app: AppHandle, game_id: String) -> Result<(), String> {
     };
     let dir = PathBuf::from(&game_path);
     match resolve_under(&dir, &dir, OpenKind::Directory) {
-        Some(dir) => open_path_on_system(&dir.to_string_lossy()),
+        Some(dir) => open_path_on_system(&dir),
         None => log::warn!("open_game_folder {gid}: the configured path is not a usable directory"),
     }
     Ok(())
@@ -1104,9 +1144,9 @@ pub fn open_log_file(app: AppHandle) {
     // temp directory let anything that could pre-create that name have the copy written
     // through its link instead.
     match resolve_under(&log_dir, &log_file, OpenKind::File) {
-        Some(file) => open_path_on_system(&file.to_string_lossy()),
+        Some(file) => open_path_on_system(&file),
         None => match resolve_under(&log_dir, &log_dir, OpenKind::Directory) {
-            Some(dir) => open_path_on_system(&dir.to_string_lossy()),
+            Some(dir) => open_path_on_system(&dir),
             None => log::warn!("open_log_file: no usable log directory"),
         },
     }
@@ -1147,7 +1187,7 @@ pub fn open_data_folder(app: AppHandle) {
     let Ok(dir) = app.path().app_data_dir() else {
         return;
     };
-    open_path_on_system(&dir.to_string_lossy());
+    open_path_on_system(&dir);
 }
 
 #[tauri::command]
@@ -1159,7 +1199,7 @@ pub fn open_app_folder() {
     let Some(dir) = exe.parent() else {
         return;
     };
-    open_path_on_system(&dir.to_string_lossy());
+    open_path_on_system(dir);
 }
 
 #[cfg(test)]

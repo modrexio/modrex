@@ -1,3 +1,5 @@
+allow-unwrap-in-tests = true
+
 # Enforces the HTTP client rule in src/commands/AGENTS.md: requests share the connection pool of
 # http_client() in commands::api. These two forms build a separate client with no timeout.
 # Client::builder stays allowed because http_client uses it, as does thumbnails.rs, which

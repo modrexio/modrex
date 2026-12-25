@@ -31,6 +31,8 @@ impl FileStamp {
             let mut info = win::FILE_BASIC_INFO::default();
             let (ptr, len) = ((&raw mut info).cast(), size_of_val(&info) as u32);
             let query = win::GetFileInformationByHandleEx;
+            // SAFETY: the handle belongs to an open File, and ptr and len describe info, which
+            // is the structure FileBasicInfo fills.
             match unsafe { query(file.as_raw_handle(), win::FileBasicInfo, ptr, len) } {
                 0 => return Err(io::Error::last_os_error()),
                 // The FAT driver leaves ChangeTime unset.

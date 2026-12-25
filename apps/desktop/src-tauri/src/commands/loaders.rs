@@ -462,13 +462,13 @@ pub(crate) async fn download_loader(
             return Err(format!(
                 "loader '{}' installs through the normal mod flow, not a direct download",
                 spec.id
-            ))
+            ));
         }
         InstallStrategy::BuiltIn => {
             return Err(format!(
                 "loader '{}' is built into the game, so there is nothing to install",
                 spec.id
-            ))
+            ));
         }
     };
 

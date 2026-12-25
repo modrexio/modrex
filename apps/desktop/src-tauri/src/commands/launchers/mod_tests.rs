@@ -32,15 +32,19 @@ fn manual_launch_reports_missing_executable_and_spawn_failure() {
     };
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().to_str().unwrap();
-    assert!(launch_with("manual", &GAME, path, None)
-        .unwrap_err()
-        .to_string()
-        .contains("could not be found"));
+    assert!(
+        launch_with("manual", &GAME, path, None)
+            .unwrap_err()
+            .to_string()
+            .contains("could not be found")
+    );
     fs::write(temp.path().join("broken.exe"), b"not executable").unwrap();
-    assert!(launch_with("manual", &GAME, path, None)
-        .unwrap_err()
-        .to_string()
-        .contains("Could not launch"));
+    assert!(
+        launch_with("manual", &GAME, path, None)
+            .unwrap_err()
+            .to_string()
+            .contains("Could not launch")
+    );
 }
 
 #[test]
@@ -218,16 +222,20 @@ async fn an_observed_vanilla_session_retains_its_original_install_until_restore_
     let pending = locks.pending_launch("pd3").unwrap();
     assert_eq!(locks.observe_launch("pd3", Some(&pending), true), None);
     assert!(locks.pending_launch("pd3").is_none());
-    assert!(locks
-        .cancel_pending_launch("pd3", &pending, |_| panic!(
-            "an observed launch cannot reset"
-        ))
-        .is_err());
+    assert!(
+        locks
+            .cancel_pending_launch("pd3", &pending, |_| panic!(
+                "an observed launch cannot reset"
+            ))
+            .is_err()
+    );
     assert!(locks.reserve_launch(locks.acquire().await, "pd3").is_err());
     fs::create_dir(&mods).unwrap();
-    assert!(locks
-        .restore_vanilla_launch("pd3", |path| restore_pending_packages(path, cfg))
-        .is_err());
+    assert!(
+        locks
+            .restore_vanilla_launch("pd3", |path| restore_pending_packages(path, cfg))
+            .is_err()
+    );
     assert_eq!(fs::read(changed_mods.join("new.pak")).unwrap(), b"changed");
     assert_eq!(
         fs::read(vanilla_dir(original, cfg.primary()).join("old.pak")).unwrap(),
@@ -236,16 +244,20 @@ async fn an_observed_vanilla_session_retains_its_original_install_until_restore_
     assert!(locks.reserve_launch(locks.acquire().await, "pd3").is_err());
     fs::remove_dir(&mods).unwrap();
     let writes = locks.acquire().await;
-    assert!(locks
-        .restore_vanilla_launch("pd3", |path| {
-            assert_eq!(path, original);
-            restore_pending_packages(path, cfg)
-        })
-        .unwrap());
+    assert!(
+        locks
+            .restore_vanilla_launch("pd3", |path| {
+                assert_eq!(path, original);
+                restore_pending_packages(path, cfg)
+            })
+            .unwrap()
+    );
     drop(writes);
-    assert!(!locks
-        .restore_vanilla_launch("pd3", |_| panic!("already restored"))
-        .unwrap());
+    assert!(
+        !locks
+            .restore_vanilla_launch("pd3", |_| panic!("already restored"))
+            .unwrap()
+    );
     locks
         .reserve_launch(locks.acquire().await, "pd3")
         .unwrap()
@@ -291,17 +303,21 @@ async fn a_failed_vanilla_handoff_keeps_its_original_restore_target_even_after_s
         assert!(locks.reserve_launch(locks.acquire().await, "pd3").is_err());
         if blocked {
             assert!(error.contains("recreated"));
-            assert!(locks
-                .restore_vanilla_launch("pd3", |path| restore_pending_packages(path, cfg))
-                .is_err());
+            assert!(
+                locks
+                    .restore_vanilla_launch("pd3", |path| restore_pending_packages(path, cfg))
+                    .is_err()
+            );
             fs::remove_dir(&mods).unwrap();
         }
-        assert!(locks
-            .restore_vanilla_launch("pd3", |path| {
-                assert_eq!(path, original);
-                restore_pending_packages(path, cfg)
-            })
-            .unwrap());
+        assert!(
+            locks
+                .restore_vanilla_launch("pd3", |path| {
+                    assert_eq!(path, original);
+                    restore_pending_packages(path, cfg)
+                })
+                .unwrap()
+        );
         assert_eq!(fs::read(mods.join("old.pak")).unwrap(), b"original");
         assert_eq!(fs::read(changed_mods.join("new.pak")).unwrap(), b"changed");
         assert!(!vanilla_dir(original, cfg.primary()).exists());
@@ -486,7 +502,7 @@ fn dir_as_named_on_disk_falls_back_to_the_searched_name() {
 
 // ── xbox discovery ────────────────────────────────────────────────────────
 
-use super::xbox::{find_game_in, find_via_package_manager, PackageCache, XboxEnvironment};
+use super::xbox::{PackageCache, XboxEnvironment, find_game_in, find_via_package_manager};
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -800,7 +816,7 @@ fn the_launcher_finds_nothing_off_windows() {
 // mods. Zero still writes a mod list: that is what a copy the app was pointed at once, and
 // found nothing in, actually looks like on disk.
 fn make_pd3_copy(root: &Path, mod_count: usize) -> String {
-    use crate::commands::mods::{save_state, InstalledMod, ModsState};
+    use crate::commands::mods::{InstalledMod, ModsState, save_state};
     touch(root.join("PAYDAY3.exe"));
     let game_path = root.to_string_lossy().into_owned();
     let mods = (0..mod_count)
@@ -873,7 +889,7 @@ fn pick_ignores_a_mod_list_left_behind_by_a_copy_that_was_only_pointed_at() {
 // copy is still the one being modded.
 #[test]
 fn pick_counts_mods_an_older_release_hid_in_its_backup() {
-    use crate::commands::mods::{save_state, InstalledMod, ModsState};
+    use crate::commands::mods::{InstalledMod, ModsState, save_state};
     let steam = TempDir::new().unwrap();
     let xbox = TempDir::new().unwrap();
     let steam_path = make_pd3_copy(steam.path(), 0);
@@ -1297,12 +1313,12 @@ fn matches_process_rejects_unrelated() {
 
 // ── outside_bundle ────────────────────────────────────────────────────────
 
-// One test rather than several: it moves process-wide environment variables, and
-// parallel tests would see each other's writes.
 #[cfg(target_os = "linux")]
 #[test]
-fn outside_bundle_drops_loader_overrides_only_inside_a_bundle() {
-    fn removals(cmd: &std::process::Command) -> Vec<String> {
+fn loader_overrides_are_dropped_only_inside_a_bundle() {
+    fn removals(set: &[&str]) -> Vec<String> {
+        let mut cmd = std::process::Command::new("true");
+        strip_bundle_overrides(&mut cmd, |key| set.contains(&key));
         let mut keys: Vec<String> = cmd
             .get_envs()
             .filter(|(_, value)| value.is_none())
@@ -1312,23 +1328,9 @@ fn outside_bundle_drops_loader_overrides_only_inside_a_bundle() {
         keys
     }
 
-    std::env::remove_var("APPIMAGE");
-    std::env::remove_var("APPDIR");
-    let mut installed = std::process::Command::new("true");
-    outside_bundle(&mut installed);
-    assert!(removals(&installed).is_empty());
-
-    std::env::set_var("APPIMAGE", "/tmp/modrex_x86_64.AppImage");
-    let mut from_appimage = std::process::Command::new("true");
-    outside_bundle(&mut from_appimage);
-    std::env::remove_var("APPIMAGE");
-    assert_eq!(removals(&from_appimage), ["LD_LIBRARY_PATH", "LD_PRELOAD"]);
-
-    std::env::set_var("APPDIR", "/tmp/.mount_modrex");
-    let mut from_appdir = std::process::Command::new("true");
-    outside_bundle(&mut from_appdir);
-    std::env::remove_var("APPDIR");
-    assert_eq!(removals(&from_appdir), ["LD_LIBRARY_PATH", "LD_PRELOAD"]);
+    assert!(removals(&[]).is_empty());
+    assert_eq!(removals(&["APPIMAGE"]), ["LD_LIBRARY_PATH", "LD_PRELOAD"]);
+    assert_eq!(removals(&["APPDIR"]), ["LD_LIBRARY_PATH", "LD_PRELOAD"]);
 }
 
 // ── resolve_under: the guard behind log and folder opening ──────────────────
@@ -1488,7 +1490,7 @@ fn open_game_folder_only_resolves_real_directories() {
 
 #[test]
 fn pick_counts_mods_set_aside_in_the_modrex_folder() {
-    use crate::commands::mods::{save_state, InstalledMod, ModsState};
+    use crate::commands::mods::{InstalledMod, ModsState, save_state};
     let steam = TempDir::new().unwrap();
     let xbox = TempDir::new().unwrap();
     let steam_path = make_pd3_copy(steam.path(), 0);

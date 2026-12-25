@@ -465,11 +465,12 @@ fn deleting_a_leftover_removes_only_that_set() {
     assert!(!game.active().join("018_BagTracker_P.ucas").exists());
     assert!(!game.active().join("018_BagTracker_P.utoc").exists());
     assert!(game.active().join("002_Mine_P.ucas").exists());
-    assert!(game
-        .disabled()
-        .join("Skins")
-        .join("003_Old_P.ucas.disabled")
-        .exists());
+    assert!(
+        game.disabled()
+            .join("Skins")
+            .join("003_Old_P.ucas.disabled")
+            .exists()
+    );
 }
 
 #[test]

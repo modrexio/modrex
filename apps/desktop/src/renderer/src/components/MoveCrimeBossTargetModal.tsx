@@ -7,7 +7,6 @@ interface Props {
     // true when moving Mods/ (ModKit) -> ~mods (loses Data Table merge); false for the reverse.
     toLegacy: boolean
     busy: boolean
-    error: string | null
     onConfirm: () => void
     onCancel: () => void
 }
@@ -19,14 +18,7 @@ interface Props {
  * Data Table merge tradeoff being given up, while ~mods -> Mods/ is a plain confirmation since it
  * only gains capability.
  */
-export function MoveCrimeBossTargetModal({
-    modName,
-    toLegacy,
-    busy,
-    error,
-    onConfirm,
-    onCancel,
-}: Props) {
+export function MoveCrimeBossTargetModal({ modName, toLegacy, busy, onConfirm, onCancel }: Props) {
     const titleKey = toLegacy
         ? 'installed.crimeBossMove.confirmTitleToLegacy'
         : 'installed.crimeBossMove.confirmTitleToModkit'
@@ -47,11 +39,6 @@ export function MoveCrimeBossTargetModal({
                 closeDisabled={busy}
                 wrapSubtitle
             />
-            {error && (
-                <div className="px-5 py-3 text-xs text-danger-text border-b border-border">
-                    {error}
-                </div>
-            )}
             <div className="flex items-center justify-end gap-2 px-5 py-4 shrink-0">
                 <Button
                     variant="secondary"

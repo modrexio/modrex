@@ -56,8 +56,8 @@ pub use self::companions::LeftoverFiles;
 #[cfg(test)]
 pub(crate) use self::engine::legacy_backup_dir;
 pub use self::engine::{
-    engine_for_game, modrex_dir, set_aside_dir, set_aside_locations, vanilla_dir, ModEngineConfig,
-    ModUnit, ScanTarget, SharedPaks, StoreLayout,
+    ModEngineConfig, ModUnit, ScanTarget, SharedPaks, StoreLayout, engine_for_game, modrex_dir,
+    set_aside_dir, set_aside_locations, vanilla_dir,
 };
 pub use self::identity::IdentityEvidence;
 pub use self::install::install_mod_from_path;
@@ -96,12 +96,12 @@ pub(crate) use self::paths::{active_mod_path, disabled_base, disabled_mod_path, 
 pub(crate) use self::reorder::{
     move_mod_to_folder_op, reorder_children_op, reorder_mods_in_folder_op,
 };
-pub(crate) use self::state::{save_state, STATE_FILENAME};
+pub(crate) use self::state::{STATE_FILENAME, save_state};
 pub(crate) use self::zip::{
-    extract_archive_flat, extract_entry, extract_entry_into_crimeboss_skeleton_at,
-    extract_loader_package, extract_staged_dir, extract_staged_entry_with_sidecars, flat_files,
-    list_unit_entries, mark_archive_files, resolve_archive_download, safe_dest, InstallPrompt,
-    ModContext, ResolveError,
+    InstallPrompt, ModContext, ResolveError, extract_archive_flat, extract_entry,
+    extract_entry_into_crimeboss_skeleton_at, extract_loader_package, extract_staged_dir,
+    extract_staged_entry_with_sidecars, flat_files, list_unit_entries, mark_archive_files,
+    resolve_archive_download, safe_dest,
 };
 
 // Re-exports needed only in test builds (suppressed in release to avoid unused-import warnings)
@@ -111,7 +111,7 @@ pub(crate) use self::crimeboss_settings::{
     settings_id_from_pak_filename,
 };
 #[cfg(test)]
-pub(crate) use self::engine::{disabled_dir, mods_dir, Activation};
+pub(crate) use self::engine::{Activation, disabled_dir, mods_dir};
 #[cfg(test)]
 pub(crate) use self::naming::{
     apply_priority_prefix, install_file_id, make_uid, mod_folder_name, published_names,
@@ -122,8 +122,8 @@ pub(crate) use self::ue4ss_modstxt::{
 };
 #[cfg(test)]
 pub(crate) use self::zip::{
-    classify_archive_dirs, copy_capped, detect_archive, extract_budget, has_ue4ss_loader_signature,
-    is_unplaceable_pack, is_zip, ArchiveFormat, MIN_EXTRACT_BUDGET,
+    ArchiveFormat, MIN_EXTRACT_BUDGET, classify_archive_dirs, copy_capped, detect_archive,
+    extract_budget, has_ue4ss_loader_signature, is_unplaceable_pack, is_zip,
 };
 
 use crate::commands::api::{api_get, http_client, user_agent};
@@ -187,11 +187,16 @@ async fn stage_download(
     cfg: &'static ModEngineConfig,
 ) -> Result<staged::Staged, ResolveError> {
     let app = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    let archive = downloaded.clone();
+    let staged = tauri::async_runtime::spawn_blocking(move || {
         resolve_archive_download(downloaded, cfg, staged_archives(&app))
     })
     .await
-    .map_err(|error| ResolveError::Failure(format!("Archive staging failed: {error}")))?
+    .map_err(|error| ResolveError::Failure(format!("Archive staging failed: {error}")))?;
+    if let Err(ResolveError::Failure(_)) = &staged {
+        remove_download(archive).await;
+    }
+    staged
 }
 
 async fn commit_install(
@@ -838,6 +843,19 @@ async fn download_workshop_file(
     })
 }
 
+/// An install always leaves the mod switched on, so replacing one that was off ends with this.
+fn switch_off_again(
+    app: &AppHandle,
+    game_path: &str,
+    state_path: &Path,
+    uid: &str,
+    cfg: &ModEngineConfig,
+) -> Result<(), String> {
+    let launcher = configured_launcher(app, cfg);
+    disable_mod_op(game_path, state_path, uid, cfg, launcher.as_deref())
+        .map_err(|e| format!("The mod was installed, but it could not be switched off again: {e}"))
+}
+
 fn remove_replaced_workshop_file(
     game_path: &str,
     state_path: &Path,
@@ -1060,10 +1078,7 @@ pub async fn install_mod(
             superseded.commit();
 
             if was_disabled {
-                let settings = read_settings(&app);
-                let launcher_str =
-                    game_settings(&settings, cfg.game_id).and_then(|gs| gs.launcher.clone());
-                disable_mod_op(&game_path, &sp, &uid, cfg, launcher_str.as_deref())?;
+                switch_off_again(&app, &game_path, &sp, &uid, cfg)?;
             }
             adopt_shared_install(&app, &game_path, &sp, cfg, &uid)?;
 
@@ -1086,7 +1101,10 @@ pub async fn install_mod(
 
 #[tauri::command]
 #[specta::specta]
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Tauri passes every IPC argument by name"
+)]
 pub async fn install_file(
     app: AppHandle,
     mod_id: i64,
@@ -1285,10 +1303,7 @@ pub async fn install_file(
             superseded.commit();
 
             if was_disabled {
-                let settings = read_settings(&app);
-                let launcher_str =
-                    game_settings(&settings, cfg.game_id).and_then(|gs| gs.launcher.clone());
-                disable_mod_op(&game_path, &sp, &uid, cfg, launcher_str.as_deref())?;
+                switch_off_again(&app, &game_path, &sp, &uid, cfg)?;
             }
             adopt_shared_install(&app, &game_path, &sp, cfg, &uid)?;
 
@@ -1394,11 +1409,10 @@ pub(crate) async fn install_nexus_download(
                     .content_extension()
                     .is_some_and(|expected| extension.eq_ignore_ascii_case(expected))
             }))
+        && let Err(error) = zip::require_nexus_pak_archive(&downloaded)
     {
-        if let Err(error) = zip::require_nexus_pak_archive(&downloaded) {
-            cleanup::run(&cleanup::CleanupPlan::RemoveOwnedFile(dl_path)).await;
-            return Err(error);
-        }
+        cleanup::run(&cleanup::CleanupPlan::RemoveOwnedFile(dl_path)).await;
+        return Err(error);
     }
     match share::import::complete_nexus(app, cfg, game_path, &downloaded, &meta).await {
         Ok(false) => {}
@@ -2332,7 +2346,6 @@ pub async fn install_dropped_file(
             .inspect_err(|e| log::warn!("install_dropped_file {}: {e}", dropped_file_name(&path)));
         }
         Err(ResolveError::Failure(e)) => {
-            cleanup::run(&cleanup::CleanupPlan::RemoveOwnedFile(temp.clone())).await;
             log::warn!("install_dropped_file {}: {e}", dropped_file_name(&path));
             return Err(e);
         }
@@ -2778,10 +2791,7 @@ pub async fn install_from_zip_entry(
             superseded.commit();
 
             if was_disabled {
-                let settings = read_settings(&app);
-                let launcher =
-                    game_settings(&settings, cfg.game_id).and_then(|gs| gs.launcher.clone());
-                disable_mod_op(&game_path, &sp, &uid, cfg, launcher.as_deref())?;
+                switch_off_again(&app, &game_path, &sp, &uid, cfg)?;
             }
             adopt_shared_install(&app, &game_path, &sp, cfg, &uid)?;
 
@@ -3028,7 +3038,10 @@ fn nexus_entry_uid(mod_id: u32, file_id: i64, entry_stem: &str) -> String {
 /// and installed as a single mods/<name> folder named from the mod's display name.
 #[tauri::command]
 #[specta::specta]
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Tauri passes every IPC argument by name"
+)]
 pub async fn install_cb_flat_archive(
     app: AppHandle,
     archive_handle: String,
@@ -3947,13 +3960,7 @@ pub fn open_mods_folder(app: AppHandle, game_id: String) -> Result<(), String> {
     };
     let cfg = engine_for_game(gid)?;
     let dir = mods_base(&game_path, cfg.primary());
-    #[cfg(target_os = "windows")]
-    let _ = std::process::Command::new("explorer").arg(&dir).spawn();
-    #[cfg(target_os = "linux")]
-    let _ = crate::commands::launchers::outside_bundle(
-        std::process::Command::new("xdg-open").arg(&dir),
-    )
-    .spawn();
+    crate::commands::launchers::open_path_on_system(&dir);
     Ok(())
 }
 
@@ -3990,14 +3997,10 @@ pub fn open_mod_folder(app: AppHandle, game_id: String, tag: String) -> Result<(
     };
     let cfg = engine_for_game(gid)?;
     let dir = mods_base(&game_path, cfg.target_for(Some(&tag)));
-    let _ = std::fs::create_dir_all(&dir);
-    #[cfg(target_os = "windows")]
-    let _ = std::process::Command::new("explorer").arg(&dir).spawn();
-    #[cfg(target_os = "linux")]
-    let _ = crate::commands::launchers::outside_bundle(
-        std::process::Command::new("xdg-open").arg(&dir),
-    )
-    .spawn();
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        log::warn!("could not create {}: {e}", dir.display());
+    }
+    crate::commands::launchers::open_path_on_system(&dir);
     Ok(())
 }
 

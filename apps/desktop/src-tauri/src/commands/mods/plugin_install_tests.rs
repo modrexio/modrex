@@ -2,6 +2,7 @@
 //! plugin install removes from the pak folder. Archive shapes follow the modworkshop survey.
 
 use super::*;
+use std::assert_matches;
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::Write;
@@ -42,10 +43,12 @@ fn a_forged_zip_installs_as_a_folder_named_after_its_descriptor() {
     assert_eq!(staged.root.file_name().unwrap(), "CustomPing");
     assert!(staged.root.join("CustomPing.uplugin").is_file());
     assert!(staged.root.join("Resources/Icon128.png").is_file());
-    assert!(staged
-        .root
-        .join("Content/Paks/WinGDK/CustomPing_P.pak")
-        .is_file());
+    assert!(
+        staged
+            .root
+            .join("Content/Paks/WinGDK/CustomPing_P.pak")
+            .is_file()
+    );
 }
 
 #[test]
@@ -57,10 +60,12 @@ fn a_wrapper_named_unlike_the_plugin_is_not_the_installed_name() {
     ]);
     let staged = resolve(&zip).unwrap();
     assert_eq!(staged.root.file_name().unwrap(), "CustomFOV");
-    assert!(staged
-        .root
-        .join("Content/Paks/Windows/CustomFOV_P.pak")
-        .is_file());
+    assert!(
+        staged
+            .root
+            .join("Content/Paks/Windows/CustomFOV_P.pak")
+            .is_file()
+    );
     assert!(!staged.root.join("readme.txt").exists());
 }
 
@@ -85,10 +90,7 @@ fn a_source_project_upload_is_refused() {
         ("Armor_Timer/Content/BP_Armor_Timer.uasset", b"uasset"),
     ]);
     let err = resolve(&zip).unwrap_err();
-    assert!(
-        matches!(err, ResolveError::Failure(ref m) if m.contains("source project")),
-        "{err:?}"
-    );
+    assert_matches!(err, ResolveError::Failure(ref m) if m.contains("source project"), "{err:?}");
 }
 
 #[test]

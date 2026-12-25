@@ -3,7 +3,7 @@
 //! folder.
 
 use super::bundle::{self, Layout, Plan, PlannedFile};
-use super::engine::{engine_for_game, legacy_backup_dir, vanilla_dir, ModEngineConfig, ScanTarget};
+use super::engine::{ModEngineConfig, ScanTarget, engine_for_game, legacy_backup_dir, vanilla_dir};
 use super::paths::{find_untracked_paks, get_state_path};
 use super::state::read_state_for_game;
 use super::types::InstalledMod;
@@ -459,9 +459,11 @@ fn uninstall_removes_the_files_and_the_folders_it_emptied() {
     fs::write(game.file("r6/keep.txt"), "game file").unwrap();
     let installed = find(&game.mods(), "m").clone();
 
-    assert!(bundle::remove(game.path(), target(), &installed)
-        .unwrap()
-        .is_empty());
+    assert!(
+        bundle::remove(game.path(), target(), &installed)
+            .unwrap()
+            .is_empty()
+    );
     assert!(!game.file("archive/pc").exists());
     assert!(
         game.file("archive").exists(),
@@ -612,9 +614,11 @@ fn launching_without_mods_hides_enabled_bundles_and_restores_them() {
 
     bundle::hide(game.path(), target(), &game.mods()).unwrap();
     assert!(!game.file("archive/pc/mod/on.archive").exists());
-    assert!(vanilla_dir(game.path(), target())
-        .join("archive/pc/mod/on.archive")
-        .is_file());
+    assert!(
+        vanilla_dir(game.path(), target())
+            .join("archive/pc/mod/on.archive")
+            .is_file()
+    );
 
     bundle::restore(game.path(), target()).unwrap();
     assert!(game.file("archive/pc/mod/on.archive").is_file());
@@ -1056,9 +1060,11 @@ fn restoring_never_follows_a_folder_link_out_of_the_game() {
 
     assert!(bundle::restore(game.path(), target()).is_err());
     assert!(!outside.path().join("M").exists());
-    assert!(vanilla_dir(game.path(), target())
-        .join("r6/scripts/M/a.reds")
-        .is_file());
+    assert!(
+        vanilla_dir(game.path(), target())
+            .join("r6/scripts/M/a.reds")
+            .is_file()
+    );
     fs::remove_dir(&scripts).unwrap();
 }
 

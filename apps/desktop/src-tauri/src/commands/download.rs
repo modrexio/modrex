@@ -1,11 +1,12 @@
-use futures::future::{select, Either};
 use futures::StreamExt;
+use futures::future::{Either, select};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::future::Future;
+use std::mem::DropGuard;
 use std::path::PathBuf;
 use std::pin::pin;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncWrite, AsyncWriteExt};
@@ -16,7 +17,7 @@ const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 // The shared client has no request or read timeout, so a CDN that stops answering without
 // closing the connection would leave the install busy forever and never reach the next
 // mirror. It bounds the wait for headers and for each body chunk.
-const STALL_TIMEOUT: Duration = Duration::from_secs(60);
+const STALL_TIMEOUT: Duration = Duration::from_mins(1);
 
 #[derive(Clone, Serialize)]
 pub struct DownloadProgress {
@@ -32,10 +33,7 @@ struct DownloadFinished {
     game_id: Option<String>,
 }
 
-fn cancels() -> &'static Mutex<HashMap<String, Arc<Notify>>> {
-    static CANCELS: OnceLock<Mutex<HashMap<String, Arc<Notify>>>> = OnceLock::new();
-    CANCELS.get_or_init(Default::default)
-}
+static CANCELS: LazyLock<Mutex<HashMap<String, Arc<Notify>>>> = LazyLock::new(Mutex::default);
 
 /// Keeps an install's fetch cancellable by its download id while it runs.
 struct Cancellable {
@@ -46,7 +44,7 @@ struct Cancellable {
 impl Cancellable {
     fn register(download_id: &str) -> Self {
         let signal = Arc::new(Notify::new());
-        cancels()
+        CANCELS
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .insert(download_id.to_string(), signal.clone());
@@ -59,7 +57,7 @@ impl Cancellable {
 
 impl Drop for Cancellable {
     fn drop(&mut self) {
-        let mut cancels = cancels().lock().unwrap_or_else(|e| e.into_inner());
+        let mut cancels = CANCELS.lock().unwrap_or_else(|e| e.into_inner());
         // A second download under the same id replaced this entry and owns it now.
         if cancels
             .get(&self.download_id)
@@ -75,7 +73,7 @@ impl Drop for Cancellable {
 #[tauri::command]
 #[specta::specta]
 pub fn cancel_download(download_id: String) {
-    let cancels = cancels().lock().unwrap_or_else(|e| e.into_inner());
+    let cancels = CANCELS.lock().unwrap_or_else(|e| e.into_inner());
     let Some(signal) = cancels.get(&download_id) else {
         log::info!("download {download_id}: cancel requested after the fetch ended");
         return;
@@ -97,26 +95,14 @@ pub async fn cancellable<T>(download_id: &str, fetch: impl Future<Output = T>) -
     }
 }
 
-/// Deletes a download's temp file unless the download completes, so one that fails or is
-/// cancelled leaves nothing behind.
-struct TempDownload {
-    path: PathBuf,
-    complete: bool,
-}
-
-impl Drop for TempDownload {
-    fn drop(&mut self) {
-        if self.complete {
-            return;
-        }
-        if let Err(e) = std::fs::remove_file(&self.path) {
-            if e.kind() != std::io::ErrorKind::NotFound {
-                log::warn!(
-                    "could not delete the unfinished download {}: {e}",
-                    self.path.display()
-                );
-            }
-        }
+fn remove_unfinished(path: PathBuf) {
+    if let Err(e) = std::fs::remove_file(&path)
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        log::warn!(
+            "could not delete the unfinished download {}: {e}",
+            path.display()
+        );
     }
 }
 
@@ -129,11 +115,10 @@ pub async fn download_file(
     game_id: Option<&str>,
 ) -> Result<PathBuf, String> {
     // Declared before the file handle, so the handle closes before the delete on drop.
-    let mut temp = TempDownload {
-        path: std::env::temp_dir().join(format!("modrex-{}.{}", Uuid::new_v4(), ext)),
-        complete: false,
-    };
-    let dest = temp.path.clone();
+    let dest = DropGuard::new(
+        std::env::temp_dir().join(format!("modrex-{}.{}", Uuid::new_v4(), ext)),
+        remove_unfinished,
+    );
 
     let request = crate::commands::api::http_client()
         .get(url)
@@ -150,7 +135,7 @@ pub async fn download_file(
         return Err(format!("download failed {}: {without_query}", res.status()));
     }
 
-    let mut file = tokio::fs::File::create(&dest)
+    let mut file = tokio::fs::File::create(&*dest)
         .await
         .map_err(|e| e.to_string())?;
     let mut progress_warning_logged = false;
@@ -182,8 +167,7 @@ pub async fn download_file(
     ) {
         log::warn!("download {download_id}: finished notification failed: {error}");
     }
-    temp.complete = true;
-    Ok(dest)
+    Ok(DropGuard::dismiss(dest))
 }
 
 fn stalled_error(timeout: Duration) -> String {

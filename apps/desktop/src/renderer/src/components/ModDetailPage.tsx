@@ -593,9 +593,16 @@ export function ModDetailPage({
     async function handleUninstall() {
         if (!gamePath || installedFiles.length === 0) return
         setActionLoading(true)
+        setInstallError(null)
         try {
-            for (const m of installedFiles) await api.uninstallMod(m.uid, gamePath, activeGame)
-            await onRefreshInstalled()
+            setInstallError(
+                await runBulkAction(
+                    installedFiles,
+                    (m) => m.name,
+                    (m) => api.uninstallMod(m.uid, gamePath, activeGame),
+                    onRefreshInstalled
+                )
+            )
         } finally {
             setActionLoading(false)
         }

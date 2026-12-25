@@ -4,7 +4,7 @@ use super::{
 };
 use std::fs::File;
 use std::time::{Duration, SystemTime};
-use tauri::http::{header, Request, Response, StatusCode};
+use tauri::http::{Request, Response, StatusCode, header};
 use tempfile::tempdir;
 
 fn set_mtime_days_ago(path: &std::path::Path, days: u64) {
@@ -211,13 +211,15 @@ fn card_does_not_upscale() {
             .unwrap()
             .is_none()
     );
-    assert!(super::encode_card(std::io::Cursor::new(png_image(
-        super::CARD_WIDTH,
-        60,
-        false
-    )))
-    .unwrap()
-    .is_none());
+    assert!(
+        super::encode_card(std::io::Cursor::new(png_image(
+            super::CARD_WIDTH,
+            60,
+            false
+        )))
+        .unwrap()
+        .is_none()
+    );
 }
 
 #[test]
@@ -226,9 +228,11 @@ fn card_preserves_gif_animation() {
     image::DynamicImage::new_rgb8(1000, 2)
         .write_to(&mut bytes, image::ImageFormat::Gif)
         .unwrap();
-    assert!(super::encode_card(std::io::Cursor::new(bytes.into_inner()))
-        .unwrap()
-        .is_none());
+    assert!(
+        super::encode_card(std::io::Cursor::new(bytes.into_inner()))
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[test]

@@ -10,7 +10,7 @@ mod preview_fixtures;
 #[cfg(windows)]
 mod windows_fullscreen;
 
-use tauri::{webview::PageLoadEvent, Manager, WindowEvent};
+use tauri::{Manager, WindowEvent, webview::PageLoadEvent};
 use tauri_plugin_deep_link::DeepLinkExt;
 
 fn route_deep_link(app: &tauri::AppHandle, url: &tauri::Url) {

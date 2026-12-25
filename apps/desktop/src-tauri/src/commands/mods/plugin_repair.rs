@@ -12,14 +12,14 @@ use std::path::{Path, PathBuf};
 
 use uuid::Uuid;
 
-use super::engine::{modrex_dir, ModEngineConfig, ModUnit, ScanTarget};
+use super::engine::{ModEngineConfig, ModUnit, ScanTarget, modrex_dir};
 use super::folders::delete_folder_op;
 use super::naming::{log_name, sidecar_path};
 use super::paths::installed_mod_path;
 use super::state::{get_folder_path, read_state, read_state_for_game, save_error, save_state};
 use super::types::InstalledMod;
 use super::unreal_plugin::is_plugin_container_entry;
-use crate::commands::mod_index::{query_published_entries, EntryLookup, PublishedEntry};
+use crate::commands::mod_index::{EntryLookup, PublishedEntry, query_published_entries};
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -262,13 +262,13 @@ impl SupersededPaks {
 
     /// Deletes the set-aside paks and the app folders their records leave empty.
     pub(crate) fn commit(mut self) {
-        if let Some(quarantine) = self.quarantine.take() {
-            if let Err(e) = fs::remove_dir_all(&quarantine) {
-                log::warn!(
-                    "plugin install: could not delete superseded paks in {}: {e}",
-                    quarantine.display()
-                );
-            }
+        if let Some(quarantine) = self.quarantine.take()
+            && let Err(e) = fs::remove_dir_all(&quarantine)
+        {
+            log::warn!(
+                "plugin install: could not delete superseded paks in {}: {e}",
+                quarantine.display()
+            );
         }
         self.moved.clear();
         let folders: HashSet<String> = std::mem::take(&mut self.records)

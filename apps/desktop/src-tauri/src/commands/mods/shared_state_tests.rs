@@ -1,5 +1,6 @@
 use super::*;
-use crate::commands::mods::engine::{synthetic_shared_paks_target, ModMetadata, SharedPaks};
+use crate::commands::mods::engine::{ModMetadata, SharedPaks, synthetic_shared_paks_target};
+use std::assert_matches;
 use tempfile::TempDir;
 
 const SHARED_TARGET: ScanTarget = synthetic_shared_paks_target(SharedPaks {
@@ -178,10 +179,10 @@ fn shared_state_rejects_duplicate_missing_and_cyclic_folder_references() {
     for (folders, mods) in invalid {
         let bytes = serde_json::to_vec(&ModsState { folders, mods }).unwrap();
         fs::write(&path, &bytes).unwrap();
-        assert!(matches!(
+        assert_matches!(
             read_state_for_game(temp.path().to_str().unwrap(), &path, &shared),
             Err(StateLoadError::Invalid(_))
-        ));
+        );
         assert_eq!(fs::read(&path).unwrap(), bytes);
         assert!(!temporary_state_path(&path).exists());
     }
@@ -262,32 +263,36 @@ fn invalid_shared_state_blocks_operations_and_scan_writeback_without_changing_by
             .unwrap_err()
             .contains("missing folder")
     );
-    assert!(super::super::install::install_mod_from_path(
-        game_path,
-        &state_path,
-        manual_mod(None),
-        &manual,
-        None,
-        &shared,
-        shared.primary()
-    )
-    .unwrap_err()
-    .contains("missing folder"));
+    assert!(
+        super::super::install::install_mod_from_path(
+            game_path,
+            &state_path,
+            manual_mod(None),
+            &manual,
+            None,
+            &shared,
+            shared.primary()
+        )
+        .unwrap_err()
+        .contains("missing folder")
+    );
     assert!(
         super::super::folders::create_folder_op(game_path, &state_path, "new", None, &shared)
             .unwrap_err()
             .contains("missing folder")
     );
-    assert!(super::super::reorder::move_mod_to_folder_op(
-        game_path,
-        &state_path,
-        "manual",
-        None,
-        0,
-        &shared
-    )
-    .unwrap_err()
-    .contains("missing folder"));
+    assert!(
+        super::super::reorder::move_mod_to_folder_op(
+            game_path,
+            &state_path,
+            "manual",
+            None,
+            0,
+            &shared
+        )
+        .unwrap_err()
+        .contains("missing folder")
+    );
     let (scanned, writeback) = load_for_scan(game_path, &state_path, &shared);
     assert!(writeback.blocked());
     writeback.save(&state_path, &scanned, "invalid metadata reconstruction");
@@ -385,10 +390,12 @@ fn duplicate_shared_ownership_blocks_uninstall_and_scan_without_changing_bytes()
     };
     let bytes = serde_json::to_vec(&same_folder_path).unwrap();
     fs::write(&state_path, &bytes).unwrap();
-    assert!(read_state_for_game(game_path, &state_path, &shared)
-        .unwrap_err()
-        .to_string()
-        .contains("same Pak path"));
+    assert!(
+        read_state_for_game(game_path, &state_path, &shared)
+            .unwrap_err()
+            .to_string()
+            .contains("same Pak path")
+    );
     assert_eq!(fs::read(&state_path).unwrap(), bytes);
 }
 
@@ -524,17 +531,19 @@ fn empty_shared_folders_reject_traversal_and_absolute_paths_without_cleanup() {
         };
         let bytes = serde_json::to_vec(&state).unwrap();
         fs::write(&state_path, &bytes).unwrap();
-        assert!(matches!(
+        assert_matches!(
             read_state_for_game(game.to_str().unwrap(), &state_path, &shared),
             Err(StateLoadError::Invalid(_))
-        ));
-        assert!(super::super::folders::delete_folder_op(
-            game.to_str().unwrap(),
-            &state_path,
-            "empty",
-            &shared
-        )
-        .is_err());
+        );
+        assert!(
+            super::super::folders::delete_folder_op(
+                game.to_str().unwrap(),
+                &state_path,
+                "empty",
+                &shared
+            )
+            .is_err()
+        );
         assert_eq!(fs::read(&state_path).unwrap(), bytes);
         assert_eq!(fs::read(&sentinel).unwrap(), b"outside bytes");
         assert!(other_game_directory.is_dir());
@@ -582,13 +591,15 @@ fn empty_shared_folder_reparse_points_are_rejected_without_cleanup() {
             .to_string()
             .contains("junctions")
     );
-    assert!(super::super::folders::delete_folder_op(
-        game.to_str().unwrap(),
-        &state_path,
-        "empty",
-        &shared
-    )
-    .is_err());
+    assert!(
+        super::super::folders::delete_folder_op(
+            game.to_str().unwrap(),
+            &state_path,
+            "empty",
+            &shared
+        )
+        .is_err()
+    );
     assert_eq!(fs::read(&state_path).unwrap(), bytes);
     assert_eq!(fs::read(&sentinel).unwrap(), b"outside bytes");
     assert!(junction.exists());

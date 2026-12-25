@@ -1,12 +1,21 @@
 [package]
 name = "modrex"
 version = "0.18.0"
-edition = "2021"
+edition = "2024"
 license = "MIT"
 
 # The contract crate is a member so one cargo invocation formats, lints and locks both.
 [workspace]
 members = ["game-package"]
+
+[workspace.lints.clippy]
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+undocumented_unsafe_blocks = "warn"
+unwrap_used = "warn"
+
+[lints]
+workspace = true
 
 [lib]
 name = "modrex_lib"
@@ -108,3 +117,12 @@ lto = true
 codegen-units = 1
 opt-level = "s"
 panic = "abort"
+# Keeps the paths of the machine that built the app out of the binary.
+trim-paths = "object"
+
+# Thumbnails are decoded and encoded on the user's machine, where speed matters more than size.
+[profile.release.package.image]
+opt-level = 3
+
+[profile.release.package.image-webp]
+opt-level = 3

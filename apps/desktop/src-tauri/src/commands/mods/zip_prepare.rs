@@ -1,8 +1,8 @@
 use super::{
-    copy_7z_entry, copy_capped, crimeboss_pak_dir, detect_archive, entry_key, extract_budget,
-    open_7z, safe_dest, without_root, ArchiveFormat,
+    ArchiveFormat, copy_7z_entry, copy_capped, crimeboss_pak_dir, detect_archive, entry_key,
+    extract_budget, open_7z, safe_dest, without_root,
 };
-use crate::commands::mods::decisions::{entry_staging, EntryStaging};
+use crate::commands::mods::decisions::{EntryStaging, entry_staging};
 use crate::commands::mods::engine::{ModEngineConfig, ScanTarget};
 use crate::commands::mods::staging_tokens::{
     ArchiveEntryId, PreparingCache, StagedEntry, StagedEntrySource,
@@ -70,6 +70,7 @@ fn temp_free_space(cache: &Path) -> Result<(u64, u64), String> {
         let path = cache.as_os_str();
         let wide: Vec<_> = path.encode_wide().chain([b'\\'.into(), 0]).collect();
         let (mut free, mut sectors, mut bytes) = (0, 0, 0);
+        // SAFETY: wide ends in a null, the outputs are locals, and null skips an output.
         unsafe {
             (GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, null(), null()) != 0
                 && GetDiskFreeSpaceW(wide.as_ptr(), &mut sectors, &mut bytes, null(), null()) != 0)
@@ -80,14 +81,18 @@ fn temp_free_space(cache: &Path) -> Result<(u64, u64), String> {
     let space = {
         use std::{ffi::CString, os::unix::ffi::OsStrExt};
         let path = CString::new(cache.as_os_str().as_bytes()).map_err(|e| e.to_string())?;
+        // SAFETY: statfs holds only integers, so zero is a valid value for all of it.
         #[cfg(target_os = "linux")]
         let mut fs: libc::statfs = unsafe { std::mem::zeroed() };
         // Tmpfs pages are memory.
+        // SAFETY: path ends in a null and fs is a local of the type the call fills.
         #[cfg(target_os = "linux")]
         if unsafe { libc::statfs(path.as_ptr(), &mut fs) } != 0 || fs.f_type == libc::TMPFS_MAGIC {
             return Err("temporary filesystem is tmpfs or its type could not be checked".into());
         }
+        // SAFETY: statvfs holds only integers, so zero is a valid value for all of it.
         let mut stats: libc::statvfs = unsafe { std::mem::zeroed() };
+        // SAFETY: path ends in a null and stats is a local of the type the call fills.
         (unsafe { libc::statvfs(path.as_ptr(), &mut stats) } == 0).then_some((
             u64::saturating_mul(stats.f_bavail as _, stats.f_frsize as _),
             stats.f_frsize as _,
@@ -200,7 +205,7 @@ impl<'a> PreparedWrites<'a> {
                 _ => {
                     return Err(
                         "the selected archive entry does not match its install target".to_string(),
-                    )
+                    );
                 }
             }
         }

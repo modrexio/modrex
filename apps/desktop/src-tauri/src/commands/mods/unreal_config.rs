@@ -1,6 +1,6 @@
-use super::resources::{declared_config_path, picked_directory, InstallContext};
+use super::resources::{InstallContext, declared_config_path, picked_directory};
 use crate::commands::games::game_spec;
-use crate::commands::settings::{game_settings, read_settings, update_settings, ConfigDirectory};
+use crate::commands::settings::{ConfigDirectory, game_settings, read_settings, update_settings};
 use std::path::{Path, PathBuf};
 use tauri::AppHandle;
 
@@ -88,7 +88,7 @@ pub(super) fn persist_pick(
         });
         game.config_directories.push(pick);
         Ok(())
-    })
+    })?
 }
 
 fn persistent_pick(

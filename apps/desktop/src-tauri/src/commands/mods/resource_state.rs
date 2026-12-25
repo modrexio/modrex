@@ -334,6 +334,8 @@ fn replace_live(source: &Path, destination: &Path, before: &Content) -> std::io:
         let destination_wide: Vec<u16> = destination.as_os_str().encode_wide().chain([0]).collect();
         let source_wide: Vec<u16> = source.as_os_str().encode_wide().chain([0]).collect();
         // ReplaceFileW can move the original before failing. Its backup preserves that file.
+        // SAFETY: the three paths end in a null and outlive the call, and the last two arguments
+        // are reserved and must be null.
         let success = unsafe {
             ReplaceFileW(
                 destination_wide.as_ptr(),
@@ -370,7 +372,7 @@ pub(crate) fn live_content(path: &Path) -> Result<Content, String> {
 pub(super) fn open_live_resource(path: &Path) -> Result<Option<File>, String> {
     match fs::symlink_metadata(path) {
         Ok(metadata) if !metadata.file_type().is_file() => {
-            return Err(format!("{} is not a regular resource file", path.display()))
+            return Err(format!("{} is not a regular resource file", path.display()));
         }
         Ok(_) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -735,10 +737,10 @@ impl ResourceStore {
                 validate_content(&step.before)?;
                 validate_content(&step.after)?;
             }
-            if let RecoveryDecision::KeepCurrent { paths } = &journal.decision {
-                if paths.is_empty() || paths.iter().any(|path| !path.is_absolute()) {
-                    return Err("A recovery decision contains invalid destinations".into());
-                }
+            if let RecoveryDecision::KeepCurrent { paths } = &journal.decision
+                && (paths.is_empty() || paths.iter().any(|path| !path.is_absolute()))
+            {
+                return Err("A recovery decision contains invalid destinations".into());
             }
             out.push((path, journal));
         }
@@ -1109,7 +1111,7 @@ impl ResourceStore {
                     .map_err(|e| e.to_string())?,
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                 Err(error) => {
-                    return Err(format!("Cannot inspect replacement permissions: {error}"))
+                    return Err(format!("Cannot inspect replacement permissions: {error}"));
                 }
             }
             f.sync_all()

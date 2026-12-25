@@ -2,7 +2,7 @@
 //! and the artifact it names is the one it actually created.
 
 use super::cleanup::CleanupPlan;
-use super::engine::{engine_for_game, ModEngineConfig};
+use super::engine::{ModEngineConfig, engine_for_game};
 use super::staged::{NameSource, Staged};
 use super::staging_tokens::StagingRegistry;
 use super::zip::resolve_archive_download;
@@ -162,12 +162,14 @@ fn the_crime_boss_skeleton_owns_its_synthesized_root() {
         staged.cleanup,
         CleanupPlan::RemoveOwnedDirectory(staged.root.clone())
     );
-    assert!(staged
-        .root
-        .file_name()
-        .unwrap()
-        .to_string_lossy()
-        .starts_with("modrex-cb-mod-"));
+    assert!(
+        staged
+            .root
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("modrex-cb-mod-")
+    );
     assert_owns_a_real_artifact(&staged);
     assert_never_names_a_protected_root(&staged);
 }
@@ -397,9 +399,10 @@ fn an_identity_is_scoped_to_the_archive_that_issued_it() {
         )
         .unwrap();
 
-    assert!(reg
-        .entry(&handle_a, StagedArchiveKind::MultiEntry, ArchiveEntryId(0))
-        .is_some());
+    assert!(
+        reg.entry(&handle_a, StagedArchiveKind::MultiEntry, ArchiveEntryId(0))
+            .is_some()
+    );
     assert!(
         reg.entry(&handle_b, StagedArchiveKind::MultiEntry, ArchiveEntryId(0))
             .is_none(),
@@ -426,9 +429,10 @@ fn an_identity_the_listing_never_issued_is_rejected() {
         )
         .unwrap();
 
-    assert!(reg
-        .entry(&handle, StagedArchiveKind::MultiEntry, ArchiveEntryId(0))
-        .is_some());
+    assert!(
+        reg.entry(&handle, StagedArchiveKind::MultiEntry, ArchiveEntryId(0))
+            .is_some()
+    );
     for guess in [1u32, 2, 99] {
         assert!(
             reg.entry(
@@ -457,12 +461,14 @@ fn an_identity_is_rejected_by_a_workflow_it_was_not_issued_for() {
         )
         .unwrap();
 
-    assert!(reg
-        .entry(&handle, StagedArchiveKind::HostPack, ArchiveEntryId(0))
-        .is_none());
-    assert!(reg
-        .entry(&handle, StagedArchiveKind::CrimeBossFlat, ArchiveEntryId(0))
-        .is_none());
+    assert!(
+        reg.entry(&handle, StagedArchiveKind::HostPack, ArchiveEntryId(0))
+            .is_none()
+    );
+    assert!(
+        reg.entry(&handle, StagedArchiveKind::CrimeBossFlat, ArchiveEntryId(0))
+            .is_none()
+    );
 }
 
 /// An archive replaced after listing fails closed rather than extracting whatever now sits
