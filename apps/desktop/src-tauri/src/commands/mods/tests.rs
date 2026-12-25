@@ -27,12 +27,12 @@ fn stream_archive(format: zip::ArchiveFormat, members: &[(&str, &[u8])]) -> Name
     let file = NamedTempFile::new().unwrap();
     match format {
         zip::ArchiveFormat::SevenZip => {
-            use sevenz_rust::{SeqReader, SevenZArchiveEntry, SevenZWriter, SourceReader};
-            let mut writer = SevenZWriter::create(file.path()).unwrap();
+            use sevenz_rust2::{ArchiveEntry, ArchiveWriter, SourceReader};
+            let mut writer = ArchiveWriter::create(file.path()).unwrap();
             let entries = members
                 .iter()
                 .map(|(name, _)| {
-                    let mut entry = SevenZArchiveEntry::new();
+                    let mut entry = ArchiveEntry::new();
                     entry.name = (*name).to_string();
                     entry.has_stream = true;
                     entry
@@ -42,9 +42,7 @@ fn stream_archive(format: zip::ArchiveFormat, members: &[(&str, &[u8])]) -> Name
                 .iter()
                 .map(|(_, bytes)| SourceReader::new(Cursor::new(*bytes)))
                 .collect();
-            writer
-                .push_archive_entries(entries, SeqReader::new(readers))
-                .unwrap();
+            writer.push_archive_entries(entries, readers).unwrap();
             writer.finish().unwrap();
         }
         zip::ArchiveFormat::TarGz | zip::ArchiveFormat::TarXz => {

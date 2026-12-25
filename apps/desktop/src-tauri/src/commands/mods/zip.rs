@@ -9,6 +9,7 @@ use super::staging_tokens::{
 use super::state::get_folder_path;
 use super::types::{InstalledMod, ModFolder};
 use md5::Md5;
+use sevenz_rust2::{ArchiveReader, EntryDecision, Password};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::fs::File;
@@ -96,20 +97,13 @@ fn list_entries_zip(path: &Path) -> Result<Vec<ArchiveEntry>, String> {
 }
 
 fn list_entries_7z(path: &Path) -> Result<Vec<ArchiveEntry>, String> {
-    let archive = sevenz_rust::Archive::open(path).map_err(|e| e.to_string())?;
-    // Entry IDs must follow SevenZReader callback order, including streamless entries.
-    // Header order alone can select a different file during extraction.
-    let streamed = archive.folders.iter().enumerate().flat_map(|(i, folder)| {
-        let start = archive.stream_map.folder_first_file_index[i];
-        start..start + folder.num_unpack_sub_streams
-    });
-    let streamless = archive
-        .stream_map
-        .file_folder_index
-        .iter()
-        .enumerate()
-        .filter_map(|(i, folder)| folder.is_none().then_some(i));
+    let archive = sevenz_rust2::Archive::open(path).map_err(|e| e.to_string())?;
+    // Entry IDs must follow ArchiveReader callback order, which visits entries without a
+    // block last. Header order alone can select a different file during extraction.
+    let (streamed, streamless): (Vec<usize>, Vec<usize>) =
+        (0..archive.files.len()).partition(|&i| archive.stream_map.file_block_index[i].is_some());
     Ok(streamed
+        .into_iter()
         .chain(streamless)
         .map(|i| {
             let entry = &archive.files[i];
@@ -316,8 +310,19 @@ fn extract_zip_entry_at(
     copy_capped(&mut entry, &mut dest_file, budget)
 }
 
+/// Opens a 7z archive for reading. Entry callbacks may leave data unread, because the reader
+/// drains and verifies it before moving on, which keeps solid archives aligned.
+fn open_7z(path: &Path) -> Result<ArchiveReader<File>, String> {
+    let file = File::open(path).map_err(|e| e.to_string())?;
+    let mut reader = ArchiveReader::new(file, Password::empty()).map_err(|e| e.to_string())?;
+    // The default of one thread per core buffers whole LZMA2 chunks for each thread, which can
+    // take hundreds of megabytes on a large mod.
+    reader.set_thread_count(1);
+    Ok(reader)
+}
+
 fn copy_7z_entry(
-    entry: &sevenz_rust::SevenZArchiveEntry,
+    entry: &sevenz_rust2::ArchiveEntry,
     reader: &mut dyn Read,
     writer: &mut File,
     budget: &mut u64,
@@ -342,23 +347,24 @@ fn extract_7z_entry_at(
     use std::cell::RefCell;
     let write_result: RefCell<Option<Result<(), String>>> = RefCell::new(None);
     let seen = RefCell::new(0usize);
-    let file = File::open(archive_path).map_err(|e| e.to_string())?;
+    let mut archive = open_7z(archive_path)?;
     let budget = RefCell::new(budget);
-    sevenz_rust::decompress_with_extract_fn(file, Path::new("."), |entry, reader, _dest| {
-        let position = *seen.borrow();
-        *seen.borrow_mut() = position + 1;
-        if position == index && !entry.is_directory() {
-            let r = File::create(dest)
-                .map_err(|e| e.to_string())
-                .and_then(|mut f| copy_7z_entry(entry, reader, &mut f, &mut budget.borrow_mut()));
-            *write_result.borrow_mut() = Some(r);
-            return Ok(false);
-        }
-        // Drain so the stream stays at the right offset for the next entry in solid archives.
-        let _ = std::io::copy(reader, &mut std::io::sink());
-        Ok(true)
-    })
-    .map_err(|e| e.to_string())?;
+    archive
+        .for_each_entries_with_decision(|entry, reader| {
+            let position = *seen.borrow();
+            *seen.borrow_mut() = position + 1;
+            if position == index && !entry.is_directory() {
+                let r = File::create(dest)
+                    .map_err(|e| e.to_string())
+                    .and_then(|mut f| {
+                        copy_7z_entry(entry, reader, &mut f, &mut budget.borrow_mut())
+                    });
+                *write_result.borrow_mut() = Some(r);
+                return Ok(EntryDecision::Stop);
+            }
+            Ok(EntryDecision::Continue)
+        })
+        .map_err(|e| e.to_string())?;
 
     write_result
         .into_inner()
@@ -498,27 +504,27 @@ fn extract_7z_entry(
     budget: &mut u64,
 ) -> Result<(), String> {
     use std::cell::RefCell;
-    // Write directly from the callback reader; avoids depending on sevenz-rust's
-    // directory-creation behavior. Normalize separators for cross-platform archives.
+    // Archives made on Windows can use backslashes, so both sides compare with slashes.
     let normalized = entry_name.replace('\\', "/");
     let write_result: RefCell<Option<Result<(), String>>> = RefCell::new(None);
 
-    let file = File::open(archive_path).map_err(|e| e.to_string())?;
+    let mut archive = open_7z(archive_path)?;
     let budget = RefCell::new(budget);
-    sevenz_rust::decompress_with_extract_fn(file, Path::new("."), |entry, reader, _dest| {
-        if !entry.is_directory() && entry.name().replace('\\', "/") == normalized {
-            let r = File::create(dest)
-                .map_err(|e| e.to_string())
-                .and_then(|mut f| copy_7z_entry(entry, reader, &mut f, &mut budget.borrow_mut()));
-            *write_result.borrow_mut() = Some(r);
-            Ok(false)
-        } else {
-            // Drain so the stream stays at the right offset for the next entry in solid archives.
-            let _ = std::io::copy(reader, &mut std::io::sink());
-            Ok(true)
-        }
-    })
-    .map_err(|e| e.to_string())?;
+    archive
+        .for_each_entries_with_decision(|entry, reader| {
+            if !entry.is_directory() && entry.name().replace('\\', "/") == normalized {
+                let r = File::create(dest)
+                    .map_err(|e| e.to_string())
+                    .and_then(|mut f| {
+                        copy_7z_entry(entry, reader, &mut f, &mut budget.borrow_mut())
+                    });
+                *write_result.borrow_mut() = Some(r);
+                Ok(EntryDecision::Stop)
+            } else {
+                Ok(EntryDecision::Continue)
+            }
+        })
+        .map_err(|e| e.to_string())?;
 
     write_result
         .into_inner()
@@ -927,46 +933,42 @@ fn extract_dir_7z(
     budget: &mut u64,
 ) -> Result<(), String> {
     use std::cell::RefCell;
-    let file = File::open(archive_path).map_err(|e| e.to_string())?;
+    let mut archive = open_7z(archive_path)?;
     let prefix = format!("{}/", dir_prefix);
     std::fs::create_dir_all(dest).map_err(|e| e.to_string())?;
     let dest = dest.to_path_buf();
     let write_err: RefCell<Option<String>> = RefCell::new(None);
     let budget = RefCell::new(budget);
-    sevenz_rust::decompress_with_extract_fn(file, Path::new("."), |entry, reader, _dst| {
-        let name = entry.name().replace('\\', "/");
-        let relative = match name.strip_prefix(&prefix) {
-            Some(r) if !r.is_empty() => r.to_string(),
-            _ => {
-                let _ = std::io::copy(reader, &mut std::io::sink());
-                return Ok(true);
+    archive
+        .for_each_entries_with_decision(|entry, reader| {
+            let name = entry.name().replace('\\', "/");
+            let relative = match name.strip_prefix(&prefix) {
+                Some(r) if !r.is_empty() => r.to_string(),
+                _ => return Ok(EntryDecision::Continue),
+            };
+            let Some(dest_path) = safe_dest(&dest, &relative) else {
+                return Ok(EntryDecision::Continue);
+            };
+            if entry.is_directory() {
+                let _ = std::fs::create_dir_all(&dest_path);
+                return Ok(EntryDecision::Continue);
             }
-        };
-        let Some(dest_path) = safe_dest(&dest, &relative) else {
-            let _ = std::io::copy(reader, &mut std::io::sink());
-            return Ok(true);
-        };
-        if entry.is_directory() {
-            let _ = std::fs::create_dir_all(&dest_path);
-            let _ = std::io::copy(reader, &mut std::io::sink());
-            return Ok(true);
-        }
-        if let Some(parent) = dest_path.parent() {
-            if let Err(e) = std::fs::create_dir_all(parent) {
-                *write_err.borrow_mut() = Some(e.to_string());
-                let _ = std::io::copy(reader, &mut std::io::sink());
-                return Ok(true);
+            if let Some(parent) = dest_path.parent() {
+                if let Err(e) = std::fs::create_dir_all(parent) {
+                    *write_err.borrow_mut() = Some(e.to_string());
+                    return Ok(EntryDecision::Stop);
+                }
             }
-        }
-        let write = File::create(&dest_path)
-            .map_err(|e| e.to_string())
-            .and_then(|mut f| copy_7z_entry(entry, reader, &mut f, &mut budget.borrow_mut()));
-        if let Err(e) = write {
-            *write_err.borrow_mut() = Some(e);
-        }
-        Ok(true)
-    })
-    .map_err(|e| e.to_string())?;
+            let write = File::create(&dest_path)
+                .map_err(|e| e.to_string())
+                .and_then(|mut f| copy_7z_entry(entry, reader, &mut f, &mut budget.borrow_mut()));
+            if let Err(e) = write {
+                *write_err.borrow_mut() = Some(e);
+                return Ok(EntryDecision::Stop);
+            }
+            Ok(EntryDecision::Continue)
+        })
+        .map_err(|e| e.to_string())?;
     if let Some(e) = write_err.into_inner() {
         return Err(e);
     }
@@ -1153,42 +1155,40 @@ fn extract_flat_7z(
     root: &str,
 ) -> Result<(), String> {
     use std::cell::RefCell;
-    let file = File::open(archive_path).map_err(|e| e.to_string())?;
+    let mut archive = open_7z(archive_path)?;
     std::fs::create_dir_all(dest).map_err(|e| e.to_string())?;
     let dest = dest.to_path_buf();
     let write_err: RefCell<Option<String>> = RefCell::new(None);
     let budget = RefCell::new(budget);
-    sevenz_rust::decompress_with_extract_fn(file, Path::new("."), |entry, reader, _dst| {
-        let name = entry.name().replace('\\', "/");
-        let Some(name) = without_root(&name, root) else {
-            let _ = std::io::copy(reader, &mut std::io::sink());
-            return Ok(true);
-        };
-        let Some(dest_path) = safe_dest(&dest, name) else {
-            let _ = std::io::copy(reader, &mut std::io::sink());
-            return Ok(true);
-        };
-        if entry.is_directory() {
-            let _ = std::fs::create_dir_all(&dest_path);
-            let _ = std::io::copy(reader, &mut std::io::sink());
-            return Ok(true);
-        }
-        if let Some(parent) = dest_path.parent() {
-            if let Err(e) = std::fs::create_dir_all(parent) {
-                *write_err.borrow_mut() = Some(e.to_string());
-                let _ = std::io::copy(reader, &mut std::io::sink());
-                return Ok(true);
+    archive
+        .for_each_entries_with_decision(|entry, reader| {
+            let name = entry.name().replace('\\', "/");
+            let Some(name) = without_root(&name, root) else {
+                return Ok(EntryDecision::Continue);
+            };
+            let Some(dest_path) = safe_dest(&dest, name) else {
+                return Ok(EntryDecision::Continue);
+            };
+            if entry.is_directory() {
+                let _ = std::fs::create_dir_all(&dest_path);
+                return Ok(EntryDecision::Continue);
             }
-        }
-        let write = File::create(&dest_path)
-            .map_err(|e| e.to_string())
-            .and_then(|mut f| copy_7z_entry(entry, reader, &mut f, &mut budget.borrow_mut()));
-        if let Err(e) = write {
-            *write_err.borrow_mut() = Some(e);
-        }
-        Ok(true)
-    })
-    .map_err(|e| e.to_string())?;
+            if let Some(parent) = dest_path.parent() {
+                if let Err(e) = std::fs::create_dir_all(parent) {
+                    *write_err.borrow_mut() = Some(e.to_string());
+                    return Ok(EntryDecision::Stop);
+                }
+            }
+            let write = File::create(&dest_path)
+                .map_err(|e| e.to_string())
+                .and_then(|mut f| copy_7z_entry(entry, reader, &mut f, &mut budget.borrow_mut()));
+            if let Err(e) = write {
+                *write_err.borrow_mut() = Some(e);
+                return Ok(EntryDecision::Stop);
+            }
+            Ok(EntryDecision::Continue)
+        })
+        .map_err(|e| e.to_string())?;
     if let Some(e) = write_err.into_inner() {
         return Err(e);
     }

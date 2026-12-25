@@ -1,9 +1,9 @@
 use super::*;
-use sevenz_rust::{SeqReader, SevenZArchiveEntry, SevenZWriter, SourceReader};
+use sevenz_rust2::{ArchiveEntry, ArchiveWriter, SourceReader};
 use std::io::{Cursor, Seek, SeekFrom, Write};
 
-fn entry(name: &str, directory: bool) -> SevenZArchiveEntry {
-    let mut entry = SevenZArchiveEntry::new();
+fn entry(name: &str, directory: bool) -> ArchiveEntry {
+    let mut entry = ArchiveEntry::new();
     entry.name = name.into();
     entry.is_directory = directory;
     entry.has_stream = !directory;
@@ -12,7 +12,7 @@ fn entry(name: &str, directory: bool) -> SevenZArchiveEntry {
 
 fn archive() -> tempfile::NamedTempFile {
     let file = tempfile::NamedTempFile::new().unwrap();
-    let mut writer = SevenZWriter::create(file.path()).unwrap();
+    let mut writer = ArchiveWriter::create(file.path()).unwrap();
     writer
         .push_archive_entry(entry("empty/", true), None::<Cursor<&[u8]>>)
         .unwrap();
@@ -31,10 +31,10 @@ fn archive() -> tempfile::NamedTempFile {
                 entry("solid\\same.pak", false),
                 entry("solid/same.pak", false),
             ],
-            SeqReader::new(vec![
+            vec![
                 SourceReader::new(Cursor::new(b"solid first".as_slice())),
                 SourceReader::new(Cursor::new(b"solid second".as_slice())),
-            ]),
+            ],
         )
         .unwrap();
     writer
@@ -46,17 +46,15 @@ fn archive() -> tempfile::NamedTempFile {
 
 fn decoded_entries(path: &Path) -> Vec<(String, bool, Vec<u8>)> {
     let mut entries = Vec::new();
-    sevenz_rust::decompress_with_extract_fn(
-        File::open(path).unwrap(),
-        Path::new("."),
-        |entry, reader, _| {
+    open_7z(path)
+        .unwrap()
+        .for_each_entries(|entry, reader| {
             let mut bytes = Vec::new();
             reader.read_to_end(&mut bytes).unwrap();
             entries.push((entry.name().replace('\\', "/"), entry.is_directory(), bytes));
             Ok(true)
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     entries
 }
 
@@ -69,7 +67,7 @@ fn sevenz_metadata_listing_preserves_decoder_order_and_selected_bytes() {
     assert_eq!(listed[0].name, "first.pak");
     assert_ne!(
         listed[0].name,
-        sevenz_rust::Archive::open(file.path()).unwrap().files[0].name()
+        sevenz_rust2::Archive::open(file.path()).unwrap().files[0].name()
     );
 
     let output = tempfile::TempDir::new().unwrap();
@@ -96,14 +94,16 @@ fn sevenz_metadata_listing_preserves_decoder_order_and_selected_bytes() {
 #[test]
 fn sevenz_listing_does_not_decode_corrupt_payloads_but_extraction_rejects_them() {
     let file = archive();
-    let metadata = sevenz_rust::Archive::open(file.path()).unwrap();
+    let metadata = sevenz_rust2::Archive::open(file.path()).unwrap();
     let mut bytes = std::fs::OpenOptions::new()
         .write(true)
         .open(file.path())
         .unwrap();
-    bytes.seek(SeekFrom::Start(32 + metadata.pack_pos)).unwrap();
     bytes
-        .write_all(&vec![0; metadata.pack_sizes.iter().sum::<u64>() as usize])
+        .seek(SeekFrom::Start(32 + metadata.pack_pos()))
+        .unwrap();
+    bytes
+        .write_all(&vec![0; metadata.pack_sizes().iter().sum::<u64>() as usize])
         .unwrap();
     drop(bytes);
 

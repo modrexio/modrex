@@ -1,6 +1,6 @@
 use super::{
     copy_7z_entry, copy_capped, crimeboss_pak_dir, detect_archive, entry_key, extract_budget,
-    safe_dest, without_root, ArchiveFormat,
+    open_7z, safe_dest, without_root, ArchiveFormat,
 };
 use crate::commands::mods::decisions::{entry_staging, EntryStaging};
 use crate::commands::mods::engine::{ModEngineConfig, ScanTarget};
@@ -116,15 +116,8 @@ fn decode_entries<'a>(
 ) -> Result<(), String> {
     let writes = match detect_archive(archive) {
         Some(ArchiveFormat::SevenZip) => {
-            let mut reader =
-                sevenz_rust::SevenZReader::open(archive, sevenz_rust::Password::empty())
-                    .map_err(|e| e.to_string())?;
-            if !reader
-                .archive()
-                .folders
-                .iter()
-                .any(|folder| folder.num_unpack_sub_streams > 1)
-            {
+            let mut reader = open_7z(archive)?;
+            if !reader.archive().is_solid {
                 return Ok(());
             }
             let mut writes = initialize()?;
@@ -224,12 +217,15 @@ impl<'a> PreparedWrites<'a> {
         self.files.entry(index).or_default().push(path);
     }
 
-    fn extract_7z(&mut self, archive: &mut sevenz_rust::SevenZReader<File>) -> Result<(), String> {
+    fn extract_7z(
+        &mut self,
+        archive: &mut sevenz_rust2::ArchiveReader<File>,
+    ) -> Result<(), String> {
         #[cfg(test)]
         DECODE_PASSES.with(|count| count.set(count.get() + 1));
         // Stopping a block skips its remaining callbacks, so it changes the positions
         // reported for later blocks. Early exit is safe when every required file is found.
-        let can_stop_early = archive.archive().folders.len() == 1 && self.directories.is_empty();
+        let can_stop_early = archive.archive().blocks.len() == 1 && self.directories.is_empty();
         if can_stop_early && !self.companions.is_empty() {
             let present: HashSet<_> = archive
                 .archive()
@@ -250,14 +246,10 @@ impl<'a> PreparedWrites<'a> {
                 let index = position;
                 position += 1;
                 let member = (entry.is_directory(), entry.size());
-                let written = self
-                    .write_member(index, &name, member, |out, budget| {
-                        copy_7z_entry(entry, reader, out, budget)
-                    })
-                    .map_err(sevenz_rust::Error::other)?;
-                if !written {
-                    std::io::copy(reader, &mut std::io::sink()).map_err(sevenz_rust::Error::io)?;
-                }
+                self.write_member(index, &name, member, |out, budget| {
+                    copy_7z_entry(entry, reader, out, budget)
+                })
+                .map_err(|e| sevenz_rust2::Error::Other(e.into()))?;
                 Ok(true)
             })
             .map_err(|e| e.to_string())
@@ -290,7 +282,7 @@ impl<'a> PreparedWrites<'a> {
         name: &str,
         (directory, size): (bool, u64),
         copy: impl FnOnce(&mut File, &mut u64) -> Result<(), String>,
-    ) -> Result<bool, String> {
+    ) -> Result<(), String> {
         let mut destinations = Vec::new();
         for (prefix, root) in &self.directories {
             if let Some(relative) = without_root(name, prefix) {
@@ -301,7 +293,7 @@ impl<'a> PreparedWrites<'a> {
             for path in destinations {
                 self.cache.create_dir(&path)?;
             }
-            return Ok(false);
+            return Ok(());
         }
         if let Some(paths) = self.files.remove(&index) {
             destinations.extend(paths);
@@ -310,7 +302,7 @@ impl<'a> PreparedWrites<'a> {
             destinations.extend(paths);
         }
         let Some((first, copies)) = destinations.split_first() else {
-            return Ok(false);
+            return Ok(());
         };
         guarded_path(Path::new("."), name)?;
         let slot_index = self.cache.root().iter().count() + 2;
@@ -334,7 +326,7 @@ impl<'a> PreparedWrites<'a> {
                 &mut self.budget,
             )?;
         }
-        Ok(true)
+        Ok(())
     }
 }
 
