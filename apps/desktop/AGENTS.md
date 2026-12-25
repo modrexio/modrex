@@ -16,8 +16,8 @@ say:
   `bun test --preload ./test-setup.ts <file>`, after `bun scripts/preview-fixtures.mts` on a fresh
   checkout. `bun test:renderer` fetches the fixtures itself, but adding a file to it still runs the
   whole suite. Its `-t "<name>"` does filter.
-- CI runs clippy with `-D warnings` and the tree is clean, so any warning comes from your change. A
-  deliberate exception carries `#[allow]` at the site.
+- CI denies Clippy, rustc and Cargo warnings and the tree is clean, so any warning comes from your
+  change. A deliberate exception carries `#[expect]` with a reason at the site.
 - The pre-commit hook regenerates and stages `THIRD_PARTY_LICENSES.md` when a dependency file is
   staged.
 

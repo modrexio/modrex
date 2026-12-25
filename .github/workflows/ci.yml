@@ -80,6 +80,9 @@ jobs:
         needs: changes
         if: needs.changes.outputs.rust == 'true'
         runs-on: ubuntu-24.04
+        env:
+            # Clippy's -D warnings does not cover Cargo's own lints, such as unused dependencies.
+            CARGO_BUILD_WARNINGS: deny
         steps:
             - uses: actions/checkout@v7
 
@@ -100,6 +103,8 @@ jobs:
                   cache-bin: false
                   save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
+            - run: cargo fmt --all -- --check
+              working-directory: apps/desktop/src-tauri
             - run: cargo clippy --locked --workspace --all-targets -- -D warnings
               working-directory: apps/desktop/src-tauri
             - run: cargo check --locked --release --workspace --lib --bins
@@ -119,6 +124,8 @@ jobs:
         needs: changes
         if: needs.changes.outputs.rust == 'true'
         runs-on: windows-2025
+        env:
+            CARGO_BUILD_WARNINGS: deny
         strategy:
             fail-fast: false
             matrix:

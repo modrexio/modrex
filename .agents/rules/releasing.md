@@ -10,7 +10,8 @@ tag whose commit is not on `main`. `bun pm version` is blocked in both packages 
 root `.changes/` files into a new `## X.Y.Z` section of `CHANGELOG.md` and deletes them
 (`scripts/changes.mts`, format in `docs/contributing/changelog.md`). Rendering looks every PR and
 co-author up through `gh`, so it needs a `gh` login, and it stops before writing anything on a
-co-author email that `.changes/co-authors.json` does not classify yet.
+co-author email that `.changes/co-authors.json` does not classify yet. Its last line says when a
+newer Rust is out, and `bun rust-update` moves the pin. Neither ever blocks a release.
 
 `git push --follow-tags` pushes the release commit and annotated tag. The release
 workflow waits for CI to pass on that exact commit, builds the signed updater artifacts,

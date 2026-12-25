@@ -14,6 +14,7 @@
         "dist:win": "tauri build --target x86_64-pc-windows-msvc --config src-tauri/tauri.local.conf.json",
         "dist:linux": "tauri build --target x86_64-unknown-linux-gnu --config src-tauri/tauri.local.conf.json",
         "typecheck": "bun run typecheck:renderer && bun run typecheck:config",
+        "rust-update": "bun scripts/rust-update.mts",
         "check-version": "bun scripts/check-version.mts",
         "check-overrides": "bun scripts/check-overrides.mts",
         "check-commands": "bun scripts/check-commands.mts",

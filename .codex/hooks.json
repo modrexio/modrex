@@ -1,0 +1,16 @@
+{
+    "hooks": {
+        "Stop": [
+            {
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": "bun \"$(git rev-parse --show-toplevel)/apps/desktop/scripts/rust-check.mts\"",
+                        "timeout": 500,
+                        "statusMessage": "Checking Rust changes"
+                    }
+                ]
+            }
+        ]
+    }
+}
