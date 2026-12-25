@@ -262,7 +262,7 @@ impl<'a> Reader<'a> {
 }
 
 fn parse_manifest(bytes: &[u8]) -> Result<Vec<String>, String> {
-    let text_start = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    let text_start = bytes.trim_prefix(b"\xEF\xBB\xBF");
     if text_start.trim_ascii_start().first() == Some(&b'{') {
         return Err("JSON BuildPatch manifests are not supported".into());
     }

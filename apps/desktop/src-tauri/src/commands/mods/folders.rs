@@ -305,7 +305,7 @@ pub fn delete_folder_op(
             .iter()
             .find(|f| &f.id == cf_id)
             .cloned()
-            .unwrap();
+            .expect("the children were collected from these folders");
         let priority = target_priorities
             .get_mut(cfg.primary().tag)
             .expect("the primary target priority is initialized above");

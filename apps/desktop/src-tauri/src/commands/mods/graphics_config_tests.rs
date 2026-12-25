@@ -1,5 +1,6 @@
 use super::*;
 use crate::game_package::{ConfigLocation, Storefront};
+use std::assert_matches;
 use std::fs;
 
 #[test]
@@ -45,14 +46,13 @@ fn missing_dx11_config_does_not_fall_back_to_a_legacy_file_or_create_anything() 
     let legacy = temp.path().join("renderer_settings.xml");
     fs::write(&legacy, b"legacy display settings").unwrap();
     let current = temp.path().join("renderer_settings_dx11.xml");
-    assert!(matches!(
+    assert_matches!(
         inspect(GraphicsDestination { path: current.clone(), chosen: false }, "renderer_settings_dx11.xml").unwrap(),
-        ConfigFileLocation::Missing { path } if path == display_path(&current)
-    ));
+        ConfigFileLocation::Missing { path } if path == display_path(&current));
     assert!(!current.exists());
     assert_eq!(fs::read(&legacy).unwrap(), b"legacy display settings");
     let absent_parent = temp.path().join("not-created/renderer_settings_dx11.xml");
-    assert!(matches!(
+    assert_matches!(
         inspect(
             GraphicsDestination {
                 path: absent_parent.clone(),
@@ -62,7 +62,7 @@ fn missing_dx11_config_does_not_fall_back_to_a_legacy_file_or_create_anything() 
         )
         .unwrap(),
         ConfigFileLocation::Missing { .. }
-    ));
+    );
     assert!(!absent_parent.parent().unwrap().exists());
 }
 
@@ -73,10 +73,9 @@ fn existing_config_is_reported_without_changing_its_bytes() {
     let content = b"<renderer_config>\r\n</renderer_config>\r\n";
     fs::write(&path, content).unwrap();
     let canonical = path.canonicalize().unwrap();
-    assert!(matches!(
+    assert_matches!(
         inspect(GraphicsDestination { path: canonical.clone(), chosen: true }, "renderer_settings_dx11.xml").unwrap(),
-        ConfigFileLocation::Found { path } if path == display_path(&canonical)
-    ));
+        ConfigFileLocation::Found { path } if path == display_path(&canonical));
     assert_eq!(fs::read(&path).unwrap(), content);
 }
 

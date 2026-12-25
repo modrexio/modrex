@@ -297,7 +297,10 @@ pub fn install_mod_from_path(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each is a separate input of one install"
+)]
 pub(super) fn install_shared_pak(
     game_path: &str,
     state_path: &Path,

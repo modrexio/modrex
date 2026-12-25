@@ -1,6 +1,7 @@
 use super::*;
 use crate::commands::mods::tests::make_zip;
 use serde_json::{Value, json};
+use std::assert_matches;
 use std::fs;
 use std::path::PathBuf;
 use tempfile::TempDir;
@@ -149,10 +150,7 @@ async fn workshop_siblings_survive_archive_replay_and_a_profile_switch() {
     ];
     for (index, row) in rows.iter().enumerate() {
         let outcome = deliver(&game, &id, row, files).await;
-        assert!(
-            matches!(outcome, MemberOutcome::Installed { ref install_id } if install_id == &row.pending.install_id),
-            "{outcome:?}"
-        );
+        assert_matches!(outcome, MemberOutcome::Installed { ref install_id } if install_id == &row.pending.install_id, "{outcome:?}");
         let reloaded = snapshot();
         assert_eq!(reloaded.pending.len(), 2 - index);
         assert!(reloaded.pending.iter().all(|p| p.member_key > index + 1));
@@ -216,9 +214,7 @@ async fn ambiguous_and_missing_archive_names_stay_pending() {
         vec![("A/HUD.pak", b"x".as_slice()), ("B/HUD.pak", b"y")],
         vec![("Only.pak", b"z")],
     ] {
-        assert!(
-            matches!(deliver(&game,&id,&rows[0],&entries).await, MemberOutcome::Pending { reason } if reason.contains("Choose"))
-        );
+        assert_matches!(deliver(&game,&id,&rows[0],&entries).await, MemberOutcome::Pending { reason } if reason.contains("Choose"));
         assert!(game.install().read().unwrap().mods.is_empty());
         assert_eq!(game.store().get(&id).unwrap().pending.len(), 1);
     }
@@ -240,9 +236,7 @@ async fn host_set_waits_for_its_host_and_installs_after_a_shared_host() {
         ("Sunset/crimenet.png", b"2"),
         ("Sunset/briefing.png", b"3"),
     ];
-    assert!(
-        matches!(deliver(&game,&id,&rows[0],set).await,MemberOutcome::Pending { reason } if reason.contains("Menu Backgrounds"))
-    );
+    assert_matches!(deliver(&game,&id,&rows[0],set).await,MemberOutcome::Pending { reason } if reason.contains("Menu Backgrounds"));
     assert_eq!(install_order(&rows), [1, 0]);
     for i in install_order(&rows) {
         let files = if i == 1 {
@@ -251,10 +245,7 @@ async fn host_set_waits_for_its_host_and_installs_after_a_shared_host() {
             set
         };
         let outcome = deliver(&game, &id, &rows[i], files).await;
-        assert!(
-            matches!(outcome, MemberOutcome::Installed { .. }),
-            "{outcome:?}"
-        );
+        assert_matches!(outcome, MemberOutcome::Installed { .. }, "{outcome:?}");
     }
     assert_eq!(
         fs::read(
@@ -321,10 +312,7 @@ async fn nexus_completion_matches_the_active_copy_pin_and_replays_placement() {
     )
     .await
     .unwrap();
-    assert!(
-        matches!(outcome, MemberOutcome::Installed { .. }),
-        "{outcome:?}"
-    );
+    assert_matches!(outcome, MemberOutcome::Installed { .. }, "{outcome:?}");
     let live = game.install().read().unwrap();
     let m = &live.mods[0];
     assert_eq!(m.source, "nexus");

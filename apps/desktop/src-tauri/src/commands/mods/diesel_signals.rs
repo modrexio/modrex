@@ -78,7 +78,7 @@ pub(crate) fn canonical_repository(url: &str) -> Option<(String, String)> {
         .or_else(|| url.strip_prefix("http://"))?;
     let (host, path) = rest.split_once('/')?;
     let host = host.to_ascii_lowercase();
-    let host = host.strip_prefix("www.").unwrap_or(&host);
+    let host = host.trim_prefix("www.");
     let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
     let clean = |segment: &str| {
         segment
@@ -129,7 +129,7 @@ fn host_of(url: &str) -> Option<String> {
         .strip_prefix("https://")
         .or_else(|| url.trim().strip_prefix("http://"))?;
     let host = rest.split(['/', '?', '#']).next()?.to_ascii_lowercase();
-    let host = host.strip_prefix("www.").unwrap_or(&host).to_string();
+    let host = host.trim_prefix("www.").to_string();
     (!host.is_empty()).then_some(host)
 }
 
@@ -141,7 +141,7 @@ fn key_from_download_url(url: &str) -> Option<(String, String)> {
     let host = host_of(url)?;
     let path = url.split(['?', '#']).next()?;
     let file = path.rsplit('/').next()?;
-    let key = file.strip_suffix(".zip").unwrap_or(file);
+    let key = file.trim_suffix(".zip");
     let key = key.trim();
     (!key.is_empty() && key != file.trim_end_matches('/')).then(|| (host, key.to_string()))
 }
@@ -262,7 +262,7 @@ pub fn local_signals(dir: &Path) -> LocalSignals {
         let Ok(text) = std::fs::read_to_string(dir.join(marker)) else {
             continue;
         };
-        let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+        let text = text.trim_prefix('\u{feff}');
         return if marker == "main.xml" {
             signals_from_main_xml(text)
         } else {

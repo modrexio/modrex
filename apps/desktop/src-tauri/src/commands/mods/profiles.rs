@@ -703,7 +703,7 @@ fn stored_name(install: &Install, m: &InstalledMod, from: &Path, profile: &Profi
             .expect("a mod path names a file")
             .to_string_lossy()
             .into_owned();
-        let name = name.strip_suffix(target.disabled_suffix()).unwrap_or(&name);
+        let name = name.trim_suffix(target.disabled_suffix());
         if target.priority_prefix_enabled() {
             strip_priority_prefix(name).to_string()
         } else {

@@ -1086,7 +1086,10 @@ pub async fn install_mod(
 
 #[tauri::command]
 #[specta::specta]
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Tauri passes every IPC argument by name"
+)]
 pub async fn install_file(
     app: AppHandle,
     mod_id: i64,
@@ -3027,7 +3030,10 @@ fn nexus_entry_uid(mod_id: u32, file_id: i64, entry_stem: &str) -> String {
 /// and installed as a single mods/<name> folder named from the mod's display name.
 #[tauri::command]
 #[specta::specta]
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Tauri passes every IPC argument by name"
+)]
 pub async fn install_cb_flat_archive(
     app: AppHandle,
     archive_handle: String,

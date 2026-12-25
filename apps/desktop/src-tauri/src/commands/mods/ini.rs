@@ -214,7 +214,7 @@ impl Doc {
             };
         }
         let terminated = text.ends_with('\n');
-        let body = text.strip_suffix('\n').unwrap_or(text);
+        let body = text.trim_suffix('\n');
         Self {
             lines: body.split('\n').map(String::from).collect(),
             terminated,

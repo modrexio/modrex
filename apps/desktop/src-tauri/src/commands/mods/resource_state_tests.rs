@@ -1,4 +1,5 @@
 use super::*;
+use std::assert_matches;
 
 #[test]
 fn bounded_payload_capture_discards_oversized_copies_and_preserves_sources() {
@@ -415,7 +416,7 @@ fn snapshots_are_independent_and_distinguish_absent_from_empty() {
     assert_eq!(store.capture(&path).unwrap(), Content::Absent);
     fs::write(&path, b"").unwrap();
     let empty = store.capture(&path).unwrap();
-    assert!(matches!(empty, Content::Present { size: 0, .. }));
+    assert_matches!(empty, Content::Present { size: 0, .. });
     fs::write(&path, b"changed").unwrap();
     let Content::Present { sha256, size } = empty else {
         unreachable!()

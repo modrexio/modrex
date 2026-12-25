@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::LazyLock;
 use zip::ZipArchive;
 
 /// The extension the format claims. A .pdmod is a ZIP by magic bytes, so nothing else
@@ -27,7 +27,10 @@ pub fn hash64(s: &str) -> u64 {
 
     let mut pos = 0;
     while pos + 24 <= k.len() {
-        let word = |off: usize| u64::from_le_bytes(k[pos + off..pos + off + 8].try_into().unwrap());
+        let word = |off: usize| {
+            let bytes = k[pos + off..pos + off + 8].try_into();
+            u64::from_le_bytes(bytes.expect("the slice is eight bytes long"))
+        };
         a = a.wrapping_add(word(0));
         b = b.wrapping_add(word(8));
         c = c.wrapping_add(word(16));
@@ -81,17 +84,13 @@ fn mix64(a: &mut u64, b: &mut u64, c: &mut u64) {
     *c = c.wrapping_sub(*a).wrapping_sub(*b) ^ (*b >> 22);
 }
 
-static HASHLIST: OnceLock<HashMap<u64, &'static str>> = OnceLock::new();
-
-fn hashlist() -> &'static HashMap<u64, &'static str> {
-    HASHLIST.get_or_init(|| {
-        static DATA: &str = include_str!("pdmod_hashlist.txt");
-        DATA.lines()
-            .filter(|l| !l.is_empty())
-            .map(|l| (hash64(l), l))
-            .collect()
-    })
-}
+static HASHLIST: LazyLock<HashMap<u64, &str>> = LazyLock::new(|| {
+    include_str!("pdmod_hashlist.txt")
+        .lines()
+        .filter(|l| !l.is_empty())
+        .map(|l| (hash64(l), l))
+        .collect()
+});
 
 #[derive(Deserialize)]
 struct ItemEntry {
@@ -142,7 +141,7 @@ pub fn extract_pdmod(path: &Path, dest_dir: &Path) -> Result<(), String> {
     let manifest: Manifest = serde_json::from_slice(&read_entry(&mut archive, "pdmod.json")?)
         .map_err(|e| format!("pdmod.json parse error: {e}"))?;
 
-    let hl = hashlist();
+    let hl = &*HASHLIST;
     let mut extracted = 0usize;
 
     for entry in &manifest.item_queue {
@@ -245,7 +244,7 @@ mod tests {
     #[test]
     fn hash64_known_type() {
         let h = hash64("texture");
-        let hl = hashlist();
+        let hl = &*HASHLIST;
         assert_eq!(hl.get(&h), Some(&"texture"));
     }
 

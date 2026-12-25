@@ -1,5 +1,6 @@
 use super::*;
 use crate::game_package::{ConfigPresets, MovieFormat, MovieReplacement, Storefront};
+use std::assert_matches;
 use std::io::Write;
 
 fn archive(name: &str) -> tempfile::NamedTempFile {
@@ -72,14 +73,14 @@ fn loose_resources_require_their_own_declared_mechanism() {
     std::fs::write(&movie, b"original movie").unwrap();
     std::fs::write(&mp4, b"original mp4").unwrap();
 
-    assert!(matches!(
+    assert_matches!(
         detect_resource_download(&ini, cfg, &registry, Some(&movies), None),
         Err(ResolveError::Failure(_))
-    ));
-    assert!(matches!(
+    );
+    assert_matches!(
         detect_resource_download(&movie, cfg, &registry, None, Some(&config)),
         Err(ResolveError::Failure(_))
-    ));
+    );
     assert!(
         detect_resource_download(&ini, cfg, &registry, None, Some(&config))
             .unwrap()

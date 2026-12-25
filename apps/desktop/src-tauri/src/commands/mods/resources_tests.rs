@@ -1,4 +1,5 @@
 use super::*;
+use std::assert_matches;
 use std::fs;
 
 #[test]
@@ -305,7 +306,7 @@ async fn launch_waits_for_a_writer_and_sees_its_committed_manifest() {
     let writer = locks.acquire().await;
     let mut launch = Box::pin(locks.acquire());
     let mut context = Context::from_waker(futures::task::noop_waker_ref());
-    assert!(matches!(launch.as_mut().poll(&mut context), Poll::Pending));
+    assert_matches!(launch.as_mut().poll(&mut context), Poll::Pending);
     store
         .apply(
             "pd3",
@@ -497,7 +498,7 @@ fn movies_in_the_wrong_declared_format_are_rejected_without_staging() {
     {
         let spec = game_spec(game_id).unwrap();
         let (kind, verdict) = assess(name, None, &Ok(vec![]), spec.movie_replacement, None);
-        assert!(matches!(kind, ResourceEntryKind::Movie));
+        assert_matches!(kind, ResourceEntryKind::Movie);
         assert!(verdict.unwrap_err().contains(&format!(".{extension}")));
     }
 }
@@ -510,7 +511,7 @@ fn config_presets_can_be_reviewed_without_movie_support() {
     let config = ConfigPresets::UnrealEngineIni {};
     let no_movies = Err("Movie replacements are not supported".into());
     let (kind, verdict) = assess("Engine.ini", Some(&path), &no_movies, None, Some(&config));
-    assert!(matches!(kind, ResourceEntryKind::Ini));
+    assert_matches!(kind, ResourceEntryKind::Ini);
     assert!(verdict.is_ok());
     assert!(
         assess(
@@ -563,10 +564,9 @@ fn configuration_location_checks_do_not_create_a_missing_file_or_parent() {
         path: path.clone(),
         chosen: false,
     };
-    assert!(matches!(
+    assert_matches!(
         inspect_engine_ini(destination).unwrap(),
-        ConfigFileLocation::Missing { path: found } if found == path.to_string_lossy()
-    ));
+        ConfigFileLocation::Missing { path: found } if found == path.to_string_lossy());
     assert!(!path.parent().unwrap().exists());
     assert!(
         IniDestination {
@@ -583,10 +583,9 @@ fn configuration_location_checks_validate_an_existing_file_without_changing_it()
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().canonicalize().unwrap().join("Engine.ini");
     fs::write(&path, b"[S]\r\nA=1\r\n").unwrap();
-    assert!(matches!(
+    assert_matches!(
         inspect_engine_ini(IniDestination { path: path.clone(), chosen: true }).unwrap(),
-        ConfigFileLocation::Found { path: found } if found == path.to_string_lossy()
-    ));
+        ConfigFileLocation::Found { path: found } if found == path.to_string_lossy());
     assert_eq!(fs::read(&path).unwrap(), b"[S]\r\nA=1\r\n");
 }
 

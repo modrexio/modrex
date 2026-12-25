@@ -248,12 +248,15 @@ fn open_external(path: &Path) -> Result<(), String> {
         .collect();
     let edit: Vec<_> = "edit".encode_utf16().chain(Some(0)).collect();
     let choose: Vec<_> = "openas".encode_utf16().chain(Some(0)).collect();
+    // SAFETY: the reserved argument is null, as documented, and a success is balanced by
+    // CoUninitialize below on this same thread.
     let initialized = unsafe { CoInitializeEx(std::ptr::null_mut(), 0x2 | 0x4) };
     if initialized < 0 {
         return Err(format!(
             "Could not initialize the Windows editor launcher: {initialized:#x}"
         ));
     }
+    // SAFETY: every field is an integer or a raw pointer, and all of them accept zero.
     let mut info: ShellExecuteInfo = unsafe { std::mem::zeroed() };
     info.size = std::mem::size_of::<ShellExecuteInfo>() as u32;
     // The worker has no message loop, so the shell must finish handing off the file here.
@@ -262,6 +265,8 @@ fn open_external(path: &Path) -> Result<(), String> {
     info.verb = edit.as_ptr();
     info.file = file.as_ptr();
     info.show = 1;
+    // SAFETY: size matches the structure, and the strings it points to end in a null and
+    // outlive the call.
     let mut succeeded = unsafe { ShellExecuteExW(&mut info) } != 0;
     let mut error = std::io::Error::last_os_error();
     let code = error
@@ -269,9 +274,11 @@ fn open_external(path: &Path) -> Result<(), String> {
         .expect("last_os_error returns an OS error code");
     if !succeeded && needs_app_choice(code, info.instance as isize) {
         info.verb = choose.as_ptr();
+        // SAFETY: the same structure with another verb that lives as long.
         succeeded = unsafe { ShellExecuteExW(&mut info) } != 0;
         error = std::io::Error::last_os_error();
     }
+    // SAFETY: this balances the CoInitializeEx that succeeded above.
     unsafe { CoUninitialize() };
     if succeeded || error.raw_os_error() == Some(1223) {
         return Ok(());

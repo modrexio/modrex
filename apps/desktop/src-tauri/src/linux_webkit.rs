@@ -8,6 +8,7 @@ pub fn configure_frame_transport() {
     if chosen_by_user || gpu_transport_is_safe(webkit_version(), on_wayland()) {
         return;
     }
+    // SAFETY: run calls this first, before any other thread exists that could read the environment.
     unsafe {
         env::set_var("WEBKIT_DMABUF_RENDERER_FORCE_SHM", "1");
     }
@@ -22,6 +23,7 @@ fn gpu_transport_is_safe(webkit: (u32, u32, u32), wayland: bool) -> bool {
 
 /// The version loaded at runtime, which differs from the one Modrex was built against.
 fn webkit_version() -> (u32, u32, u32) {
+    // SAFETY: these take no arguments and return constants of the loaded library.
     unsafe {
         (
             webkit2gtk_sys::webkit_get_major_version(),

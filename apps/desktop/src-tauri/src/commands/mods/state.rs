@@ -94,8 +94,7 @@ fn drop_unservable_catalog_link(cfg: &ModEngineConfig, m: &mut InstalledMod) {
         let file = strip_priority_prefix(&m.filename);
         m.name = match &cfg.target_for(m.location.as_deref()).unit {
             ModUnit::File { extension, .. } => file
-                .strip_suffix(&format!(".{extension}"))
-                .unwrap_or(file)
+                .trim_suffix(format!(".{extension}").as_str())
                 .to_string(),
             ModUnit::Directory { .. } | ModUnit::Bundle { .. } => file.to_string(),
         };

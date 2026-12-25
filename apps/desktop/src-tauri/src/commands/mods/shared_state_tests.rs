@@ -1,5 +1,6 @@
 use super::*;
 use crate::commands::mods::engine::{ModMetadata, SharedPaks, synthetic_shared_paks_target};
+use std::assert_matches;
 use tempfile::TempDir;
 
 const SHARED_TARGET: ScanTarget = synthetic_shared_paks_target(SharedPaks {
@@ -178,10 +179,10 @@ fn shared_state_rejects_duplicate_missing_and_cyclic_folder_references() {
     for (folders, mods) in invalid {
         let bytes = serde_json::to_vec(&ModsState { folders, mods }).unwrap();
         fs::write(&path, &bytes).unwrap();
-        assert!(matches!(
+        assert_matches!(
             read_state_for_game(temp.path().to_str().unwrap(), &path, &shared),
             Err(StateLoadError::Invalid(_))
-        ));
+        );
         assert_eq!(fs::read(&path).unwrap(), bytes);
         assert!(!temporary_state_path(&path).exists());
     }
@@ -530,10 +531,10 @@ fn empty_shared_folders_reject_traversal_and_absolute_paths_without_cleanup() {
         };
         let bytes = serde_json::to_vec(&state).unwrap();
         fs::write(&state_path, &bytes).unwrap();
-        assert!(matches!(
+        assert_matches!(
             read_state_for_game(game.to_str().unwrap(), &state_path, &shared),
             Err(StateLoadError::Invalid(_))
-        ));
+        );
         assert!(
             super::super::folders::delete_folder_op(
                 game.to_str().unwrap(),

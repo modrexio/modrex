@@ -251,7 +251,7 @@ fn modworkshop_page_id(url: &str) -> Option<i64> {
         .strip_prefix("https://")
         .or_else(|| rest.strip_prefix("http://"))
         .unwrap_or(rest);
-    let rest = rest.strip_prefix("www.").unwrap_or(rest);
+    let rest = rest.trim_prefix("www.");
     let path = rest.strip_prefix("modworkshop.net/mod/")?;
     let digits: String = path.chars().take_while(char::is_ascii_digit).collect();
     let id: i64 = digits.parse().ok()?;

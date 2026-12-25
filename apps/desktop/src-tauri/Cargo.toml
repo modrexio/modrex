@@ -8,6 +8,15 @@ license = "MIT"
 [workspace]
 members = ["game-package"]
 
+[workspace.lints.clippy]
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+undocumented_unsafe_blocks = "warn"
+unwrap_used = "warn"
+
+[lints]
+workspace = true
+
 [lib]
 name = "modrex_lib"
 crate-type = ["rlib"]

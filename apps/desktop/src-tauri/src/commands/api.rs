@@ -4,7 +4,7 @@ use reqwest::header::HeaderMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
 use tokio::sync::Semaphore;
@@ -78,25 +78,18 @@ impl TokenBucket {
     }
 }
 
-static RATE_LIMITER: OnceLock<Mutex<TokenBucket>> = OnceLock::new();
-static API_SEMAPHORE: OnceLock<Semaphore> = OnceLock::new();
-static HTTP_CLIENT: OnceLock<Client> = OnceLock::new();
-
-fn rate_limiter() -> &'static Mutex<TokenBucket> {
-    RATE_LIMITER.get_or_init(|| Mutex::new(TokenBucket::new(RATE_BURST, RATE_PER_SEC)))
-}
-
-fn semaphore() -> &'static Semaphore {
-    API_SEMAPHORE.get_or_init(|| Semaphore::new(MAX_CONCURRENT))
-}
+static RATE_LIMITER: LazyLock<Mutex<TokenBucket>> =
+    LazyLock::new(|| Mutex::new(TokenBucket::new(RATE_BURST, RATE_PER_SEC)));
+static API_SEMAPHORE: Semaphore = Semaphore::const_new(MAX_CONCURRENT);
 
 pub(crate) fn http_client() -> &'static Client {
-    HTTP_CLIENT.get_or_init(|| {
+    static HTTP_CLIENT: LazyLock<Client> = LazyLock::new(|| {
         Client::builder()
             .pool_max_idle_per_host(4)
             .build()
             .expect("failed to build HTTP client")
-    })
+    });
+    &HTTP_CLIENT
 }
 
 pub(crate) fn user_agent(app: &AppHandle) -> String {
@@ -194,7 +187,7 @@ pub(crate) async fn get_json(
 
     for attempt in 0..=MAX_RETRIES {
         // Bucket refills during backoff sleep, so this is usually instant on retry.
-        let wait = rate_limiter()
+        let wait = RATE_LIMITER
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .consume();
@@ -210,7 +203,7 @@ pub(crate) async fn get_json(
             tokio::time::sleep(LOW_REMAINING_PAUSE).await;
         }
 
-        let _permit = semaphore().acquire().await.map_err(|e| e.to_string())?;
+        let _permit = API_SEMAPHORE.acquire().await.map_err(|e| e.to_string())?;
         let response = client
             .get(url.clone())
             .header("Accept", "application/json")

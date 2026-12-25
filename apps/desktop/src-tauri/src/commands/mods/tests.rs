@@ -4,6 +4,7 @@ use crate::commands::mod_index::{
     IdentificationIndex, NAME_QUERY_COUNT, open_identification_index_at,
 };
 use crate::commands::mods::identity::IdentityConfidence;
+use std::assert_matches;
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::Write;
@@ -394,10 +395,10 @@ async fn archive_picker_prepares_only_the_selected_entries_in_one_decode_and_dis
             false,
         )
         .unwrap();
-        assert!(matches!(
+        assert_matches!(
             plan,
             cleanup::CleanupPlan::RemoveOwnedFileWithSidecars { .. }
-        ));
+        );
         assert_eq!(fs::read(&staged).unwrap(), b"other");
         archive_picker_install(&game, cfg, entry, staged, plan).await;
         let (_, staged, plan) = stage_registered_entry(
@@ -711,10 +712,10 @@ fn loose_resources_are_refused_for_diesel_and_bak2_is_not_a_movie_alias() {
         let path = temp.path().join(name);
         fs::write(&path, b"untouched source").unwrap();
         let registry = staging_tokens::StagingRegistry::new();
-        assert!(matches!(
+        assert_matches!(
             resolve_archive_download(path.clone(), engine_for_game(game).unwrap(), &registry),
             Err(ResolveError::Failure(_))
-        ));
+        );
         assert_eq!(fs::read(path).unwrap(), b"untouched source");
     }
 }
@@ -1152,10 +1153,7 @@ fn genuinely_unplaceable_archive_errors_on_pd3() {
     let cfg = engine_for_game("pd3").unwrap();
     let err = resolve_archive_download(zip.path().to_path_buf(), cfg, &StagingRegistry::new())
         .unwrap_err();
-    assert!(
-        matches!(err, ResolveError::Failure(ref m) if m.contains("no .pak files inside")),
-        "{err:?}"
-    );
+    assert_matches!(err, ResolveError::Failure(ref m) if m.contains("no .pak files inside"), "{err:?}");
 }
 
 #[test]
@@ -1167,10 +1165,7 @@ fn flat_crime_boss_archive_surfaces_confirm_sentinel_not_dead_end() {
     let cfg = engine_for_game("cb").unwrap();
     let zip_path = zip.path().to_path_buf();
     let err = resolve_archive_download(zip_path.clone(), cfg, &StagingRegistry::new()).unwrap_err();
-    assert!(
-        matches!(&err, ResolveError::Prompt(p) if matches!(**p, InstallPrompt::CbFlatArchive(_))),
-        "{err:?}"
-    );
+    assert_matches!(&err, ResolveError::Prompt(p) if matches!(**p, InstallPrompt::CbFlatArchive(_)), "{err:?}");
     assert!(
         zip_path.exists(),
         "the source archive must survive so the user can confirm install"
@@ -1598,10 +1593,10 @@ fn read_state_missing_file_returns_default() {
 fn read_state_invalid_json_is_an_error_rather_than_a_default() {
     let mut f = NamedTempFile::new().unwrap();
     write!(f, "not valid json").unwrap();
-    assert!(matches!(
+    assert_matches!(
         read_state(f.path()),
         Err(super::state::StateLoadError::Invalid(_))
-    ));
+    );
 }
 
 #[test]
@@ -6916,10 +6911,10 @@ const TWO_MODS: &str = r#"{"folders":[{"id":"f1","diskName":"001_favs","displayN
 #[test]
 fn read_state_rejects_invalid_utf8() {
     let (_dir, path) = state_file_with(&[0x7b, 0xff, 0xfe, 0x7d]);
-    assert!(matches!(
+    assert_matches!(
         read_state(&path),
         Err(StateLoadError::Unreadable(_) | StateLoadError::Invalid(_))
-    ));
+    );
 }
 
 // Indexing a JSON array by a string key yields null, so the old reader saw a state with no
@@ -6927,14 +6922,14 @@ fn read_state_rejects_invalid_utf8() {
 #[test]
 fn read_state_rejects_a_wrong_top_level_shape() {
     let (_dir, path) = state_file_with(b"[1,2,3]");
-    assert!(matches!(read_state(&path), Err(StateLoadError::Invalid(_))));
+    assert_matches!(read_state(&path), Err(StateLoadError::Invalid(_)));
 }
 
 #[test]
 fn read_state_refuses_a_newer_file_and_leaves_it_alone() {
     let (_dir, path) = state_file_with(br#"{"schemaVersion":999,"folders":[],"mods":[]}"#);
     let before = fs::read(&path).unwrap();
-    assert!(matches!(read_state(&path), Err(StateLoadError::Newer)));
+    assert_matches!(read_state(&path), Err(StateLoadError::Newer));
     assert_eq!(fs::read(&path).unwrap(), before);
 }
 
@@ -6947,7 +6942,7 @@ fn read_state_accepts_a_file_from_before_versioning() {
 #[test]
 fn read_state_rejects_a_schema_version_that_is_not_a_number() {
     let (_dir, path) = state_file_with(br#"{"schemaVersion":"1","folders":[],"mods":[]}"#);
-    assert!(matches!(read_state(&path), Err(StateLoadError::Invalid(_))));
+    assert_matches!(read_state(&path), Err(StateLoadError::Invalid(_)));
 }
 
 #[test]
@@ -6981,7 +6976,7 @@ fn hidden_state_path_stays_put_for_a_directory_unit_game() {
 #[test]
 fn read_state_rejects_an_empty_file() {
     let (_dir, path) = state_file_with(b"");
-    assert!(matches!(read_state(&path), Err(StateLoadError::Invalid(_))));
+    assert_matches!(read_state(&path), Err(StateLoadError::Invalid(_)));
 }
 
 // A dropped entry is invisible: the interface looks normal with one mod fewer, and the next
@@ -6990,14 +6985,14 @@ fn read_state_rejects_an_empty_file() {
 fn read_state_fails_rather_than_dropping_one_invalid_mod() {
     let body = TWO_MODS.replace(r#""name":"Beta","#, "");
     let (_dir, path) = state_file_with(body.as_bytes());
-    assert!(matches!(read_state(&path), Err(StateLoadError::Invalid(_))));
+    assert_matches!(read_state(&path), Err(StateLoadError::Invalid(_)));
 }
 
 #[test]
 fn read_state_fails_rather_than_dropping_one_invalid_folder() {
     let body = TWO_MODS.replace(r#""displayName":"Favs","#, "");
     let (_dir, path) = state_file_with(body.as_bytes());
-    assert!(matches!(read_state(&path), Err(StateLoadError::Invalid(_))));
+    assert_matches!(read_state(&path), Err(StateLoadError::Invalid(_)));
 }
 
 // A newer release adding a field must not make its files unreadable by an older one.
@@ -7122,10 +7117,7 @@ fn a_locked_state_file_is_left_alone_and_reads_again_once_released() {
             .share_mode(0)
             .open(&path)
             .unwrap();
-        assert!(matches!(
-            read_state(&path),
-            Err(StateLoadError::Unreadable(_))
-        ));
+        assert_matches!(read_state(&path), Err(StateLoadError::Unreadable(_)));
     }
 
     assert_untouched(&path, &before);

@@ -2,6 +2,7 @@
 //! plugin install removes from the pak folder. Archive shapes follow the modworkshop survey.
 
 use super::*;
+use std::assert_matches;
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::Write;
@@ -89,10 +90,7 @@ fn a_source_project_upload_is_refused() {
         ("Armor_Timer/Content/BP_Armor_Timer.uasset", b"uasset"),
     ]);
     let err = resolve(&zip).unwrap_err();
-    assert!(
-        matches!(err, ResolveError::Failure(ref m) if m.contains("source project")),
-        "{err:?}"
-    );
+    assert_matches!(err, ResolveError::Failure(ref m) if m.contains("source project"), "{err:?}");
 }
 
 #[test]

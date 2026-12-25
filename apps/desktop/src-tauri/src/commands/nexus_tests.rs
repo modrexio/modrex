@@ -1,4 +1,5 @@
 use super::*;
+use std::assert_matches;
 
 #[test]
 fn uses_the_lower_nexus_quota() {
@@ -135,7 +136,7 @@ fn sample_match(mod_id: u32, file_size: i64) -> NexusHashMatch {
 #[test]
 fn resolve_archive_identity_finds_nothing() {
     let result = resolve_archive_identity(vec![], 100);
-    assert!(matches!(result, NexusArchiveIdentity::NotFound));
+    assert_matches!(result, NexusArchiveIdentity::NotFound);
 }
 
 #[test]
@@ -298,11 +299,11 @@ fn only_the_first_unauthorized_response_refreshes_even_at_the_retry_limit() {
     for before in 0..=MAX_RETRIES {
         let mut state = RetryState::default();
         for _ in 0..before {
-            assert!(matches!(state.next(None), RequestAction::Retry(_)));
+            assert_matches!(state.next(None), RequestAction::Retry(_));
         }
         assert_eq!(state.next(Some(&response(401))), RequestAction::Refresh);
         for _ in before..MAX_RETRIES {
-            assert!(matches!(state.next(None), RequestAction::Retry(_)));
+            assert_matches!(state.next(None), RequestAction::Retry(_));
         }
         assert_eq!(state.next(None), RequestAction::Return);
         assert_eq!(state.next(Some(&response(401))), RequestAction::Return);

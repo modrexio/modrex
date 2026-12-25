@@ -271,9 +271,9 @@ fn a_finished_download_leaves_no_entry_but_keeps_a_newer_one() {
     let first = Cancellable::register("file:3:4");
     let second = Cancellable::register("file:3:4");
     drop(first);
-    assert!(cancels().lock().unwrap().contains_key("file:3:4"));
+    assert!(CANCELS.lock().unwrap().contains_key("file:3:4"));
     drop(second);
-    assert!(!cancels().lock().unwrap().contains_key("file:3:4"));
+    assert!(!CANCELS.lock().unwrap().contains_key("file:3:4"));
 }
 
 #[tokio::test]

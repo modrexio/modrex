@@ -334,6 +334,8 @@ fn replace_live(source: &Path, destination: &Path, before: &Content) -> std::io:
         let destination_wide: Vec<u16> = destination.as_os_str().encode_wide().chain([0]).collect();
         let source_wide: Vec<u16> = source.as_os_str().encode_wide().chain([0]).collect();
         // ReplaceFileW can move the original before failing. Its backup preserves that file.
+        // SAFETY: the three paths end in a null and outlive the call, and the last two arguments
+        // are reserved and must be null.
         let success = unsafe {
             ReplaceFileW(
                 destination_wide.as_ptr(),

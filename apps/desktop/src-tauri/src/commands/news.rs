@@ -89,16 +89,20 @@ fn text_of(el: &scraper::ElementRef) -> String {
     el.text().collect::<String>().trim().to_string()
 }
 
+fn selector(css: &'static str) -> Selector {
+    Selector::parse(css).expect("a selector written in this file parses")
+}
+
 /// Pure parser over a paydaythegame.com news category page. Kept free of any I/O so it is
 /// directly unit-testable against a saved HTML fixture.
 pub fn parse_news_html(html: &str) -> Vec<NewsItem> {
     let document = Html::parse_document(html);
-    let article_sel = Selector::parse("article.post-linkxd").unwrap();
-    let title_sel = Selector::parse("h3 a").unwrap();
-    let date_sel = Selector::parse(".date").unwrap();
-    let excerpt_sel = Selector::parse("p.blogexcerptx").unwrap();
-    let image_sel = Selector::parse(".post-img img").unwrap();
-    let category_sel = Selector::parse(".categories a").unwrap();
+    let article_sel = selector("article.post-linkxd");
+    let title_sel = selector("h3 a");
+    let date_sel = selector(".date");
+    let excerpt_sel = selector("p.blogexcerptx");
+    let image_sel = selector(".post-img img");
+    let category_sel = selector(".categories a");
 
     document
         .select(&article_sel)
@@ -147,8 +151,8 @@ pub fn parse_news_html(html: &str) -> Vec<NewsItem> {
 /// across every link plus whichever page is marked .current, not just .last's target.
 pub fn extract_total_pages(html: &str) -> u32 {
     let document = Html::parse_document(html);
-    let nav_link_sel = Selector::parse(".wp-pagenavi a").unwrap();
-    let current_sel = Selector::parse(".wp-pagenavi .current").unwrap();
+    let nav_link_sel = selector(".wp-pagenavi a");
+    let current_sel = selector(".wp-pagenavi .current");
 
     let mut max_page = 1u32;
     for link in document.select(&nav_link_sel) {

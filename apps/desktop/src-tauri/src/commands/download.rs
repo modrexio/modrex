@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::pin;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncWrite, AsyncWriteExt};
@@ -16,7 +16,7 @@ const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 // The shared client has no request or read timeout, so a CDN that stops answering without
 // closing the connection would leave the install busy forever and never reach the next
 // mirror. It bounds the wait for headers and for each body chunk.
-const STALL_TIMEOUT: Duration = Duration::from_secs(60);
+const STALL_TIMEOUT: Duration = Duration::from_mins(1);
 
 #[derive(Clone, Serialize)]
 pub struct DownloadProgress {
@@ -32,10 +32,7 @@ struct DownloadFinished {
     game_id: Option<String>,
 }
 
-fn cancels() -> &'static Mutex<HashMap<String, Arc<Notify>>> {
-    static CANCELS: OnceLock<Mutex<HashMap<String, Arc<Notify>>>> = OnceLock::new();
-    CANCELS.get_or_init(Default::default)
-}
+static CANCELS: LazyLock<Mutex<HashMap<String, Arc<Notify>>>> = LazyLock::new(Mutex::default);
 
 /// Keeps an install's fetch cancellable by its download id while it runs.
 struct Cancellable {
@@ -46,7 +43,7 @@ struct Cancellable {
 impl Cancellable {
     fn register(download_id: &str) -> Self {
         let signal = Arc::new(Notify::new());
-        cancels()
+        CANCELS
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .insert(download_id.to_string(), signal.clone());
@@ -59,7 +56,7 @@ impl Cancellable {
 
 impl Drop for Cancellable {
     fn drop(&mut self) {
-        let mut cancels = cancels().lock().unwrap_or_else(|e| e.into_inner());
+        let mut cancels = CANCELS.lock().unwrap_or_else(|e| e.into_inner());
         // A second download under the same id replaced this entry and owns it now.
         if cancels
             .get(&self.download_id)
@@ -75,7 +72,7 @@ impl Drop for Cancellable {
 #[tauri::command]
 #[specta::specta]
 pub fn cancel_download(download_id: String) {
-    let cancels = cancels().lock().unwrap_or_else(|e| e.into_inner());
+    let cancels = CANCELS.lock().unwrap_or_else(|e| e.into_inner());
     let Some(signal) = cancels.get(&download_id) else {
         log::info!("download {download_id}: cancel requested after the fetch ended");
         return;

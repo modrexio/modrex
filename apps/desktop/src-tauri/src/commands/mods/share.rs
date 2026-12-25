@@ -149,10 +149,7 @@ fn catalog_file(game_id: &str, record: &InstalledMod) -> Option<ShareFile> {
 /// is what an archive entry or a reinstalled copy is matched against.
 pub(super) fn installed_name(cfg: &ModEngineConfig, record: &InstalledMod) -> String {
     let target = cfg.mod_target(record);
-    let name = record
-        .filename
-        .strip_suffix(target.disabled_suffix())
-        .unwrap_or(&record.filename);
+    let name = record.filename.trim_suffix(target.disabled_suffix());
     if target.priority_prefix_enabled() {
         return strip_priority_prefix(name).to_string();
     }

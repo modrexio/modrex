@@ -409,8 +409,10 @@ fn local_app_data() -> Result<PathBuf, String> {
         data4: [0x9d, 0x55, 0x7b, 0x8e, 0x7f, 0x15, 0x70, 0x91],
     };
     let mut pointer = std::ptr::null_mut();
+    // SAFETY: id and pointer are valid for the call, and a null token means the current user.
     let result = unsafe { SHGetKnownFolderPath(&id, 0, std::ptr::null_mut(), &mut pointer) };
     if result < 0 {
+        // SAFETY: the shell allocated the pointer or left it null, and freeing null does nothing.
         unsafe {
             CoTaskMemFree(pointer.cast());
         }
@@ -419,6 +421,8 @@ fn local_app_data() -> Result<PathBuf, String> {
         ));
     }
     let mut length = 0;
+    // SAFETY: a successful call returns a string ending in a null. It is copied before it is freed,
+    // and nothing uses the pointer afterwards.
     unsafe {
         while *pointer.add(length) != 0 {
             length += 1;
@@ -730,7 +734,7 @@ struct Review {
     issued: Instant,
 }
 
-const REVIEW_TTL: Duration = Duration::from_secs(60 * 60);
+const REVIEW_TTL: Duration = Duration::from_hours(1);
 const MAX_REVIEWS: usize = 16;
 
 /// Open reviews. A review is taken out while it installs, so a concurrent cancel or a second

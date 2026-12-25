@@ -222,12 +222,14 @@ pub(super) fn open_url(url: &str) -> Result<(), String> {
     // to opening the Documents folder for URLs it considers malformed, which
     // includes query strings. rundll32's FileProtocolHandler takes the URL as
     // one argument and hands it to the shell's URL handler unmodified.
-    #[cfg(target_os = "windows")]
-    let spawned = std::process::Command::new("rundll32")
-        .args(["url.dll,FileProtocolHandler", url])
-        .spawn();
-    #[cfg(not(target_os = "windows"))]
-    let spawned = outside_bundle(std::process::Command::new("xdg-open").arg(url)).spawn();
+    let spawned = cfg_select! {
+        windows => {
+            std::process::Command::new("rundll32")
+                .args(["url.dll,FileProtocolHandler", url])
+                .spawn()
+        }
+        _ => outside_bundle(std::process::Command::new("xdg-open").arg(url)).spawn(),
+    };
     spawned
         .map(|_| ())
         .map_err(|e| format!("Could not hand a URL to the system opener: {e}"))

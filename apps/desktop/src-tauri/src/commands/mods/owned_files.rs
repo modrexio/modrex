@@ -164,7 +164,7 @@ impl OwnedFiles {
             return Ok(false);
         };
         let lower = name.to_ascii_lowercase();
-        let active = lower.strip_suffix(&self.disabled_suffix).unwrap_or(&lower);
+        let active = lower.trim_suffix(self.disabled_suffix.as_str());
         if active.ends_with(".sig") {
             return Ok(true);
         }

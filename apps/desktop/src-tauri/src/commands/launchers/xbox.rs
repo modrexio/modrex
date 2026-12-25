@@ -142,12 +142,14 @@ impl XboxEnvironment for WindowsEnvironment {
             fn GetLogicalDrives() -> u32;
             fn GetDriveTypeW(root_path_name: *const u16) -> u32;
         }
+        // SAFETY: the call takes no arguments.
         let mask = unsafe { GetLogicalDrives() };
         (0..26)
             .filter(|i| mask & (1u32 << i) != 0)
             .map(|i| format!("{}:\\", (b'A' + i) as char))
             .filter(|root| {
                 let wide: Vec<u16> = root.encode_utf16().chain(std::iter::once(0)).collect();
+                // SAFETY: wide ends in a null and outlives the call.
                 unsafe { GetDriveTypeW(wide.as_ptr()) == DRIVE_FIXED }
             })
             .map(PathBuf::from)

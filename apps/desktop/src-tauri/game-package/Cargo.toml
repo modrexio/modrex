@@ -8,6 +8,9 @@ publish = false
 [lib]
 doctest = false
 
+[lints]
+workspace = true
+
 [features]
 # Rendering a package as Rust is only ever done by a build script, so the application does
 # not carry the generator.

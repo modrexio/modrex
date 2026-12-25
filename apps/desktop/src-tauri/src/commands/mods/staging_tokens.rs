@@ -126,7 +126,7 @@ impl Grant {
 
 /// A prompt the user never answered still holds its archive. Sweeping on registration keeps
 /// abandoned ones from accumulating without needing a background task.
-const GRANT_TTL: Duration = Duration::from_secs(60 * 60);
+const GRANT_TTL: Duration = Duration::from_hours(1);
 
 /// Each install shows at most one prompt, so the live set is tiny. The bound only stops a
 /// very long session from growing without limit.
@@ -247,19 +247,14 @@ impl StagingRegistry {
         cleanup_plan: CleanupPlan,
         entries: Vec<StagedEntry>,
     ) -> Result<String, ()> {
-        let mut expired = Vec::new();
-        let issued = {
+        let (expired, issued) = {
             let mut grants = self.grants.lock().unwrap_or_else(|e| e.into_inner());
-            let mut i = 0;
-            while i < grants.len() {
-                // A borrowed grant is never swept: something is reading its archive.
-                if grants[i].borrows == 0 && grants[i].issued.elapsed() > self.ttl {
-                    expired.push(grants.remove(i).into_cleanup());
-                } else {
-                    i += 1;
-                }
-            }
-            if grants.len() >= self.capacity {
+            // A borrowed grant is never swept: something is reading its archive.
+            let expired: Vec<CleanupPlan> = grants
+                .extract_if(.., |g| g.borrows == 0 && g.issued.elapsed() > self.ttl)
+                .map(Grant::into_cleanup)
+                .collect();
+            let issued = if grants.len() >= self.capacity {
                 None
             } else {
                 let token = Uuid::new_v4().to_string();
@@ -274,7 +269,8 @@ impl StagingRegistry {
                     issued: Instant::now(),
                 });
                 Some(token)
-            }
+            };
+            (expired, issued)
         };
         // Removal happens outside the lock: it touches the disk and nothing here needs the map.
         for plan in &expired {

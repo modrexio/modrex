@@ -9,10 +9,10 @@
 use super::naming::log_name;
 use std::path::{Path, PathBuf};
 
-// The shared Remove-Owned prefix is the point: a variant may only ever name an artifact this
-// operation created, and spelling that out at each one keeps the invariant visible at the
-// construction sites rather than only here.
-#[allow(clippy::enum_variant_names)]
+#[expect(
+    clippy::enum_variant_names,
+    reason = "a variant may only name an artifact this operation created, and the shared prefix says so wherever one is built"
+)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CleanupPlan {
     /// A Modrex-created file, plus any companions sharing its stem. The extensions come from

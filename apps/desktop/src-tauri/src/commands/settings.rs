@@ -385,7 +385,7 @@ static SETTINGS_LOCK: Mutex<()> = Mutex::new(());
 /// games' paths concurrently, and without the lock those writers overwrite each other's
 /// just-saved paths, making games flap between installed and not installed.
 pub fn update_settings<T>(app: &AppHandle, mutate: impl FnOnce(&mut Settings) -> T) -> T {
-    let _guard = SETTINGS_LOCK.lock().unwrap();
+    let _guard = SETTINGS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut s = read_settings(app);
     let result = mutate(&mut s);
     write_settings(&settings_path(app), &s);
@@ -419,7 +419,7 @@ pub fn migrate_from_old_identifier(app: &AppHandle) {
             return;
         };
         let old_dir = PathBuf::from(appdata).join("io.github.shulhaoleh.pd3modmanager");
-        let new_dir = new_settings.parent().unwrap();
+        let new_dir = new_settings.parent().expect("settings.json is in a folder");
         let _ = std::fs::create_dir_all(new_dir);
         if old_dir.join("settings.json").exists() {
             let _ = std::fs::copy(old_dir.join("settings.json"), &new_settings);
@@ -438,7 +438,7 @@ pub fn migrate_from_old_identifier(app: &AppHandle) {
         let old_dir = PathBuf::from(home)
             .join(".config")
             .join("io.github.shulhaoleh.pd3modmanager");
-        let new_dir = new_settings.parent().unwrap();
+        let new_dir = new_settings.parent().expect("settings.json is in a folder");
         let _ = std::fs::create_dir_all(new_dir);
         if old_dir.join("settings.json").exists() {
             let _ = std::fs::copy(old_dir.join("settings.json"), &new_settings);

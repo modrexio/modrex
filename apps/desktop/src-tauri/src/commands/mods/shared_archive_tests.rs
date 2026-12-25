@@ -1,5 +1,6 @@
 use super::types::InstalledMod;
 use super::{cleanup, decisions, engine, staged, staging_tokens, zip};
+use std::assert_matches;
 use std::fs;
 use std::io::Write;
 use tempfile::{NamedTempFile, TempDir};
@@ -167,12 +168,12 @@ fn shared_archive_loose_drops_keep_the_author_name_and_reject_runtime_formats() 
             continue;
         }
         if extension.eq_ignore_ascii_case("ini") || extension.eq_ignore_ascii_case("mp4") {
-            assert!(matches!(result, Err(zip::ResolveError::Resources(_))));
+            assert_matches!(result, Err(zip::ResolveError::Resources(_)));
             assert_eq!(fs::read(&path).unwrap(), b"payload");
             fs::remove_file(&path).unwrap();
             continue;
         }
-        assert!(matches!(result, Err(zip::ResolveError::Failure(_))));
+        assert_matches!(result, Err(zip::ResolveError::Failure(_)));
         assert!(!path.exists());
     }
     assert!(decisions::loose_published_filename(cfg.primary(), "../Payload.pak").is_err());
