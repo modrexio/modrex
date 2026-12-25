@@ -2,6 +2,8 @@
 
 Paths are relative to `apps/desktop`.
 
+Load the `rust` skill before writing or reviewing Rust here. It lists the current idioms that agents tend to miss, and the steps for a toolchain update.
+
 **App startup sequence**: see `run()` in `src-tauri/src/lib.rs`. Everything between `.build()` and `app.run()` runs before the setup hook and before any window exists, because Tauri creates the windows and runs the setup hook inside `app.run()`.
 
 **Logging**: `tauri_plugin_log` writes to `Modrex.log` in the app's log dir (`%LOCALAPPDATA%\Modrex\logs\` on Windows — note this differs from `app_data_dir()`'s `%APPDATA%\Modrex\` used for `settings.json`/`mod-index.db`), level `Warn` globally and `Info` for the `modrex_lib` crate, 5 MB with one rotated backup kept. Reachable in-app via Settings > Logs ("Open log file"). Open the validated log or its directory directly. A predictable temporary copy could overwrite a file through a planted link. In `install_mod` and `install_file`, log new error paths via `log::warn!` before returning so failed installs and updates are diagnosable.

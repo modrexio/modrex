@@ -78,6 +78,10 @@ fn zip_entry_names_match_the_shared_contract() {
         let entries = super::list_entries_zip(&path).unwrap();
         assert_eq!(entries.len(), 1, "{}", case.name);
         assert_eq!(entries[0].name, case.expected, "{}", case.name);
-        assert_eq!(entries[0].is_dir, case.is_directory, "{} (directory)", case.name);
+        assert_eq!(
+            entries[0].is_dir, case.is_directory,
+            "{} (directory)",
+            case.name
+        );
     }
 }

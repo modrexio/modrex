@@ -11,6 +11,7 @@ multi-ecosystem-groups:
         labels:
             - dependencies
 
+# The Rust toolchain is left out on purpose. bun rust-update moves it.
 updates:
     - package-ecosystem: bun
       directory: /
@@ -88,12 +89,3 @@ updates:
       patterns:
           - 'lexmit/lexmit*'
       multi-ecosystem-group: lexmit
-
-    - package-ecosystem: rust-toolchain
-      directory: /
-      schedule:
-          interval: monthly
-      commit-message:
-          prefix: chore(deps)
-      labels:
-          - dependencies

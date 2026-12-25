@@ -17,6 +17,7 @@
         "typecheck:functions": "bun check -p functions/tsconfig.json",
         "typecheck:tools": "bun check -p tsconfig.tools.json",
         "typecheck:bun": "bun apps/desktop/scripts/preview-fixtures.mts && bun check -b tsconfig.bun.json",
+        "rust-update": "bun run --cwd apps/desktop rust-update",
         "check-version": "bun run --cwd apps/desktop check-version",
         "check-overrides": "bun run --cwd apps/desktop check-overrides",
         "check-commands": "bun run --cwd apps/desktop check-commands",

@@ -16,6 +16,18 @@
                     }
                 ]
             }
+        ],
+        "Stop": [
+            {
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": "bun \"${CLAUDE_PROJECT_DIR}/apps/desktop/scripts/rust-check.mts\"",
+                        "timeout": 500,
+                        "statusMessage": "Checking Rust changes"
+                    }
+                ]
+            }
         ]
     }
 }

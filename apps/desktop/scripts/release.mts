@@ -10,6 +10,7 @@ import {
     renderRelease,
 } from './changes.mts'
 import { errorMessage } from './error-message.mts'
+import { rustReminder } from './rust-update.mts'
 
 function fail(message: string): never {
     console.error(message)
@@ -156,3 +157,5 @@ try {
 }
 
 console.log(`Created ${tag}. Push it with: git push --follow-tags`)
+const reminder = await rustReminder(repoRoot)
+if (reminder) console.log(reminder)
