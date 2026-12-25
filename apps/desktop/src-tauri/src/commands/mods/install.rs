@@ -1,5 +1,5 @@
 use super::crimeboss_settings;
-use super::engine::{set_aside_dir, Activation, ModEngineConfig, ModUnit, ScanTarget};
+use super::engine::{Activation, ModEngineConfig, ModUnit, ScanTarget, set_aside_dir};
 use super::host_mods::{host_target_by_id, parse_host_location};
 use super::moves::put_back;
 use super::naming::log_name;
@@ -363,7 +363,10 @@ pub(super) fn install_shared_pak(
             .map_err(|error| format!("Could not inspect the mod destination: {error}"))?
             && old.as_deref() != Some(path.as_path())
         {
-            return Err(format!("{} already exists. Refresh the installed list and remove or move that mod before installing this file.", log_name(path)));
+            return Err(format!(
+                "{} already exists. Refresh the installed list and remove or move that mod before installing this file.",
+                log_name(path)
+            ));
         }
     }
     state.mods.retain(|entry| entry.uid != mod_data.uid);
@@ -430,13 +433,13 @@ fn replace_plugin_dir(
             ),
         });
     }
-    if let Some(aside) = aside {
-        if let Err(e) = fs::remove_dir_all(&aside) {
-            log::warn!(
-                "install: could not remove replaced {}: {e}",
-                log_name(&aside)
-            );
-        }
+    if let Some(aside) = aside
+        && let Err(e) = fs::remove_dir_all(&aside)
+    {
+        log::warn!(
+            "install: could not remove replaced {}: {e}",
+            log_name(&aside)
+        );
     }
     Ok(())
 }
@@ -609,10 +612,10 @@ pub fn uninstall_mod_op(
         .into_iter()
         .flatten()
         {
-            if p.exists() {
-                if let Err(e) = fs::remove_dir_all(&p) {
-                    log::warn!("uninstall host pack: remove {p:?}: {e}");
-                }
+            if p.exists()
+                && let Err(e) = fs::remove_dir_all(&p)
+            {
+                log::warn!("uninstall host pack: remove {p:?}: {e}");
             }
         }
         state.mods.retain(|x| x.uid != uid);

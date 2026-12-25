@@ -10,8 +10,8 @@ use tempfile::TempDir;
 
 use crate::commands::games::GAME_REGISTRY;
 use crate::commands::mods::{
-    disabled_dir, get_state_path, mods_dir, read_state, save_state, set_aside_locations,
-    InstalledMod, ModsState,
+    InstalledMod, ModsState, disabled_dir, get_state_path, mods_dir, read_state, save_state,
+    set_aside_locations,
 };
 
 #[test]

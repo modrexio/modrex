@@ -370,7 +370,7 @@ pub(crate) fn live_content(path: &Path) -> Result<Content, String> {
 pub(super) fn open_live_resource(path: &Path) -> Result<Option<File>, String> {
     match fs::symlink_metadata(path) {
         Ok(metadata) if !metadata.file_type().is_file() => {
-            return Err(format!("{} is not a regular resource file", path.display()))
+            return Err(format!("{} is not a regular resource file", path.display()));
         }
         Ok(_) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -735,10 +735,10 @@ impl ResourceStore {
                 validate_content(&step.before)?;
                 validate_content(&step.after)?;
             }
-            if let RecoveryDecision::KeepCurrent { paths } = &journal.decision {
-                if paths.is_empty() || paths.iter().any(|path| !path.is_absolute()) {
-                    return Err("A recovery decision contains invalid destinations".into());
-                }
+            if let RecoveryDecision::KeepCurrent { paths } = &journal.decision
+                && (paths.is_empty() || paths.iter().any(|path| !path.is_absolute()))
+            {
+                return Err("A recovery decision contains invalid destinations".into());
             }
             out.push((path, journal));
         }
@@ -1109,7 +1109,7 @@ impl ResourceStore {
                     .map_err(|e| e.to_string())?,
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                 Err(error) => {
-                    return Err(format!("Cannot inspect replacement permissions: {error}"))
+                    return Err(format!("Cannot inspect replacement permissions: {error}"));
                 }
             }
             f.sync_all()

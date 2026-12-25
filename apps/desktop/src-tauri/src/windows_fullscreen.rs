@@ -18,14 +18,14 @@ const WS_OVERLAPPEDWINDOW: u32 = 0x00cf_0000;
 const SUBCLASS_ID: usize = 0x4d4f_4452;
 
 #[link(name = "comctl32")]
-extern "system" {
+unsafe extern "system" {
     fn SetWindowSubclass(hwnd: isize, callback: SubclassProc, id: usize, data: usize) -> i32;
     fn RemoveWindowSubclass(hwnd: isize, callback: SubclassProc, id: usize) -> i32;
     fn DefSubclassProc(hwnd: isize, message: u32, wparam: usize, lparam: isize) -> isize;
 }
 
 #[link(name = "user32")]
-extern "system" {
+unsafe extern "system" {
     fn GetWindowLongPtrW(hwnd: isize, index: i32) -> isize;
 }
 

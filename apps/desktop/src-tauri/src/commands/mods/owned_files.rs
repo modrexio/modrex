@@ -189,10 +189,11 @@ fn placed_bytes_match(path: &Path, expected: &str, hashes: PlacedHashes) -> Resu
         .modified()
         .map_err(|e| format!("Could not inspect {}: {e}", path.display()))?;
     let mut cache = PLACED_HASHES.lock().unwrap_or_else(|e| e.into_inner());
-    if let (PlacedHashes::Cached, Some(hashed)) = (hashes, cache.get(path)) {
-        if hashed.len == metadata.len() && hashed.modified == modified {
-            return Ok(hashed.sha256 == expected);
-        }
+    if let (PlacedHashes::Cached, Some(hashed)) = (hashes, cache.get(path))
+        && hashed.len == metadata.len()
+        && hashed.modified == modified
+    {
+        return Ok(hashed.sha256 == expected);
     }
     let sha256 = super::identify::hash_file(path)
         .map_err(|e| format!("Could not read {}: {e}", path.display()))?

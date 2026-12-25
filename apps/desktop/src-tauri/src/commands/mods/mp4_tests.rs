@@ -188,9 +188,11 @@ fn buffered_nal_scanning_skips_bodies_and_checks_following_headers() {
     payload.extend([0, 0, 0, 1, 0x06]);
     check(&movie_with_sample(&payload)).unwrap();
     *payload.last_mut().unwrap() = 0x86;
-    assert!(check(&movie_with_sample(&payload))
-        .unwrap_err()
-        .contains("invalid NAL unit"));
+    assert!(
+        check(&movie_with_sample(&payload))
+            .unwrap_err()
+            .contains("invalid NAL unit")
+    );
 }
 
 #[test]
@@ -388,15 +390,19 @@ fn samples_can_advance_across_media_boxes_but_cannot_enter_gaps() {
     for offset in [first_offset + 5, second_offset - 1, second_offset + 1] {
         let mut invalid = bytes.clone();
         replace_u32(&mut invalid, b"stco", 16, offset);
-        assert!(check(&invalid)
-            .unwrap_err()
-            .contains("outside its media data"));
+        assert!(
+            check(&invalid)
+                .unwrap_err()
+                .contains("outside its media data")
+        );
     }
     let mut crossing = bytes;
     replace_u32(&mut crossing, b"stsz", 8, 6);
-    assert!(check(&crossing)
-        .unwrap_err()
-        .contains("outside its media data"));
+    assert!(
+        check(&crossing)
+            .unwrap_err()
+            .contains("outside its media data")
+    );
 }
 
 #[test]
@@ -412,9 +418,11 @@ fn unsupported_codec_profile_audio_only_and_fragmented_movies_are_refused() {
     let mut oversized_configuration = sample_mp4();
     let offset = position(&oversized_configuration, b"avcC") - 4;
     oversized_configuration[offset..offset + 4].copy_from_slice(&u32::MAX.to_be_bytes());
-    assert!(check(&oversized_configuration)
-        .unwrap_err()
-        .contains("outside its parent"));
+    assert!(
+        check(&oversized_configuration)
+            .unwrap_err()
+            .contains("outside its parent")
+    );
     let mut profile = sample_mp4();
     let offset = position(&profile, b"avcC") + 5;
     profile[offset] = 110;
@@ -422,9 +430,11 @@ fn unsupported_codec_profile_audio_only_and_fragmented_movies_are_refused() {
     let mut mismatched_handler = sample_mp4();
     let offset = position(&mismatched_handler, b"vide");
     mismatched_handler[offset..offset + 4].copy_from_slice(b"soun");
-    assert!(check(&mismatched_handler)
-        .unwrap_err()
-        .contains("handler disagrees"));
+    assert!(
+        check(&mismatched_handler)
+            .unwrap_err()
+            .contains("handler disagrees")
+    );
     let mut audio_only = movie_with_audio(&aac_descriptors(), false);
     let video = position(&audio_only, b"trak") - 4;
     let video_length =
@@ -434,9 +444,11 @@ fn unsupported_codec_profile_audio_only_and_fragmented_movies_are_refused() {
     let movie_length = u32::from_be_bytes(audio_only[movie..movie + 4].try_into().unwrap());
     audio_only[movie..movie + 4]
         .copy_from_slice(&(movie_length - video_length as u32).to_be_bytes());
-    assert!(check(&audio_only)
-        .unwrap_err()
-        .contains("requires one H.264 video"));
+    assert!(
+        check(&audio_only)
+            .unwrap_err()
+            .contains("requires one H.264 video")
+    );
     let mut repeated_video = sample_mp4();
     let mut extra_track = video_track(position(&repeated_video, b"mdat") as u32 + 4);
     replace_u32(&mut extra_track, b"tkhd", 16, 2);
@@ -445,9 +457,11 @@ fn unsupported_codec_profile_audio_only_and_fragmented_movies_are_refused() {
     repeated_video[movie..movie + 4]
         .copy_from_slice(&(movie_length + extra_track.len() as u32).to_be_bytes());
     repeated_video.extend(extra_track);
-    assert!(check(&repeated_video)
-        .unwrap_err()
-        .contains("repeats its video"));
+    assert!(
+        check(&repeated_video)
+            .unwrap_err()
+            .contains("repeats its video")
+    );
     let mut fragmented = sample_mp4();
     fragmented.extend(atom(b"moof", &[]));
     assert!(check(&fragmented).unwrap_err().contains("fragmented"));
@@ -472,9 +486,11 @@ fn external_data_references_and_invalid_picture_nals_are_refused() {
 #[test]
 fn video_sample_work_is_bounded_independently_of_metadata_counts() {
     let payload = [0, 0, 0, 1, 0x65].repeat(4097);
-    assert!(check(&movie_with_sample(&payload))
-        .unwrap_err()
-        .contains("too many video NAL"));
+    assert!(
+        check(&movie_with_sample(&payload))
+            .unwrap_err()
+            .contains("too many video NAL")
+    );
 }
 
 #[test]
@@ -485,9 +501,11 @@ fn aac_lc_audio_descriptors_and_wave_layout_are_bounded_before_parsing() {
         for _ in 0..100 {
             nested = descriptor(3, &[vec![0, 1, 0], nested].concat());
         }
-        assert!(check(&movie_with_audio(&nested, wave))
-            .unwrap_err()
-            .contains("nested too deeply"));
+        assert!(
+            check(&movie_with_audio(&nested, wave))
+                .unwrap_err()
+                .contains("nested too deeply")
+        );
         assert!(check(&movie_with_audio(&[3, 0x80, 0x80, 0x80, 0x80], wave)).is_err());
     }
     let mut unsupported = aac_descriptors();
@@ -496,9 +514,11 @@ fn aac_lc_audio_descriptors_and_wave_layout_are_bounded_before_parsing() {
         .position(|pair| pair == [0x11, 0x90])
         .unwrap();
     unsupported[asc] = 0x09;
-    assert!(check(&movie_with_audio(&unsupported, false))
-        .unwrap_err()
-        .contains("AAC LC"));
+    assert!(
+        check(&movie_with_audio(&unsupported, false))
+            .unwrap_err()
+            .contains("AAC LC")
+    );
     let mut unsupported_rate = aac_descriptors();
     let asc = unsupported_rate
         .windows(2)
@@ -506,9 +526,11 @@ fn aac_lc_audio_descriptors_and_wave_layout_are_bounded_before_parsing() {
         .unwrap();
     unsupported_rate[asc] = 0x16;
     unsupported_rate[asc + 1] = 0x10;
-    assert!(check(&movie_with_audio(&unsupported_rate, false))
-        .unwrap_err()
-        .contains("AAC LC"));
+    assert!(
+        check(&movie_with_audio(&unsupported_rate, false))
+            .unwrap_err()
+            .contains("AAC LC")
+    );
 }
 
 #[test]

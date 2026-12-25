@@ -1,8 +1,8 @@
 use super::{
-    copy_7z_entry, copy_capped, crimeboss_pak_dir, detect_archive, entry_key, extract_budget,
-    open_7z, safe_dest, without_root, ArchiveFormat,
+    ArchiveFormat, copy_7z_entry, copy_capped, crimeboss_pak_dir, detect_archive, entry_key,
+    extract_budget, open_7z, safe_dest, without_root,
 };
-use crate::commands::mods::decisions::{entry_staging, EntryStaging};
+use crate::commands::mods::decisions::{EntryStaging, entry_staging};
 use crate::commands::mods::engine::{ModEngineConfig, ScanTarget};
 use crate::commands::mods::staging_tokens::{
     ArchiveEntryId, PreparingCache, StagedEntry, StagedEntrySource,
@@ -200,7 +200,7 @@ impl<'a> PreparedWrites<'a> {
                 _ => {
                     return Err(
                         "the selected archive entry does not match its install target".to_string(),
-                    )
+                    );
                 }
             }
         }

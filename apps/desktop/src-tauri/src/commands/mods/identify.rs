@@ -113,10 +113,10 @@ fn first_file_of_type_in_dir(dir: &std::path::Path, extension: &str) -> Option<s
         }
     }
     for entry in &entries {
-        if entry.file_type().ok()?.is_dir() {
-            if let Some(p) = first_file_of_type_in_dir(&entry.path(), extension) {
-                return Some(p);
-            }
+        if entry.file_type().ok()?.is_dir()
+            && let Some(p) = first_file_of_type_in_dir(&entry.path(), extension)
+        {
+            return Some(p);
         }
     }
     None
@@ -181,10 +181,10 @@ fn embedded_id_from_tag(xml: &str, tag_name: &str, id_attr: &str) -> Option<(i64
         let tag = &xml[start..start + close];
         from = start + close + 1;
 
-        if let Some(provider) = xml_attr(tag, "provider") {
-            if !provider.eq_ignore_ascii_case("modworkshop") {
-                continue;
-            }
+        if let Some(provider) = xml_attr(tag, "provider")
+            && !provider.eq_ignore_ascii_case("modworkshop")
+        {
+            continue;
         }
         let Some(id) = xml_attr(tag, id_attr).and_then(|v| v.trim().parse::<i64>().ok()) else {
             continue;
@@ -223,20 +223,20 @@ fn supermod_root_version(xml: &str) -> Option<String> {
 /// plugin's descriptor names its page in ModPageURL. This identity survives version drift, so
 /// it works even for very old installs.
 pub(crate) fn embedded_modworkshop_id(dir: &std::path::Path) -> Option<(i64, Option<String>)> {
-    if let Ok(xml) = std::fs::read_to_string(dir.join("main.xml")) {
-        if let Some(hit) = embedded_id_from_tag(&xml, "assetupdates", "id") {
-            return Some(hit);
-        }
+    if let Ok(xml) = std::fs::read_to_string(dir.join("main.xml"))
+        && let Some(hit) = embedded_id_from_tag(&xml, "assetupdates", "id")
+    {
+        return Some(hit);
     }
-    if let Ok(xml) = std::fs::read_to_string(dir.join("supermod.xml")) {
-        if let Some((id, version)) = embedded_id_from_tag(&xml, "update", "identifier") {
-            return Some((id, version.or_else(|| supermod_root_version(&xml))));
-        }
+    if let Ok(xml) = std::fs::read_to_string(dir.join("supermod.xml"))
+        && let Some((id, version)) = embedded_id_from_tag(&xml, "update", "identifier")
+    {
+        return Some((id, version.or_else(|| supermod_root_version(&xml))));
     }
-    if let Ok(xml) = std::fs::read_to_string(dir.join("mod.xml")) {
-        if let Some(hit) = embedded_id_from_tag(&xml, "auto_updates", "id") {
-            return Some(hit);
-        }
+    if let Ok(xml) = std::fs::read_to_string(dir.join("mod.xml"))
+        && let Some(hit) = embedded_id_from_tag(&xml, "auto_updates", "id")
+    {
+        return Some(hit);
     }
     let descriptor = super::unreal_plugin::descriptor_in(dir)?;
     let json: serde_json::Value = serde_json::from_slice(&std::fs::read(descriptor).ok()?).ok()?;
@@ -504,11 +504,10 @@ pub(crate) fn resync_crimeboss_enabled_flags(
         let Some(path) = path else { continue };
         if let Some(real_enabled) =
             crimeboss_settings::read_enabled(&path, target.is_directory_unit(), launcher)
+            && real_enabled != m.enabled
         {
-            if real_enabled != m.enabled {
-                m.enabled = real_enabled;
-                changed = true;
-            }
+            m.enabled = real_enabled;
+            changed = true;
         }
     }
     changed
@@ -957,10 +956,10 @@ pub(crate) fn identify_untracked(
                 let declared_name = mod_dir
                     .as_deref()
                     .and_then(|dir| identity::local_signals(cfg, dir).declared_name);
-                if let Some(declared_name) = declared_name {
-                    if !identity::names_are_compatible(&declared_name, &hit.mod_name) {
-                        return None;
-                    }
+                if let Some(declared_name) = declared_name
+                    && !identity::names_are_compatible(&declared_name, &hit.mod_name)
+                {
+                    return None;
                 }
             }
             let name = hit
@@ -1082,25 +1081,22 @@ pub(crate) fn identify_untracked(
         // when the index actually has entries for this game: without them there is no way to
         // tell framework modules from real mods, so show everything, some of it "Unknown",
         // rather than hide everything. The filter starts applying once the game is indexed.
-        if id < 0 {
-            if let engine::ModUnit::Directory {
+        if id < 0
+            && let engine::ModUnit::Directory {
                 scan_markers,
                 index_gated_markers,
                 ..
             } = &entry_target.unit
-            {
-                if !index_gated_markers.is_empty()
-                    && conn.is_some_and(|c| mod_index::has_game(c, gname))
-                {
-                    let mod_dir = if *enabled {
-                        mods_base(game_path, entry_target).join(rel_path)
-                    } else {
-                        disabled_base(game_path, entry_target).join(rel_path)
-                    };
-                    if !scan_markers.iter().any(|m| mod_dir.join(m).exists()) {
-                        continue;
-                    }
-                }
+            && !index_gated_markers.is_empty()
+            && conn.is_some_and(|c| mod_index::has_game(c, gname))
+        {
+            let mod_dir = if *enabled {
+                mods_base(game_path, entry_target).join(rel_path)
+            } else {
+                disabled_base(game_path, entry_target).join(rel_path)
+            };
+            if !scan_markers.iter().any(|m| mod_dir.join(m).exists()) {
+                continue;
             }
         }
 

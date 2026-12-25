@@ -1,5 +1,5 @@
 use super::engine::ModEngineConfig;
-use super::moves::{exists, folder_targets, Moves};
+use super::moves::{Moves, exists, folder_targets};
 use super::naming::log_name;
 use super::naming::{apply_priority_prefix, strip_priority_prefix};
 use super::paths::{active_mod_path, disabled_base, disabled_mod_path, mods_base};

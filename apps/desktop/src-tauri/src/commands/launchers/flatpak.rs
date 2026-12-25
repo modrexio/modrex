@@ -1,15 +1,15 @@
-use super::{matches_process, LaunchError};
+use super::{LaunchError, matches_process};
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
 use std::io::ErrorKind;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use uuid::Uuid;
-use zbus::{fdo, Fd};
+use zbus::{Fd, fdo};
 
 const HOST_TIMEOUT: Duration = Duration::from_secs(5);
 const OWNERSHIP_TIMEOUT: Duration = Duration::from_secs(2);

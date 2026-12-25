@@ -56,8 +56,8 @@ pub use self::companions::LeftoverFiles;
 #[cfg(test)]
 pub(crate) use self::engine::legacy_backup_dir;
 pub use self::engine::{
-    engine_for_game, modrex_dir, set_aside_dir, set_aside_locations, vanilla_dir, ModEngineConfig,
-    ModUnit, ScanTarget, SharedPaks, StoreLayout,
+    ModEngineConfig, ModUnit, ScanTarget, SharedPaks, StoreLayout, engine_for_game, modrex_dir,
+    set_aside_dir, set_aside_locations, vanilla_dir,
 };
 pub use self::identity::IdentityEvidence;
 pub use self::install::install_mod_from_path;
@@ -96,12 +96,12 @@ pub(crate) use self::paths::{active_mod_path, disabled_base, disabled_mod_path, 
 pub(crate) use self::reorder::{
     move_mod_to_folder_op, reorder_children_op, reorder_mods_in_folder_op,
 };
-pub(crate) use self::state::{save_state, STATE_FILENAME};
+pub(crate) use self::state::{STATE_FILENAME, save_state};
 pub(crate) use self::zip::{
-    extract_archive_flat, extract_entry, extract_entry_into_crimeboss_skeleton_at,
-    extract_loader_package, extract_staged_dir, extract_staged_entry_with_sidecars, flat_files,
-    list_unit_entries, mark_archive_files, resolve_archive_download, safe_dest, InstallPrompt,
-    ModContext, ResolveError,
+    InstallPrompt, ModContext, ResolveError, extract_archive_flat, extract_entry,
+    extract_entry_into_crimeboss_skeleton_at, extract_loader_package, extract_staged_dir,
+    extract_staged_entry_with_sidecars, flat_files, list_unit_entries, mark_archive_files,
+    resolve_archive_download, safe_dest,
 };
 
 // Re-exports needed only in test builds (suppressed in release to avoid unused-import warnings)
@@ -111,7 +111,7 @@ pub(crate) use self::crimeboss_settings::{
     settings_id_from_pak_filename,
 };
 #[cfg(test)]
-pub(crate) use self::engine::{disabled_dir, mods_dir, Activation};
+pub(crate) use self::engine::{Activation, disabled_dir, mods_dir};
 #[cfg(test)]
 pub(crate) use self::naming::{
     apply_priority_prefix, install_file_id, make_uid, mod_folder_name, published_names,
@@ -122,8 +122,8 @@ pub(crate) use self::ue4ss_modstxt::{
 };
 #[cfg(test)]
 pub(crate) use self::zip::{
-    classify_archive_dirs, copy_capped, detect_archive, extract_budget, has_ue4ss_loader_signature,
-    is_unplaceable_pack, is_zip, ArchiveFormat, MIN_EXTRACT_BUDGET,
+    ArchiveFormat, MIN_EXTRACT_BUDGET, classify_archive_dirs, copy_capped, detect_archive,
+    extract_budget, has_ue4ss_loader_signature, is_unplaceable_pack, is_zip,
 };
 
 use crate::commands::api::{api_get, http_client, user_agent};
@@ -1394,11 +1394,10 @@ pub(crate) async fn install_nexus_download(
                     .content_extension()
                     .is_some_and(|expected| extension.eq_ignore_ascii_case(expected))
             }))
+        && let Err(error) = zip::require_nexus_pak_archive(&downloaded)
     {
-        if let Err(error) = zip::require_nexus_pak_archive(&downloaded) {
-            cleanup::run(&cleanup::CleanupPlan::RemoveOwnedFile(dl_path)).await;
-            return Err(error);
-        }
+        cleanup::run(&cleanup::CleanupPlan::RemoveOwnedFile(dl_path)).await;
+        return Err(error);
     }
     match share::import::complete_nexus(app, cfg, game_path, &downloaded, &meta).await {
         Ok(false) => {}

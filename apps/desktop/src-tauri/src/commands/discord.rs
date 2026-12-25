@@ -1,8 +1,8 @@
-use discord_rich_presence::{activity, DiscordIpc, DiscordIpcClient};
+use discord_rich_presence::{DiscordIpc, DiscordIpcClient, activity};
 use std::sync::{
+    Arc,
     atomic::{AtomicBool, Ordering},
     mpsc::{self, RecvTimeoutError, Sender},
-    Arc,
 };
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::AppHandle;
@@ -53,13 +53,12 @@ pub fn start(enabled: Arc<AtomicBool>, rx: mpsc::Receiver<String>) {
                         client = Some(c);
                     }
                 }
-                if let Some(ref mut c) = client {
-                    if c.set_activity(build_activity(&current_game, start_ts))
+                if let Some(ref mut c) = client
+                    && c.set_activity(build_activity(&current_game, start_ts))
                         .is_err()
-                    {
-                        let _ = c.close();
-                        client = None;
-                    }
+                {
+                    let _ = c.close();
+                    client = None;
                 }
             } else if let Some(ref mut c) = client {
                 let _ = c.clear_activity();

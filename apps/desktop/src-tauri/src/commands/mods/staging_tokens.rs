@@ -419,9 +419,11 @@ mod tests {
         let mut partial = writer.create_file(&cache.join("partial")).unwrap();
         std::io::Write::write_all(&mut partial, b"partial bytes").unwrap();
         assert!(registry.prepared_cache(&token).is_none());
-        assert!(registry
-            .begin_preparing(&token, &root.path().join("retry"))
-            .is_err());
+        assert!(
+            registry
+                .begin_preparing(&token, &root.path().join("retry"))
+                .is_err()
+        );
         for plan in registry.drain() {
             cleanup::run_sync(&plan);
         }
@@ -449,9 +451,11 @@ mod tests {
             .register(StagedArchiveKind::MultiEntry, &path, plan, Vec::new())
             .unwrap();
         registry.restrict_to_nexus(&handle).unwrap();
-        assert!(registry
-            .borrow(&handle, StagedArchiveKind::MultiEntry)
-            .is_none());
+        assert!(
+            registry
+                .borrow(&handle, StagedArchiveKind::MultiEntry)
+                .is_none()
+        );
         assert_eq!(
             registry.borrow(&handle, StagedArchiveKind::NexusResourcePak),
             Some(path.clone())
@@ -608,14 +612,16 @@ mod tests {
             Err(())
         );
         let (fresh, fresh_plan) = staged(&dir, "modrex-other.zip");
-        assert!(other
-            .register(
-                StagedArchiveKind::MultiEntry,
-                &fresh,
-                fresh_plan,
-                Vec::new()
-            )
-            .is_ok());
+        assert!(
+            other
+                .register(
+                    StagedArchiveKind::MultiEntry,
+                    &fresh,
+                    fresh_plan,
+                    Vec::new()
+                )
+                .is_ok()
+        );
     }
 
     /// A discard arriving mid-install must not pull the archive out from under it.

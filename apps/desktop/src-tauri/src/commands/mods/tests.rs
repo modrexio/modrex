@@ -1,7 +1,7 @@
 use super::engine::{ModMetadata, ModUnit, ScanTarget};
 use super::*;
 use crate::commands::mod_index::{
-    open_identification_index_at, IdentificationIndex, NAME_QUERY_COUNT,
+    IdentificationIndex, NAME_QUERY_COUNT, open_identification_index_at,
 };
 use crate::commands::mods::identity::IdentityConfidence;
 use std::collections::HashSet;
@@ -473,9 +473,11 @@ async fn archive_picker_discards_partial_preparation_when_the_install_copy_would
         assert_eq!(fs::read(path).unwrap(), bytes);
     }
     cleanup::run_sync(&registry.finalize(&handle).unwrap());
-    assert!(preparation
-        .unwrap_err()
-        .contains("insufficient temporary disk space"));
+    assert!(
+        preparation
+            .unwrap_err()
+            .contains("insufficient temporary disk space")
+    );
     assert!(cache_removed);
     assert!(used_per_entry_extraction);
 }
@@ -563,9 +565,11 @@ fn archive_picker_counts_each_tiny_file_in_a_directory_as_one_block() {
         if fits {
             preparation.unwrap();
         } else {
-            assert!(preparation
-                .unwrap_err()
-                .contains("insufficient temporary disk space"));
+            assert!(
+                preparation
+                    .unwrap_err()
+                    .contains("insufficient temporary disk space")
+            );
         }
         assert_eq!(cached, fits);
     }
@@ -684,13 +688,15 @@ fn resource_extraction_charges_a_shared_budget_across_entries() {
         &mut budget,
     )
     .unwrap();
-    assert!(zip::extract_entry_at_budget(
-        archive.path(),
-        1,
-        &temp.path().join("Second.ini"),
-        &mut budget
-    )
-    .is_err());
+    assert!(
+        zip::extract_entry_at_budget(
+            archive.path(),
+            1,
+            &temp.path().join("Second.ini"),
+            &mut budget
+        )
+        .is_err()
+    );
     assert_eq!(fs::read(temp.path().join("First.ini")).unwrap(), b"123456");
 }
 
@@ -1094,14 +1100,16 @@ fn extract_archive_flat_rejects_path_traversal() {
     let zip = make_zip(&[("../../evil.dll", b"escape attempt")]);
     let dest = TempDir::new().unwrap();
     extract_archive_flat(zip.path(), dest.path()).unwrap();
-    assert!(!dest
-        .path()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("evil.dll")
-        .exists());
+    assert!(
+        !dest
+            .path()
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("evil.dll")
+            .exists()
+    );
 }
 
 // ── resolve_archive_download: standalone UE4SS sub-mod fallback ──────────────
@@ -2846,23 +2854,27 @@ fn detect_rejects_below_min_matches() {
 
 #[test]
 fn detect_rejects_real_override_mod() {
-    assert!(detect_host(&[
-        "Cool Texture Mod/guis/textures/pd2/x.texture",
-        "Cool Texture Mod/units/y.unit",
-    ])
-    .is_none());
+    assert!(
+        detect_host(&[
+            "Cool Texture Mod/guis/textures/pd2/x.texture",
+            "Cool Texture Mod/units/y.unit",
+        ])
+        .is_none()
+    );
 }
 
 #[test]
 fn detect_rejects_mod_with_marker() {
     // Has a marker, so it is a real mod even though it carries background-named images.
-    assert!(detect_host(&[
-        "Some Mod/mod.txt",
-        "Some Mod/standard.png",
-        "Some Mod/crimenet.png",
-        "Some Mod/briefing.png",
-    ])
-    .is_none());
+    assert!(
+        detect_host(&[
+            "Some Mod/mod.txt",
+            "Some Mod/standard.png",
+            "Some Mod/crimenet.png",
+            "Some Mod/briefing.png",
+        ])
+        .is_none()
+    );
 }
 
 #[test]
@@ -2967,10 +2979,11 @@ fn install_host_pack_op_places_set_and_records() {
     install_host_pack_op(game, &sp, zip.path(), "My Set", bg_mod_data(), cfg).unwrap();
 
     // Files land un-nested under the host's Assets folder.
-    assert!(tmp
-        .path()
-        .join("mods/Menu Backgrounds/Assets/My Set/standard.png")
-        .exists());
+    assert!(
+        tmp.path()
+            .join("mods/Menu Backgrounds/Assets/My Set/standard.png")
+            .exists()
+    );
     // Recorded with a host location.
     let rec = read_state(&sp)
         .unwrap()
@@ -3018,10 +3031,11 @@ fn uninstall_removes_host_pack() {
 
     uninstall_mod_op(game, &sp, "999_My Set", cfg).unwrap();
 
-    assert!(!tmp
-        .path()
-        .join("mods/Menu Backgrounds/Assets/My Set")
-        .exists());
+    assert!(
+        !tmp.path()
+            .join("mods/Menu Backgrounds/Assets/My Set")
+            .exists()
+    );
     assert!(read_state(&sp).unwrap().mods.iter().all(|m| m.id != 57135));
 }
 
@@ -3638,7 +3652,9 @@ fn identifying_untracked_mods_appends_discoveries_after_tied_tracked_records() {
     let filenames: Vec<_> = mods.iter().map(|m| m.filename.as_str()).collect();
     assert_eq!(
         filenames,
-        ["Zulu", "Echo", "Kilo", "Delta", "Bravo", "Lima", "Trout", "Perch"]
+        [
+            "Zulu", "Echo", "Kilo", "Delta", "Bravo", "Lima", "Trout", "Perch"
+        ]
     );
 }
 
@@ -4947,9 +4963,11 @@ fn set_enabled_in_file_appends_entry_when_absent() {
     let entries: Vec<serde_json::Value> =
         serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(entries.len(), 2);
-    assert!(entries
-        .iter()
-        .any(|e| e["name"] == "enabled" && e["value"] == "true"));
+    assert!(
+        entries
+            .iter()
+            .any(|e| e["name"] == "enabled" && e["value"] == "true")
+    );
 }
 
 #[test]
@@ -4976,11 +4994,6 @@ fn read_enabled_from_file_none_when_missing_or_malformed() {
     fs::write(&no_enabled_entry, r#"[{"name":"volume","value":"0.8"}]"#).unwrap();
     assert_eq!(read_enabled_from_file(&no_enabled_entry), None);
 }
-
-/// USERPROFILE is process-wide and cargo runs tests in parallel, so two tests pointing it at
-/// their own temporary profile would send one of them to the other's ModSettings folder. Every
-/// test that sets it takes this first.
-static USERPROFILE_GUARD: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 // ── enable after in-game disable (M40 / resync bug) ──────────────────────────
 // resync_crimeboss_enabled_flags sets m.enabled=false without moving files, leaving them at the
@@ -5024,12 +5037,9 @@ fn enable_mod_op_syncs_settings_when_files_are_at_active_path_but_state_says_dis
     let settings_file = settings_dir.join("m40dallaspd.json");
     fs::write(&settings_file, r#"[{"name":"enabled","value":"false"}]"#).unwrap();
 
-    let _profile = USERPROFILE_GUARD.lock().unwrap_or_else(|e| e.into_inner());
-    std::env::set_var("USERPROFILE", profile_tmp.path());
+    crimeboss_settings::USER_PROFILE.set(Some(profile_tmp.path().to_path_buf()));
 
     enable_mod_op(game, &sp, "1", cfg, Some("steam")).unwrap();
-
-    std::env::remove_var("USERPROFILE");
 
     let entries: Vec<serde_json::Value> =
         serde_json::from_str(&fs::read_to_string(&settings_file).unwrap()).unwrap();
@@ -5093,10 +5103,8 @@ fn a_duplicated_crimeboss_mod_is_refused_before_the_game_is_switched() {
     let before = r#"[{"name":"enabled","value":"true"},{"name":"volume","value":"0.8"}]"#;
     fs::write(&settings_file, before).unwrap();
 
-    let _profile = USERPROFILE_GUARD.lock().unwrap_or_else(|e| e.into_inner());
-    std::env::set_var("USERPROFILE", profile_tmp.path());
+    crimeboss_settings::USER_PROFILE.set(Some(profile_tmp.path().to_path_buf()));
     let err = disable_mod_op(game, &sp, "1", cfg, Some("steam")).unwrap_err();
-    std::env::remove_var("USERPROFILE");
 
     assert!(
         err.contains("both the active and disabled folders"),
@@ -5566,9 +5574,11 @@ fn crimeboss_bundle_archive_resolves_to_zip_multi_pak_with_both_entries() {
         .collect();
     assert_eq!(entries.len(), 2);
     assert!(entries.iter().any(|e| e.contains("Slippery_Janitor")));
-    assert!(entries
-        .iter()
-        .any(|e| e.contains("Career_Criminal_Janitor")));
+    assert!(
+        entries
+            .iter()
+            .any(|e| e.contains("Career_Criminal_Janitor"))
+    );
 }
 
 #[test]
@@ -5615,7 +5625,10 @@ fn crimeboss_bundle_archive_each_entry_installs_independently_without_cross_cont
             .join("CrimeBoss/Mods")
             .join(mod_folder_name(mod_name))
             .join("Content/Paks/WindowsNoEditor");
-        assert_eq!(fs::read(pak_dir.join(expected_pak)).unwrap(), expected_bytes);
+        assert_eq!(
+            fs::read(pak_dir.join(expected_pak)).unwrap(),
+            expected_bytes
+        );
     }
 
     // Neither install's content leaked into the other's folder.
@@ -5625,12 +5638,16 @@ fn crimeboss_bundle_archive_each_entry_installs_independently_without_cross_cont
     let sweeper_dir = tmp
         .path()
         .join("CrimeBoss/Mods/The_Sweeper/Content/Paks/WindowsNoEditor");
-    assert!(!cleaner_dir
-        .join("Career_Criminal_JanitorCrimeBoss-WindowsNoEditor.pak")
-        .exists());
-    assert!(!sweeper_dir
-        .join("Slippery_JanitorCrimeBoss-WindowsNoEditor.pak")
-        .exists());
+    assert!(
+        !cleaner_dir
+            .join("Career_Criminal_JanitorCrimeBoss-WindowsNoEditor.pak")
+            .exists()
+    );
+    assert!(
+        !sweeper_dir
+            .join("Slippery_JanitorCrimeBoss-WindowsNoEditor.pak")
+            .exists()
+    );
 }
 
 // ── reorder respects each target's priority_prefix flag ──────────────────────
@@ -6467,11 +6484,12 @@ fn move_crimeboss_mod_unwraps_skeleton_into_legacy_paks() {
     let m = state.mods.iter().find(|m| m.uid == "a").unwrap();
     assert_eq!(m.location.as_deref(), Some("paks"));
     assert_eq!(m.filename, "001_FooCrimeBoss-WindowsNoEditor.pak");
-    assert!(!tmp
-        .path()
-        .join("CrimeBoss/Mods")
-        .join(mod_folder_name("Foo"))
-        .exists());
+    assert!(
+        !tmp.path()
+            .join("CrimeBoss/Mods")
+            .join(mod_folder_name("Foo"))
+            .exists()
+    );
     let moved = tmp
         .path()
         .join("CrimeBoss/Content/Paks/~mods")
@@ -6519,10 +6537,11 @@ fn move_crimeboss_mod_wraps_legacy_pak_into_skeleton() {
     let m = state.mods.iter().find(|m| m.uid == "a").unwrap();
     assert_eq!(m.location, None);
     assert_eq!(m.filename, mod_folder_name("Foo"));
-    assert!(!tmp
-        .path()
-        .join("CrimeBoss/Content/Paks/~mods/001_FooCrimeBoss-WindowsNoEditor.pak")
-        .exists());
+    assert!(
+        !tmp.path()
+            .join("CrimeBoss/Content/Paks/~mods/001_FooCrimeBoss-WindowsNoEditor.pak")
+            .exists()
+    );
     let moved = tmp
         .path()
         .join("CrimeBoss/Mods")
@@ -6647,16 +6666,18 @@ fn stale_entry_none_for_multi_entry_mods_and_negative_ids() {
     assert!(stale_uids(&mods, "98276_zDarkMatter_AG-9").is_empty());
 
     let mods = vec![zip_install_entry("Foo", -42, 0)];
-    assert!(stale_entries_for_zip_install(
-        &mods,
-        "98276_zDarkMatter_AG-9",
-        -42,
-        98276,
-        "zDarkMatter_AG-9.pak",
-        None,
-        None
-    )
-    .is_empty());
+    assert!(
+        stale_entries_for_zip_install(
+            &mods,
+            "98276_zDarkMatter_AG-9",
+            -42,
+            98276,
+            "zDarkMatter_AG-9.pak",
+            None,
+            None
+        )
+        .is_empty()
+    );
 }
 
 #[test]
@@ -8596,10 +8617,11 @@ fn a_store_build_leaves_files_behind() {
     reconcile(&tmp, cfg);
 
     assert!(stray.join("mods.txt").is_file());
-    assert!(tmp
-        .path()
-        .join("PAYDAY3/Binaries/WinGDK/UE4SS/Mods/CoolMod")
-        .is_dir());
+    assert!(
+        tmp.path()
+            .join("PAYDAY3/Binaries/WinGDK/UE4SS/Mods/CoolMod")
+            .is_dir()
+    );
 }
 
 fn flat_ue4ss(bin: &Path) {
@@ -8873,9 +8895,11 @@ fn the_mods_txt_entry_still_tracks_the_toggle() {
         .join("PAYDAY3/Binaries/Win64/UE4SS/Mods/mods.txt");
 
     disable_mod_op(game, &sp, "1", cfg, None).unwrap();
-    assert!(fs::read_to_string(&mods_txt)
-        .unwrap()
-        .contains("CoolMod : 0"));
+    assert!(
+        fs::read_to_string(&mods_txt)
+            .unwrap()
+            .contains("CoolMod : 0")
+    );
     assert!(!read_state(&sp).unwrap().mods[0].enabled);
 }
 
@@ -9375,13 +9399,15 @@ fn shared_folder_pd3_rename_delete_and_toggle_preserve_nested_disabled_ue4ss_mod
     let lua = mods_dir(game, lua_target);
     let mods_txt = fs::read(lua.join("mods.txt")).unwrap();
     rename_folder_op(game, &sp, "pack", "Renamed", cfg).unwrap();
-    assert!(lua
-        .join("001_Renamed/001_Child/Nested/Scripts/main.lua")
-        .exists());
+    assert!(
+        lua.join("001_Renamed/001_Child/Nested/Scripts/main.lua")
+            .exists()
+    );
     enable_mod_op(game, &sp, "nested", cfg, None).unwrap();
-    assert!(lua
-        .join("001_Renamed/001_Child/Nested/enabled.txt")
-        .exists());
+    assert!(
+        lua.join("001_Renamed/001_Child/Nested/enabled.txt")
+            .exists()
+    );
     disable_mod_op(game, &sp, "nested", cfg, None).unwrap();
     assert_eq!(fs::read(lua.join("mods.txt")).unwrap(), mods_txt);
     delete_folder_op(game, &sp, "pack", cfg).unwrap();
@@ -9392,10 +9418,11 @@ fn shared_folder_pd3_rename_delete_and_toggle_preserve_nested_disabled_ue4ss_mod
         fs::read(lua.join(&child_rel).join("Nested/Scripts/main.lua")).unwrap(),
         b"001_Child/Nested"
     );
-    assert!(lua
-        .join(&child_rel)
-        .join("Nested/enabled.txt.disabled")
-        .exists());
+    assert!(
+        lua.join(&child_rel)
+            .join("Nested/enabled.txt.disabled")
+            .exists()
+    );
     assert!(lua.join("Direct/enabled.txt.disabled").exists());
     assert_triplet(&mods_dir(game, cfg.primary()), "003_Pak", "", "009_Pak");
     assert_triplet(
@@ -9419,9 +9446,10 @@ fn shared_folder_nest_and_unnest_move_each_existing_target_tree() {
     let game = tmp.path().to_str().unwrap();
     let lua = mods_dir(game, cfg.target_for(Some("ue4ss_mods")));
     move_folder_op(game, &sp, "pack", Some("parent".into()), cfg).unwrap();
-    assert!(lua
-        .join("002_Parent/001_Pack/001_Child/Nested/Scripts/main.lua")
-        .exists());
+    assert!(
+        lua.join("002_Parent/001_Pack/001_Child/Nested/Scripts/main.lua")
+            .exists()
+    );
     assert_triplet(
         &mods_dir(game, cfg.primary()).join("002_Parent/001_Pack"),
         "009_Pak",
@@ -9438,10 +9466,11 @@ fn shared_folder_nest_and_unnest_move_each_existing_target_tree() {
     let state = read_state(&sp).unwrap();
     let rel = get_folder_path(&state.folders, Some("pack")).unwrap();
     assert_eq!(rel, "003_Pack");
-    assert!(lua
-        .join(&rel)
-        .join("001_Child/Nested/Scripts/main.lua")
-        .exists());
+    assert!(
+        lua.join(&rel)
+            .join("001_Child/Nested/Scripts/main.lua")
+            .exists()
+    );
     assert_triplet(
         &mods_dir(game, cfg.primary()).join(&rel),
         "009_Pak",
@@ -9471,9 +9500,10 @@ fn shared_folder_reorder_changes_each_targets_folder_without_renumbering_its_mod
     let paks = mods_dir(game, cfg.primary());
     let lua = mods_dir(game, cfg.target_for(Some("ue4ss_mods")));
     assert_triplet(&paks.join("002_Pack"), "009_Pak", "", "009_Pak");
-    assert!(lua
-        .join("002_Pack/001_Child/Nested/Scripts/main.lua")
-        .exists());
+    assert!(
+        lua.join("002_Pack/001_Child/Nested/Scripts/main.lua")
+            .exists()
+    );
     assert!(!lua.join("001_Pack").exists());
     assert_eq!(read_state(&sp).unwrap().mods[3].priority, Some(99));
 }
@@ -9493,9 +9523,10 @@ fn shared_folder_secondary_collision_refuses_rename_nest_and_delete_without_movi
     assert!(delete_folder_op(game, &sp, "pack", cfg).is_err());
     assert_eq!(fs::read(&sp).unwrap(), before);
     assert!(lua.join("001_Pack/Direct/Scripts/main.lua").exists());
-    assert!(lua
-        .join("001_Pack/001_Child/Nested/Scripts/main.lua")
-        .exists());
+    assert!(
+        lua.join("001_Pack/001_Child/Nested/Scripts/main.lua")
+            .exists()
+    );
     assert_eq!(fs::read(lua.join("Direct/untracked.txt")).unwrap(), b"keep");
     assert_triplet(
         &mods_dir(game, cfg.primary()).join("001_Pack"),
@@ -9747,9 +9778,11 @@ fn raid_case_only_folder_rename() {
         .map(|entry| entry.unwrap().file_name())
         .collect::<Vec<_>>();
     assert!(names.contains(&std::ffi::OsString::from("weapons")));
-    assert!(!names
-        .iter()
-        .any(|name| name.to_string_lossy().starts_with("__modrex_move_")));
+    assert!(
+        !names
+            .iter()
+            .any(|name| name.to_string_lossy().starts_with("__modrex_move_"))
+    );
 }
 
 #[test]
@@ -9982,15 +10015,19 @@ fn root_folder_create_and_rename_reject_disabled_in_any_case() {
             let sp = get_state_path(game, cfg);
             save_state(&sp, &ModsState::default()).unwrap();
             let before = fs::read(&sp).unwrap();
-            assert!(create_folder_op(game, &sp, name, None, cfg)
-                .unwrap_err()
-                .contains("reserved"));
+            assert!(
+                create_folder_op(game, &sp, name, None, cfg)
+                    .unwrap_err()
+                    .contains("reserved")
+            );
             assert_eq!(fs::read(&sp).unwrap(), before);
             let app = create_folder_op(game, &sp, "Safe", None, cfg).unwrap();
             let before = fs::read(&sp).unwrap();
-            assert!(rename_folder_op(game, &sp, &app.id, name, cfg)
-                .unwrap_err()
-                .contains("reserved"));
+            assert!(
+                rename_folder_op(game, &sp, &app.id, name, cfg)
+                    .unwrap_err()
+                    .contains("reserved")
+            );
             assert_eq!(fs::read(&sp).unwrap(), before);
             assert!(mods_dir(game, cfg.primary()).join(&app.disk_name).is_dir());
         }
@@ -10316,9 +10353,11 @@ fn case_only_folder_rename_rolls_back_when_state_save_fails() {
         .map(|entry| entry.unwrap().file_name())
         .collect::<Vec<_>>();
     assert!(names.contains(&std::ffi::OsString::from("Weapons")));
-    assert!(!names
-        .iter()
-        .any(|name| name.to_string_lossy().starts_with("__modrex_move_")));
+    assert!(
+        !names
+            .iter()
+            .any(|name| name.to_string_lossy().starts_with("__modrex_move_"))
+    );
 }
 
 #[test]

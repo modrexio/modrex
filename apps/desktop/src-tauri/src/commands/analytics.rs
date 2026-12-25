@@ -19,7 +19,7 @@
 
 use crate::commands::api::{http_client, user_agent};
 use crate::commands::settings;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::AppHandle;
@@ -488,21 +488,27 @@ mod tests {
 
     #[test]
     fn the_catalogs_own_events_are_accepted() {
-        assert!(vet(
-            "search_performed",
-            json!({ "game": "pd3", "query_length": 4, "result_count": 12 })
-        )
-        .is_ok());
-        assert!(vet(
-            "feature_used",
-            json!({ "game": "cb", "feature": "docs_opened" })
-        )
-        .is_ok());
-        assert!(vet(
-            "mod_identification",
-            json!({ "game": "pd2", "total": 9, "identified": 7, "unidentified": 2 })
-        )
-        .is_ok());
+        assert!(
+            vet(
+                "search_performed",
+                json!({ "game": "pd3", "query_length": 4, "result_count": 12 })
+            )
+            .is_ok()
+        );
+        assert!(
+            vet(
+                "feature_used",
+                json!({ "game": "cb", "feature": "docs_opened" })
+            )
+            .is_ok()
+        );
+        assert!(
+            vet(
+                "mod_identification",
+                json!({ "game": "pd2", "total": 9, "identified": 7, "unidentified": 2 })
+            )
+            .is_ok()
+        );
         assert!(vet("feature_used", json!({})).is_ok(), "no params is fine");
     }
 

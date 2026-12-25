@@ -186,16 +186,16 @@ fn signals_from_main_xml(text: &str) -> LocalSignals {
     // BeardLib's AssetUpdates element names the catalog the mod is published on. The provider
     // defaults to modworkshop when omitted, matching the existing id reader.
     let lower = text.to_ascii_lowercase();
-    if let Some(start) = lower.find("<assetupdates") {
-        if let Some(end) = text[start..].find('>') {
-            let tag = &text[start..start + end];
-            let provider = xml_attr(tag, "provider").unwrap_or_else(|| "modworkshop".to_string());
-            if let Some(id) = xml_attr(tag, "id") {
-                // A template placeholder ("-1", non-numeric text) is not an id. Roughly one
-                // AssetUpdates element in three carries one.
-                if id.parse::<i64>().is_ok_and(|value| value > 0) {
-                    signals.embedded_catalog = Some((provider.to_ascii_lowercase(), id));
-                }
+    if let Some(start) = lower.find("<assetupdates")
+        && let Some(end) = text[start..].find('>')
+    {
+        let tag = &text[start..start + end];
+        let provider = xml_attr(tag, "provider").unwrap_or_else(|| "modworkshop".to_string());
+        if let Some(id) = xml_attr(tag, "id") {
+            // A template placeholder ("-1", non-numeric text) is not an id. Roughly one
+            // AssetUpdates element in three carries one.
+            if id.parse::<i64>().is_ok_and(|value| value > 0) {
+                signals.embedded_catalog = Some((provider.to_ascii_lowercase(), id));
             }
         }
     }
@@ -227,10 +227,10 @@ fn signals_from_mod_txt(text: &str) -> LocalSignals {
         (Some(meta), Some(identifier)) => {
             if let Some(repository) = canonical_repository(meta) {
                 signals.repository = Some(repository);
-            } else if signals.updater.is_none() {
-                if let Some(host) = host_of(meta) {
-                    signals.updater = Some((host, identifier.clone()));
-                }
+            } else if signals.updater.is_none()
+                && let Some(host) = host_of(meta)
+            {
+                signals.updater = Some((host, identifier.clone()));
             }
         }
         // An updates entry with an identifier and no host is a paydaymods.com record. The

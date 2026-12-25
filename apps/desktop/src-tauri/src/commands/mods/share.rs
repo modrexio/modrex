@@ -2,17 +2,17 @@ use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
 
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use flate2::{write::DeflateEncoder, Compression, Decompress, FlushDecompress, Status};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use flate2::{Compression, Decompress, FlushDecompress, Status, write::DeflateEncoder};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use super::engine::{engine_for_game, ModEngineConfig};
+use super::engine::{ModEngineConfig, engine_for_game};
 use super::host_mods::parse_host_location;
 use super::naming::strip_priority_prefix;
 use super::profiles::Profile;
 use super::types::InstalledMod;
-use crate::commands::loaders::{scoped_bindings, DetectStrategy};
+use crate::commands::loaders::{DetectStrategy, scoped_bindings};
 use crate::commands::sources;
 
 #[path = "share_import.rs"]

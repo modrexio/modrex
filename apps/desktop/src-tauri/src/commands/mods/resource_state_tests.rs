@@ -7,10 +7,12 @@ fn bounded_payload_capture_discards_oversized_copies_and_preserves_sources() {
     let path = temp.path().join("replacement.mp4");
     let bytes = vec![42; 128 * 1024];
     fs::write(&path, &bytes).unwrap();
-    assert!(store
-        .capture_bounded(&path, bytes.len() as u64 - 1)
-        .unwrap_err()
-        .contains("resource limit"));
+    assert!(
+        store
+            .capture_bounded(&path, bytes.len() as u64 - 1)
+            .unwrap_err()
+            .contains("resource limit")
+    );
     assert_eq!(fs::read(&path).unwrap(), bytes);
     assert_eq!(fs::read_dir(store.root.join("objects")).unwrap().count(), 0);
     assert!(store.load_manifest().unwrap().deployments.is_empty());
@@ -36,10 +38,12 @@ fn stored_source_reads_reject_extra_bytes_after_an_intact_prefix() {
     let mut changed = source.to_vec();
     changed.extend(vec![b'X'; 128 * 1024]);
     fs::write(store.object_path(&sha256), changed).unwrap();
-    assert!(store
-        .read_object(&sha256, size)
-        .unwrap_err()
-        .contains("damaged"));
+    assert!(
+        store
+            .read_object(&sha256, size)
+            .unwrap_err()
+            .contains("damaged")
+    );
 }
 
 #[test]
@@ -67,10 +71,12 @@ fn recovery_folder_lookup_refuses_a_file() {
     let file = temp.path().join("resources");
     fs::write(&file, b"not a directory").unwrap();
     let store = ResourceStore::at(file.clone());
-    assert!(store
-        .recovery_folder()
-        .unwrap_err()
-        .contains("not a directory"));
+    assert!(
+        store
+            .recovery_folder()
+            .unwrap_err()
+            .contains("not a directory")
+    );
 }
 
 #[test]
@@ -164,10 +170,12 @@ fn another_games_pending_journal_still_blocks_launch_for_a_shared_config() {
     )
     .unwrap();
     store.commit_step(&step).unwrap();
-    assert!(store
-        .preflight("pd2")
-        .unwrap_err()
-        .contains("files this game uses"));
+    assert!(
+        store
+            .preflight("pd2")
+            .unwrap_err()
+            .contains("files this game uses")
+    );
     assert!(store.has_pending("cb").unwrap());
     assert_eq!(fs::read(&path).unwrap(), b"managed config");
 }
@@ -178,10 +186,12 @@ fn a_corrupt_shared_manifest_cannot_prove_a_game_has_no_managed_resources() {
     let store = ResourceStore::at(temp.path().join("recovery"));
     store.initialize().unwrap();
     fs::write(store.manifest_path(), b"{").unwrap();
-    assert!(store
-        .preflight("pd2")
-        .unwrap_err()
-        .contains("manifest is corrupt"));
+    assert!(
+        store
+            .preflight("pd2")
+            .unwrap_err()
+            .contains("manifest is corrupt")
+    );
     assert_eq!(fs::read(store.manifest_path()).unwrap(), b"{");
 }
 
@@ -271,10 +281,12 @@ fn launch_ignores_archived_ini_copies_but_checks_current_movie_baselines() {
         captured_at: "t".into(),
     });
     store.save_manifest(&manifest).unwrap();
-    assert!(store
-        .preflight("pd3")
-        .unwrap_err()
-        .contains("recovery copy"));
+    assert!(
+        store
+            .preflight("pd3")
+            .unwrap_err()
+            .contains("recovery copy")
+    );
 }
 
 #[cfg(unix)]
@@ -294,18 +306,20 @@ fn replacement_refuses_a_directory_retargeted_to_a_link() {
     fs::remove_dir(&destination).unwrap();
     fs::write(external.join("Intro.bk2"), b"previous").unwrap();
     std::os::unix::fs::symlink(&external, &destination).unwrap();
-    assert!(store
-        .apply(
-            "pd3",
-            vec![Step {
-                destination: path,
-                before,
-                after
-            }],
-            |_| {}
-        )
-        .unwrap_err()
-        .contains("different destination"));
+    assert!(
+        store
+            .apply(
+                "pd3",
+                vec![Step {
+                    destination: path,
+                    before,
+                    after
+                }],
+                |_| {}
+            )
+            .unwrap_err()
+            .contains("different destination")
+    );
     assert_eq!(fs::read(external.join("Intro.bk2")).unwrap(), b"previous");
 }
 
@@ -337,9 +351,11 @@ fn explicit_recovery_keeps_external_bytes_and_removes_the_pending_journal() {
     fs::write(&path, b"external repair").unwrap();
     assert!(store.recover("pd3").is_err());
     let (id, paths) = store.recovery_paths("pd3").unwrap();
-    assert!(store
-        .keep_current("pd3", paths.clone(), Some(&id), 9)
-        .is_err());
+    assert!(
+        store
+            .keep_current("pd3", paths.clone(), Some(&id), 9)
+            .is_err()
+    );
     store.keep_current("pd3", paths, Some(&id), 0).unwrap();
     assert_eq!(fs::read(&path).unwrap(), b"external repair");
     assert!(!store.has_pending("pd3").unwrap());

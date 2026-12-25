@@ -1,6 +1,6 @@
 use super::*;
 use crate::commands::mods::tests::make_zip;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::fs;
 use std::path::PathBuf;
 use tempfile::TempDir;
@@ -279,9 +279,11 @@ async fn nexus_completion_matches_the_active_copy_pin_and_replays_placement() {
     for (g, m, f) in [("pd2", 5, 9), ("pd3", 6, 9), ("pd3", 5, 8)] {
         assert!(matching_nexus(&game.store(), g, m, f).unwrap().is_none());
     }
-    assert!(matching_nexus(&Game::new("pd3").store(), "pd3", 5, 9)
-        .unwrap()
-        .is_none());
+    assert!(
+        matching_nexus(&Game::new("pd3").store(), "pd3", 5, 9)
+            .unwrap()
+            .is_none()
+    );
     let other = profiles::create(
         &game.store(),
         &game.install(),
@@ -292,9 +294,11 @@ async fn nexus_completion_matches_the_active_copy_pin_and_replays_placement() {
     )
     .unwrap();
     profiles::switch(&game.store(), &game.install(), &other.id).unwrap();
-    assert!(matching_nexus(&game.store(), "pd3", 5, 9)
-        .unwrap()
-        .is_none());
+    assert!(
+        matching_nexus(&game.store(), "pd3", 5, 9)
+            .unwrap()
+            .is_none()
+    );
     profiles::switch(&game.store(), &game.install(), &id).unwrap();
     let (matched, pins) = matching_nexus(&game.store(), "pd3", 5, 9).unwrap().unwrap();
     let meta = mods::NexusInstallMeta {
@@ -339,9 +343,11 @@ async fn nexus_completion_matches_the_active_copy_pin_and_replays_placement() {
         .unwrap(),
         b"wanted"
     );
-    assert!(matching_nexus(&game.store(), "pd3", 5, 9)
-        .unwrap()
-        .is_none());
+    assert!(
+        matching_nexus(&game.store(), "pd3", 5, 9)
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[test]
@@ -367,27 +373,33 @@ fn import_refuses_unsaved_mods_set_aside_mods_and_an_unfinished_switch() {
         game.cfg.primary(),
     )
     .unwrap();
-    assert!(profiles::require_importable(&store, &install)
-        .unwrap_err()
-        .starts_with("No profile is active."));
+    assert!(
+        profiles::require_importable(&store, &install)
+            .unwrap_err()
+            .starts_with("No profile is active.")
+    );
     assert!(store.list().unwrap().is_empty());
     let id = profiles::create(&store, &install, "Main", profiles::ProfileSource::Current)
         .unwrap()
         .id;
     let without_mods = mods::engine::vanilla_dir(install.game_path, game.cfg.primary());
     fs::create_dir_all(&without_mods).unwrap();
-    assert!(profiles::require_importable(&store, &install)
-        .unwrap_err()
-        .contains("set aside"));
+    assert!(
+        profiles::require_importable(&store, &install)
+            .unwrap_err()
+            .contains("set aside")
+    );
     fs::remove_dir(without_mods).unwrap();
     fs::write(
         game.root.path().join(".modrex/switch.json"),
         json!({"schemaVersion":1,"profileId":id}).to_string(),
     )
     .unwrap();
-    assert!(profiles::require_importable(&store, &install)
-        .unwrap_err()
-        .contains("stopped part way"));
+    assert!(
+        profiles::require_importable(&store, &install)
+            .unwrap_err()
+            .contains("stopped part way")
+    );
 }
 
 #[test]
@@ -446,9 +458,11 @@ fn pending_members_link_their_source_and_can_be_dismissed() {
         .map(|p| p.member_key)
         .collect();
     assert_eq!(keys, [1, 3]);
-    assert!(dismiss(&game.store(), 2)
-        .unwrap_err()
-        .contains("no longer waiting"));
+    assert!(
+        dismiss(&game.store(), 2)
+            .unwrap_err()
+            .contains("no longer waiting")
+    );
 }
 
 #[test]

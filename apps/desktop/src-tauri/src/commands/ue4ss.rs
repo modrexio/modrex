@@ -562,10 +562,10 @@ fn place(staging: &Staging, dest: &Path) -> Result<(), (String, Vec<PathBuf>)> {
     let mut created = Vec::new();
     for rel in &staging.files {
         let to = dest.join(rel);
-        if let Some(parent) = to.parent() {
-            if let Err(e) = std::fs::create_dir_all(parent) {
-                return Err((e.to_string(), created));
-            }
+        if let Some(parent) = to.parent()
+            && let Err(e) = std::fs::create_dir_all(parent)
+        {
+            return Err((e.to_string(), created));
         }
         if let Err(e) = std::fs::copy(staging.root.join(rel), &to) {
             return Err((e.to_string(), created));
@@ -589,7 +589,7 @@ fn user_mods_txt_entries(path: &Path) -> Result<Vec<String>, String> {
     let content = match std::fs::read_to_string(path) {
         Ok(content) => content,
         Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
-            return Ok(Vec::new())
+            return Ok(Vec::new());
         }
         Err(e) => return Err(format!("{} could not be read: {e}", path.display())),
     };

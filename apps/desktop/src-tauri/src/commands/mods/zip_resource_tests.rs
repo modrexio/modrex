@@ -166,13 +166,15 @@ fn shared_mixed_resources_keep_author_names_and_nexus_bound_member_grants() {
         assert!(picker.target_tag.is_none());
         assert!(picker.entry_tags.is_none());
         registry.restrict_to_nexus(&picker.archive_handle).unwrap();
-        assert!(registry
-            .entry(
-                &picker.archive_handle,
-                StagedArchiveKind::MultiEntry,
-                picker.entry_ids[0]
-            )
-            .is_none());
+        assert!(
+            registry
+                .entry(
+                    &picker.archive_handle,
+                    StagedArchiveKind::MultiEntry,
+                    picker.entry_ids[0]
+                )
+                .is_none()
+        );
         for (position, source_index) in [2, 3].into_iter().enumerate() {
             let entry = registry
                 .entry(
@@ -191,9 +193,11 @@ fn shared_mixed_resources_keep_author_names_and_nexus_bound_member_grants() {
         }
         cleanup::run_sync(&registry.finalize(&picker.archive_handle).unwrap());
         assert!(!archive.path().exists());
-        assert!(registry
-            .borrow(&picker.archive_handle, StagedArchiveKind::NexusResourcePak)
-            .is_none());
+        assert!(
+            registry
+                .borrow(&picker.archive_handle, StagedArchiveKind::NexusResourcePak)
+                .is_none()
+        );
     }
 }
 

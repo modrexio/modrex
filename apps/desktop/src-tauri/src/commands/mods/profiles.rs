@@ -37,7 +37,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::bundle::disabled_store;
-use super::engine::{modrex_dir, set_aside_dir, Activation, ModEngineConfig, ModUnit};
+use super::engine::{Activation, ModEngineConfig, ModUnit, modrex_dir, set_aside_dir};
 use super::install::{copy_dir_all, disable_mod_op, enable_mod_op, is_host_pack};
 use super::moves::Moves;
 use super::naming::{sidecar_path, strip_priority_prefix};
@@ -50,7 +50,7 @@ use super::resource_state::write_atomic;
 use super::state::{get_folder_path, read_state_for_game, reconcile_state, save_state};
 use super::types::{InstalledMod, ModFolder, ModsState};
 use super::zip::safe_dest;
-use crate::commands::loaders::{hook_files, loader_spec, scoped_bindings, LoaderSpec};
+use crate::commands::loaders::{LoaderSpec, hook_files, loader_spec, scoped_bindings};
 
 /// Bump when a profile, journal or parked record holds data an older build would drop or
 /// misread.

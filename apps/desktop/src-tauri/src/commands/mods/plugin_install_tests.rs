@@ -42,10 +42,12 @@ fn a_forged_zip_installs_as_a_folder_named_after_its_descriptor() {
     assert_eq!(staged.root.file_name().unwrap(), "CustomPing");
     assert!(staged.root.join("CustomPing.uplugin").is_file());
     assert!(staged.root.join("Resources/Icon128.png").is_file());
-    assert!(staged
-        .root
-        .join("Content/Paks/WinGDK/CustomPing_P.pak")
-        .is_file());
+    assert!(
+        staged
+            .root
+            .join("Content/Paks/WinGDK/CustomPing_P.pak")
+            .is_file()
+    );
 }
 
 #[test]
@@ -57,10 +59,12 @@ fn a_wrapper_named_unlike_the_plugin_is_not_the_installed_name() {
     ]);
     let staged = resolve(&zip).unwrap();
     assert_eq!(staged.root.file_name().unwrap(), "CustomFOV");
-    assert!(staged
-        .root
-        .join("Content/Paks/Windows/CustomFOV_P.pak")
-        .is_file());
+    assert!(
+        staged
+            .root
+            .join("Content/Paks/Windows/CustomFOV_P.pak")
+            .is_file()
+    );
     assert!(!staged.root.join("readme.txt").exists());
 }
 

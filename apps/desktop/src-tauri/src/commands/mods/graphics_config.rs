@@ -1,6 +1,6 @@
 use super::resources::{
-    blocking, current_context, declared_config_path, require_context, ConfigFileLocation,
-    InstallContext,
+    ConfigFileLocation, InstallContext, blocking, current_context, declared_config_path,
+    require_context,
 };
 use super::unreal_config;
 use crate::commands::games::game_spec;
@@ -233,11 +233,11 @@ fn open_external(path: &Path) -> Result<(), String> {
         process: *mut c_void,
     }
     #[link(name = "shell32")]
-    extern "system" {
+    unsafe extern "system" {
         fn ShellExecuteExW(info: *mut ShellExecuteInfo) -> i32;
     }
     #[link(name = "ole32")]
-    extern "system" {
+    unsafe extern "system" {
         fn CoInitializeEx(reserved: *mut c_void, model: u32) -> i32;
         fn CoUninitialize();
     }

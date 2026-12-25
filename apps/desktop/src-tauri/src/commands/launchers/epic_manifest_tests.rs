@@ -138,25 +138,33 @@ fn refuses_a_body_whose_sha1_does_not_match() {
 
 #[test]
 fn refuses_json_encrypted_and_foreign_files() {
-    assert!(parse_manifest(b"\xEF\xBB\xBF {\"ManifestFileVersion\":1}")
-        .unwrap_err()
-        .contains("JSON"));
+    assert!(
+        parse_manifest(b"\xEF\xBB\xBF {\"ManifestFileVersion\":1}")
+            .unwrap_err()
+            .contains("JSON")
+    );
     let mut encrypted = manifest(&["a.pak"]);
     encrypted[36] |= STORED_ENCRYPTED;
-    assert!(parse_manifest(&encrypted)
-        .unwrap_err()
-        .contains("encrypted"));
-    assert!(parse_manifest(b"PK\x03\x04 not a manifest")
-        .unwrap_err()
-        .contains("not a BuildPatch"));
+    assert!(
+        parse_manifest(&encrypted)
+            .unwrap_err()
+            .contains("encrypted")
+    );
+    assert!(
+        parse_manifest(b"PK\x03\x04 not a manifest")
+            .unwrap_err()
+            .contains("not a BuildPatch")
+    );
 }
 
 #[test]
 fn refuses_symbolic_link_entries() {
     let bytes = manifest_from_body(&body(&[ascii("a.pak")], &[ascii("b.pak")]), true);
-    assert!(parse_manifest(&bytes)
-        .unwrap_err()
-        .contains("symbolic link"));
+    assert!(
+        parse_manifest(&bytes)
+            .unwrap_err()
+            .contains("symbolic link")
+    );
 }
 
 #[test]
@@ -183,15 +191,21 @@ fn reads_the_installed_build_and_protects_its_paths() {
 
     let snapshot = install.read().unwrap();
 
-    assert!(snapshot
-        .protects(Path::new("Game/Content/Paks/pakchunk0-Windows.pak"))
-        .unwrap());
-    assert!(snapshot
-        .protects(Path::new("game/content/paks/PAKCHUNK0-WINDOWS.PAK"))
-        .unwrap());
-    assert!(!snapshot
-        .protects(Path::new("Game/Content/Paks/pakchunk99-Mod.pak"))
-        .unwrap());
+    assert!(
+        snapshot
+            .protects(Path::new("Game/Content/Paks/pakchunk0-Windows.pak"))
+            .unwrap()
+    );
+    assert!(
+        snapshot
+            .protects(Path::new("game/content/paks/PAKCHUNK0-WINDOWS.PAK"))
+            .unwrap()
+    );
+    assert!(
+        !snapshot
+            .protects(Path::new("Game/Content/Paks/pakchunk99-Mod.pak"))
+            .unwrap()
+    );
     assert!(snapshot.protects_tree(Path::new("Game/Content")).unwrap());
 }
 
@@ -208,12 +222,16 @@ fn dlc_records_in_the_same_folder_extend_the_file_list() {
 
     let snapshot = install.read().unwrap();
 
-    assert!(snapshot
-        .protects(Path::new("Game/Content/Paks/dlc.pak"))
-        .unwrap());
-    assert!(snapshot
-        .protects(Path::new("Game/Content/Paks/base.pak"))
-        .unwrap());
+    assert!(
+        snapshot
+            .protects(Path::new("Game/Content/Paks/dlc.pak"))
+            .unwrap()
+    );
+    assert!(
+        snapshot
+            .protects(Path::new("Game/Content/Paks/base.pak"))
+            .unwrap()
+    );
 }
 
 #[test]
@@ -259,10 +277,12 @@ fn a_folder_without_the_base_game_record_is_refused() {
     let install = Install::new();
     install.record("dlc.item", "Game DLC", DLC_GUID, &["dlc.pak"]);
 
-    assert!(install
-        .read()
-        .unwrap_err()
-        .contains("No Epic installation record"));
+    assert!(
+        install
+            .read()
+            .unwrap_err()
+            .contains("No Epic installation record")
+    );
 }
 
 #[test]

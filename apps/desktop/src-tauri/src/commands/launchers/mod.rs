@@ -16,10 +16,10 @@ pub(crate) use types::{EpicDef, GameDef, LaunchError, SteamDef, XboxDef};
 use xbox::Xbox;
 
 use crate::commands::mods::{
-    engine_for_game, get_state_path, modrex_dir, mods_base, read_state, set_aside_dir,
-    set_aside_locations, vanilla_dir, ModEngineConfig, ScanTarget,
+    ModEngineConfig, ScanTarget, engine_for_game, get_state_path, modrex_dir, mods_base,
+    read_state, set_aside_dir, set_aside_locations, vanilla_dir,
 };
-use crate::commands::settings::{game_settings, read_settings, update_settings, GameSettings};
+use crate::commands::settings::{GameSettings, game_settings, read_settings, update_settings};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::fs;
@@ -203,10 +203,15 @@ pub(super) fn run_bounded(
 /// fails to start at all.
 pub(crate) fn outside_bundle(cmd: &mut std::process::Command) -> &mut std::process::Command {
     #[cfg(target_os = "linux")]
-    if std::env::var_os("APPIMAGE").is_some() || std::env::var_os("APPDIR").is_some() {
+    strip_bundle_overrides(cmd, |key| std::env::var_os(key).is_some());
+    cmd
+}
+
+#[cfg(target_os = "linux")]
+fn strip_bundle_overrides(cmd: &mut std::process::Command, is_set: impl Fn(&str) -> bool) {
+    if is_set("APPIMAGE") || is_set("APPDIR") {
         cmd.env_remove("LD_LIBRARY_PATH").env_remove("LD_PRELOAD");
     }
-    cmd
 }
 
 pub(super) fn open_url(url: &str) -> Result<(), String> {
@@ -878,12 +883,13 @@ fn no_mods_launch_options(
         .find(|(id, _)| *id == game_id)
         .map(|(_, package)| package)
         .ok_or_else(|| format!("unknown game id '{game_id}'"))?;
-    if cfg!(target_os = "windows") && launcher == "steam" {
-        if let Some(argument) = &package.install.steam_windows_no_mods_argument {
-            return Ok(Some(
-                format!("{} {argument}", options.trim()).trim().to_string(),
-            ));
-        }
+    if cfg!(target_os = "windows")
+        && launcher == "steam"
+        && let Some(argument) = &package.install.steam_windows_no_mods_argument
+    {
+        return Ok(Some(
+            format!("{} {argument}", options.trim()).trim().to_string(),
+        ));
     }
     if package
         .targets

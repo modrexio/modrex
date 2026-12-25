@@ -40,7 +40,9 @@ where
     match serde_json::from_value(value.clone()) {
         Ok(channel) => Ok(Some(channel)),
         Err(_) => {
-            log::warn!("settings name an unknown update channel {value}, so this build follows its own kind");
+            log::warn!(
+                "settings name an unknown update channel {value}, so this build follows its own kind"
+            );
             Ok(None)
         }
     }
@@ -337,10 +339,10 @@ pub(crate) fn recover_legacy_analytics_consent(s: &mut Settings, raw_content: &s
     if s.analytics_consent_asked {
         return;
     }
-    if let Ok(raw) = serde_json::from_str::<serde_json::Value>(raw_content) {
-        if raw.get("analyticsEnabled").is_some_and(|v| v.is_boolean()) {
-            s.analytics_consent_asked = true;
-        }
+    if let Ok(raw) = serde_json::from_str::<serde_json::Value>(raw_content)
+        && raw.get("analyticsEnabled").is_some_and(|v| v.is_boolean())
+    {
+        s.analytics_consent_asked = true;
     }
 }
 
@@ -359,10 +361,10 @@ fn write_settings(path: &Path, settings: &Settings) {
         Err(e) => log::warn!("write_settings: reading the current file failed: {e}"),
     }
 
-    if let Some(parent) = path.parent() {
-        if let Err(e) = std::fs::create_dir_all(parent) {
-            log::warn!("write_settings: create_dir_all {parent:?}: {e}");
-        }
+    if let Some(parent) = path.parent()
+        && let Err(e) = std::fs::create_dir_all(parent)
+    {
+        log::warn!("write_settings: create_dir_all {parent:?}: {e}");
     }
     // Write-then-rename so a reader can never see a half-written file: a torn
     // read parses as default settings, and the next save would persist that

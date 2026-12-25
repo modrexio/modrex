@@ -478,9 +478,11 @@ fn content_search_marks_a_partial_page_as_no_answer() {
         [Some(vec![hit]), None, Some(vec![])]
     );
     let failed = serde_json::json!({ "errors": [{ "message": "boom" }], "data": value["data"] });
-    assert!(parse_content_search(&failed, 3)
-        .unwrap_err()
-        .contains("boom"));
+    assert!(
+        parse_content_search(&failed, 3)
+            .unwrap_err()
+            .contains("boom")
+    );
 }
 
 #[test]

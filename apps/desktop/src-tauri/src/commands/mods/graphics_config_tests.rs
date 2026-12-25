@@ -7,9 +7,11 @@ fn only_declared_games_can_access_graphics_configs() {
     for id in ["pd2", "pdth", "raid", "pd3", "cb", "ron"] {
         assert!(graphics_config(id).is_ok());
     }
-    assert!(graphics_config("not-a-game")
-        .unwrap_err()
-        .contains("unknown game"));
+    assert!(
+        graphics_config("not-a-game")
+            .unwrap_err()
+            .contains("unknown game")
+    );
 }
 
 #[test]
@@ -19,14 +21,18 @@ fn declared_config_locations_require_the_matching_store_and_platform() {
         path: vec!["GraphicsConfigFixture".into(), "renderer.xml".into()],
     }];
     #[cfg(windows)]
-    assert!(declared_config_path(&locations, Some("steam"))
-        .unwrap()
-        .unwrap()
-        .ends_with("GraphicsConfigFixture/renderer.xml"));
+    assert!(
+        declared_config_path(&locations, Some("steam"))
+            .unwrap()
+            .unwrap()
+            .ends_with("GraphicsConfigFixture/renderer.xml")
+    );
     #[cfg(not(windows))]
-    assert!(declared_config_path(&locations, Some("steam"))
-        .unwrap()
-        .is_none());
+    assert!(
+        declared_config_path(&locations, Some("steam"))
+            .unwrap()
+            .is_none()
+    );
     for store in [None, Some("epic"), Some("xbox"), Some("manual")] {
         assert!(declared_config_path(&locations, store).unwrap().is_none());
     }
@@ -79,18 +85,24 @@ fn choosing_a_file_requires_the_declared_name_and_an_existing_regular_file() {
     let temp = tempfile::tempdir().unwrap();
     let wrong_name = temp.path().join("renderer_settings.xml");
     fs::write(&wrong_name, b"legacy").unwrap();
-    assert!(validate_file(&wrong_name, "renderer_settings_dx11.xml")
-        .unwrap_err()
-        .contains("Choose a file named"));
+    assert!(
+        validate_file(&wrong_name, "renderer_settings_dx11.xml")
+            .unwrap_err()
+            .contains("Choose a file named")
+    );
     let path = temp.path().join("renderer_settings_dx11.xml");
-    assert!(validate_file(&path, "renderer_settings_dx11.xml")
-        .unwrap_err()
-        .contains("Could not open"));
+    assert!(
+        validate_file(&path, "renderer_settings_dx11.xml")
+            .unwrap_err()
+            .contains("Could not open")
+    );
     assert!(!path.exists());
     fs::create_dir(&path).unwrap();
-    assert!(validate_file(&path, "renderer_settings_dx11.xml")
-        .unwrap_err()
-        .contains("not a regular file"));
+    assert!(
+        validate_file(&path, "renderer_settings_dx11.xml")
+            .unwrap_err()
+            .contains("not a regular file")
+    );
     fs::remove_dir(&path).unwrap();
     fs::write(&path, b"current").unwrap();
     assert_eq!(
@@ -120,13 +132,17 @@ fn a_chosen_config_is_rejected_after_its_folder_points_somewhere_else() {
         path: selected,
         chosen: true,
     };
-    assert!(destination
-        .validate(filename)
-        .unwrap_err()
-        .contains("somewhere else"));
-    assert!(inspect(destination, filename)
-        .unwrap_err()
-        .contains("somewhere else"));
+    assert!(
+        destination
+            .validate(filename)
+            .unwrap_err()
+            .contains("somewhere else")
+    );
+    assert!(
+        inspect(destination, filename)
+            .unwrap_err()
+            .contains("somewhere else")
+    );
     assert_eq!(
         fs::read(retired_folder.join(filename)).unwrap(),
         b"selected display"
@@ -193,8 +209,10 @@ fn symlinked_config_files_are_not_opened_through_a_different_target() {
     fs::write(&target, b"untouched").unwrap();
     let selected = temp.path().join("renderer_settings.xml");
     std::os::unix::fs::symlink(&target, &selected).unwrap();
-    assert!(validate_file(&selected, "renderer_settings.xml")
-        .unwrap_err()
-        .contains("not a regular file"));
+    assert!(
+        validate_file(&selected, "renderer_settings.xml")
+            .unwrap_err()
+            .contains("not a regular file")
+    );
     assert_eq!(fs::read(&target).unwrap(), b"untouched");
 }

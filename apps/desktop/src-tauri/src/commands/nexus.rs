@@ -10,8 +10,8 @@ use std::time::Duration;
 use tauri::AppHandle;
 
 use crate::commands::api::{
-    describe_request_error, http_client, parse_remaining_header, retry_delay, retryable_status,
-    user_agent, TokenBucket, MAX_RETRIES,
+    MAX_RETRIES, TokenBucket, describe_request_error, http_client, parse_remaining_header,
+    retry_delay, retryable_status, user_agent,
 };
 use crate::commands::nexus_oauth;
 use crate::commands::sources;
@@ -228,7 +228,7 @@ async fn request_with_retry(
             }
             RequestAction::Exhausted(status) => return Err(format!("nexus API {status}: {label}")),
             RequestAction::Return => {
-                return response.map_err(|error| describe_request_error(&error))
+                return response.map_err(|error| describe_request_error(&error));
             }
         }
     }

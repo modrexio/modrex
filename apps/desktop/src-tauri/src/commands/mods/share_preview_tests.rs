@@ -1,6 +1,6 @@
 use super::*;
 use crate::commands::domain::{parse_file_page, parse_nexus_share_choices, parse_nexus_share_pin};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::fs;
 
 fn member(file: Value, installed_name: &str) -> Value {
@@ -383,15 +383,21 @@ fn import_accepts_only_choices_among_a_rows_candidates() {
     };
     assert_eq!(rows(&[]), Ok(2));
     assert_eq!(rows(&[("1", 89898)]), Ok(2));
-    assert!(rows(&[("1", 12345)])
-        .unwrap_err()
-        .contains("not a candidate"));
-    assert!(rows(&[("2", 89898)])
-        .unwrap_err()
-        .contains("does not need a file choice"));
-    assert!(rows(&[("3", 89898)])
-        .unwrap_err()
-        .contains("unknown profile member"));
+    assert!(
+        rows(&[("1", 12345)])
+            .unwrap_err()
+            .contains("not a candidate")
+    );
+    assert!(
+        rows(&[("2", 89898)])
+            .unwrap_err()
+            .contains("does not need a file choice")
+    );
+    assert!(
+        rows(&[("3", 89898)])
+            .unwrap_err()
+            .contains("unknown profile member")
+    );
 }
 
 #[test]

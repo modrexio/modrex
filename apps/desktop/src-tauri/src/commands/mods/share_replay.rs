@@ -1,13 +1,13 @@
 use std::path::Path;
 
-use super::{disk_name, Install, MemberOutcome, PendingReference};
+use super::{Install, MemberOutcome, PendingReference, disk_name};
 use crate::commands::mods::{
-    self,
+    self, InstallPrompt, InstalledMod, ResolveError, StagingRegistry, TopLevelItem,
     cleanup::{self, CleanupPlan},
     decisions, profiles,
     staged::{NameSource, Staged},
     staging_tokens::StagedArchiveKind,
-    zip, InstallPrompt, InstalledMod, ResolveError, StagingRegistry, TopLevelItem,
+    zip,
 };
 
 fn pending(reason: &str) -> MemberOutcome {
@@ -309,19 +309,19 @@ async fn replay(
                 }
             }
             InstallPrompt::HostModPack(pack) => {
-                return host_pack(install, reference, path, record, pack)
+                return host_pack(install, reference, path, record, pack);
             }
             InstallPrompt::CbFlatArchive(_) => {
-                return Ok(pending("Confirm installing this archive as a mod folder"))
+                return Ok(pending("Confirm installing this archive as a mod folder"));
             }
             InstallPrompt::UnrecognizedArchive => {
                 return Ok(pending(
                     "Review the author's install instructions for this archive",
-                ))
+                ));
             }
         },
         Err(ResolveError::Resources(_)) => {
-            return Ok(pending("Review what this mod changes before installing it"))
+            return Ok(pending("Review what this mod changes before installing it"));
         }
         Err(ResolveError::Ue4ssLoader(_)) => return Ok(pending("Install UE4SS from its mod page")),
         Err(ResolveError::Failure(error)) => return Err(error),

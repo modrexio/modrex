@@ -196,13 +196,13 @@ pub fn check(id: &str, package: &GamePackage) -> Result<(), String> {
                 target.tag
             ));
         }
-        if let Some(loader) = &target.loader {
-            if !package.loaders.iter().any(|binding| binding.id() == loader) {
-                return Err(format!(
-                    "target '{}' names loader '{loader}', which the package does not declare",
-                    target.tag
-                ));
-            }
+        if let Some(loader) = &target.loader
+            && !package.loaders.iter().any(|binding| binding.id() == loader)
+        {
+            return Err(format!(
+                "target '{}' names loader '{loader}', which the package does not declare",
+                target.tag
+            ));
         }
         let label = (
             target.label,
@@ -544,10 +544,10 @@ fn check_bundle_target(
             ));
         }
     }
-    if let Some(backup) = &target.legacy_backup {
-        if within(disabled, backup) || within(backup, disabled) {
-            return Err("is a bundle whose disabled and legacy_backup paths overlap".to_string());
-        }
+    if let Some(backup) = &target.legacy_backup
+        && (within(disabled, backup) || within(backup, disabled))
+    {
+        return Err("is a bundle whose disabled and legacy_backup paths overlap".to_string());
     }
     if placements.is_empty() {
         return Err("is a bundle with no placements".to_string());

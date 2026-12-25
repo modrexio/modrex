@@ -1,5 +1,5 @@
 use super::decisions::*;
-use super::engine::{engine_for_game, ModEngineConfig, ScanTarget};
+use super::engine::{ModEngineConfig, ScanTarget, engine_for_game};
 use super::staged::NameSource;
 use super::types::InstalledMod;
 use crate::commands::domain::{NexusFileCheck, NexusFileUpdate};

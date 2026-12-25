@@ -1,5 +1,5 @@
 use super::engine::ModEngineConfig;
-use super::moves::{exists, Moves};
+use super::moves::{Moves, exists};
 use super::naming::{apply_priority_prefix, strip_priority_prefix};
 use super::paths::{disabled_base, installed_mod_path, mods_base};
 use super::state::{get_folder_path, read_state_for_game};

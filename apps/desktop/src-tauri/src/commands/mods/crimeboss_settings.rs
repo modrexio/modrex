@@ -44,15 +44,32 @@ fn platform_folder(launcher: &str) -> Option<&'static str> {
     }
 }
 
+#[cfg(not(test))]
+fn user_profile() -> Option<PathBuf> {
+    std::env::var("USERPROFILE").ok().map(PathBuf::from)
+}
+
+// Tests run in parallel and the environment is shared by the whole process, so each test sets
+// the profile for its own thread.
+#[cfg(test)]
+thread_local! {
+    pub(super) static USER_PROFILE: std::cell::RefCell<Option<PathBuf>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn user_profile() -> Option<PathBuf> {
+    USER_PROFILE.with_borrow(Clone::clone)
+}
+
 /// %USERPROFILE%\Saved Games\CrimeBoss\<platform>\Saved\ModSettings, outside the game install
 /// dir entirely because the game redirects its UE Saved/ folder there. Resolved via the
 /// USERPROFILE env var rather than the Windows known-folder API, matching how epic.rs reads
 /// PROGRAMDATA, rather than adding a dependency for users who relocated "Saved Games".
 fn mod_settings_dir(launcher: &str) -> Option<PathBuf> {
     let platform = platform_folder(launcher)?;
-    let profile = std::env::var("USERPROFILE").ok()?;
     Some(
-        PathBuf::from(profile)
+        user_profile()?
             .join("Saved Games")
             .join("CrimeBoss")
             .join(platform)

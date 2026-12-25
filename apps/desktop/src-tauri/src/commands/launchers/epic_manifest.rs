@@ -15,7 +15,7 @@
 //! Encrypted and JSON manifests are refused rather than read partially.
 
 use super::native_paths::{
-    normalize_native_path, read_bounded, CatalogSource, NativePaths, MAX_PATH_BYTES,
+    CatalogSource, MAX_PATH_BYTES, NativePaths, normalize_native_path, read_bounded,
 };
 use crate::commands::path_display::display_path;
 use sha1::{Digest, Sha1};

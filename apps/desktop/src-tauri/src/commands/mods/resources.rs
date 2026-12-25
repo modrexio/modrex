@@ -11,13 +11,13 @@ use super::ini;
 use super::movies;
 use super::naming::hash_filename;
 use super::resource_state::{
-    deployment_paths, live_content, overlapping_paths, sha256_hex, Content, Deployment,
-    DeploymentBody, IniPreset, IniRevision, Manifest, MovieSlot, ResourceGuard, ResourceLocks,
-    ResourceStore, Step,
+    Content, Deployment, DeploymentBody, IniPreset, IniRevision, Manifest, MovieSlot,
+    ResourceGuard, ResourceLocks, ResourceStore, Step, deployment_paths, live_content,
+    overlapping_paths, sha256_hex,
 };
 use super::types::{InstalledMod, ResourceDeployment, ResourceStatus, UpdateStatus};
 use super::unreal_config;
-use super::zip::{extract_entry_at_budget, safe_dest, ResourceArchive, ZipMultiPakPayload};
+use super::zip::{ResourceArchive, ZipMultiPakPayload, extract_entry_at_budget, safe_dest};
 use crate::commands::games::game_spec;
 use crate::commands::settings::{game_settings, read_settings};
 use crate::game_package::{ConfigLocation, ConfigPresets, MovieReplacement};
@@ -390,7 +390,7 @@ fn local_app_data() -> Result<PathBuf, String> {
         data4: [u8; 8],
     }
     #[link(name = "shell32")]
-    extern "system" {
+    unsafe extern "system" {
         fn SHGetKnownFolderPath(
             id: *const Guid,
             flags: u32,
@@ -399,7 +399,7 @@ fn local_app_data() -> Result<PathBuf, String> {
         ) -> i32;
     }
     #[link(name = "ole32")]
-    extern "system" {
+    unsafe extern "system" {
         fn CoTaskMemFree(memory: *mut std::ffi::c_void);
     }
     let id = Guid {
@@ -1482,7 +1482,7 @@ async fn install_selected(
                 ini_choice = Some((entry.entry.name.clone(), staged));
             }
             ResourceEntryKind::Other => {
-                return Err(format!("{} cannot be installed", entry.entry.name))
+                return Err(format!("{} cannot be installed", entry.entry.name));
             }
         }
     }
@@ -1773,7 +1773,7 @@ fn read_ini_bytes(path: &Path) -> Result<(Vec<u8>, Content), String> {
     let file = match std::fs::File::open(path) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok((Vec::new(), Content::Absent))
+            return Ok((Vec::new(), Content::Absent));
         }
         Err(error) => return Err(format!("{} could not be read: {error}", path.display())),
     };
@@ -1852,7 +1852,10 @@ fn restore_owned_ini(text: &str, preset: &IniPreset) -> Result<String, String> {
             .iter()
             .map(|change| format!("[{}] {}", change.section, change.key))
             .collect::<Vec<_>>();
-        return Err(format!("Managed settings changed outside Modrex: {}. Review Engine.ini or use Resource recovery to keep the current files. Nothing was written", settings.join(", ")));
+        return Err(format!(
+            "Managed settings changed outside Modrex: {}. Review Engine.ini or use Resource recovery to keep the current files. Nothing was written",
+            settings.join(", ")
+        ));
     }
     Ok(restored)
 }
@@ -2026,12 +2029,11 @@ fn plan_release_preset(
                 after: Content::Absent,
             });
             revision = Some(before);
-        } else if original_revision != Content::Absent {
-            if let Some((step, before)) = config_step(store, &path, &original_revision, &new_bytes)?
-            {
-                steps.push(step);
-                revision = Some(before);
-            }
+        } else if original_revision != Content::Absent
+            && let Some((step, before)) = config_step(store, &path, &original_revision, &new_bytes)?
+        {
+            steps.push(step);
+            revision = Some(before);
         }
     }
     if remove {

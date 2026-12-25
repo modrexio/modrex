@@ -71,18 +71,22 @@ fn shared_archive_real_ai_alternatives_issue_explicit_member_grants() {
     );
     assert_ne!(picker.entry_ids[0], picker.entry_ids[1]);
     registry.restrict_to_nexus(&picker.archive_handle).unwrap();
-    assert!(registry
-        .borrow(
-            &picker.archive_handle,
-            staging_tokens::StagedArchiveKind::MultiEntry
-        )
-        .is_none());
-    assert!(registry
-        .borrow(
-            &picker.archive_handle,
-            staging_tokens::StagedArchiveKind::NexusResourcePak
-        )
-        .is_some());
+    assert!(
+        registry
+            .borrow(
+                &picker.archive_handle,
+                staging_tokens::StagedArchiveKind::MultiEntry
+            )
+            .is_none()
+    );
+    assert!(
+        registry
+            .borrow(
+                &picker.archive_handle,
+                staging_tokens::StagedArchiveKind::NexusResourcePak
+            )
+            .is_some()
+    );
     registry.release(&picker.archive_handle);
     cleanup::run_sync(&registry.finalize(&picker.archive_handle).unwrap());
     assert!(!zip.path().exists());
@@ -387,16 +391,18 @@ fn shared_archive_updates_reuse_exact_members_and_unique_legacy_filenames() {
     .unwrap();
     assert_eq!(old.uid, records[0].uid);
     assert_eq!(old.folder_id.as_deref(), Some("user-folder"));
-    assert!(decisions::shared_nexus_update(
-        &records,
-        2759,
-        30800,
-        "Payload_P.pak",
-        Some("Realistic/Payload_P.pak"),
-        None,
-        false
-    )
-    .is_err());
+    assert!(
+        decisions::shared_nexus_update(
+            &records,
+            2759,
+            30800,
+            "Payload_P.pak",
+            Some("Realistic/Payload_P.pak"),
+            None,
+            false
+        )
+        .is_err()
+    );
     let legacy = vec![nexus_record("nexus:2759:30000:Payload_P", "Payload_P.pak")];
     assert_eq!(
         decisions::shared_nexus_update(
@@ -413,61 +419,71 @@ fn shared_archive_updates_reuse_exact_members_and_unique_legacy_filenames() {
         .uid,
         legacy[0].uid
     );
-    assert!(decisions::shared_nexus_update(
-        &legacy,
-        2759,
-        30800,
-        "Payload_P.pak",
-        Some("Hard/Payload_P.pak"),
-        None,
-        false
-    )
-    .is_err());
+    assert!(
+        decisions::shared_nexus_update(
+            &legacy,
+            2759,
+            30800,
+            "Payload_P.pak",
+            Some("Hard/Payload_P.pak"),
+            None,
+            false
+        )
+        .is_err()
+    );
     let duplicate = vec![legacy[0].clone(), legacy[0].clone()];
-    assert!(decisions::shared_nexus_update(
-        &duplicate,
-        2759,
-        30800,
-        "Payload_P.pak",
-        Some("Hard/Payload_P.pak"),
-        None,
-        true
-    )
-    .is_err());
-    assert!(decisions::shared_nexus_update(
-        &records,
-        1,
-        30800,
-        "Payload_P.pak",
-        Some("Hard/Payload_P.pak"),
-        None,
-        true
-    )
-    .unwrap()
-    .is_none());
-    assert!(decisions::shared_nexus_update(
-        &records,
-        2759,
-        30800,
-        "Renamed_P.pak",
-        Some("Hard/Renamed_P.pak"),
-        None,
-        true
-    )
-    .is_err());
+    assert!(
+        decisions::shared_nexus_update(
+            &duplicate,
+            2759,
+            30800,
+            "Payload_P.pak",
+            Some("Hard/Payload_P.pak"),
+            None,
+            true
+        )
+        .is_err()
+    );
+    assert!(
+        decisions::shared_nexus_update(
+            &records,
+            1,
+            30800,
+            "Payload_P.pak",
+            Some("Hard/Payload_P.pak"),
+            None,
+            true
+        )
+        .unwrap()
+        .is_none()
+    );
+    assert!(
+        decisions::shared_nexus_update(
+            &records,
+            2759,
+            30800,
+            "Renamed_P.pak",
+            Some("Hard/Renamed_P.pak"),
+            None,
+            true
+        )
+        .is_err()
+    );
     let mut first_in_batch = nexus_record("nexus:2759:30800:entry:First_P.pak", "First_P.pak");
     first_in_batch.file_id = Some(30800);
-    assert!(decisions::shared_nexus_update(
-        &[first_in_batch],
-        2759,
-        30800,
-        "Second_P.pak",
-        Some("Second_P.pak"),
-        None,
-        true
-    )
-    .unwrap()
-    .is_none());
+    assert!(
+        decisions::shared_nexus_update(
+            &[first_in_batch],
+            2759,
+            30800,
+            "Second_P.pak",
+            Some("Second_P.pak"),
+            None,
+            true
+        )
+        .unwrap()
+        .is_none()
+    );
 }
 
 #[test]

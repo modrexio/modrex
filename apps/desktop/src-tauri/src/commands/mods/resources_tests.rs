@@ -270,17 +270,21 @@ async fn pending_launch_blocks_writers_during_preparation_and_delayed_store_hand
     );
     assert!(require_game_idle(&locks, "pd3", preparing.as_ref(), false).is_err());
     assert!(require_game_idle(&locks, "cb", None, false).is_ok());
-    assert!(locks
-        .cancel_pending_launch("pd3", preparing.as_ref().unwrap(), |_| Ok(()))
-        .is_err());
+    assert!(
+        locks
+            .cancel_pending_launch("pd3", preparing.as_ref().unwrap(), |_| Ok(()))
+            .is_err()
+    );
     drop(writer);
     launch.handoff(|| Ok(())).unwrap();
     let _writer = locks.acquire().await;
     for _ in 0..5 {
         let pending = locks.pending_launch("pd3");
-        assert!(require_game_idle(&locks, "pd3", pending.as_ref(), false)
-            .unwrap_err()
-            .contains("launch is pending"));
+        assert!(
+            require_game_idle(&locks, "pd3", pending.as_ref(), false)
+                .unwrap_err()
+                .contains("launch is pending")
+        );
     }
     let pending = locks.pending_launch("pd3");
     assert!(require_game_idle(&locks, "pd3", pending.as_ref(), true).is_err());
@@ -414,11 +418,13 @@ async fn a_stale_false_process_probe_stays_blocked_after_another_probe_observes_
         locks.observe_launch("pd3", Some(&pending), false),
         Some(super::super::resource_state::PendingGameLaunch::HandedOff)
     );
-    assert!(locks
-        .cancel_pending_launch("pd3", &pending, |_| panic!(
-            "a stale reset must not restore files"
-        ))
-        .is_err());
+    assert!(
+        locks
+            .cancel_pending_launch("pd3", &pending, |_| panic!(
+                "a stale reset must not restore files"
+            ))
+            .is_err()
+    );
     assert!(require_game_idle(&locks, "pd3", Some(&pending), false).is_err());
     assert!(require_game_idle(&locks, "pd3", None, true).is_err());
 }
@@ -506,24 +512,28 @@ fn config_presets_can_be_reviewed_without_movie_support() {
     let (kind, verdict) = assess("Engine.ini", Some(&path), &no_movies, None, Some(&config));
     assert!(matches!(kind, ResourceEntryKind::Ini));
     assert!(verdict.is_ok());
-    assert!(assess(
-        "Engine.ini",
-        Some(&path),
-        &Ok(vec!["Intro.bk2".into()]),
-        None,
-        None
-    )
-    .1
-    .unwrap_err()
-    .contains("not supported"));
+    assert!(
+        assess(
+            "Engine.ini",
+            Some(&path),
+            &Ok(vec!["Intro.bk2".into()]),
+            None,
+            None
+        )
+        .1
+        .unwrap_err()
+        .contains("not supported")
+    );
 }
 
 #[test]
 fn undeclared_configs_and_unknown_games_cannot_choose_a_config_location() {
     assert!(config_presets("pd2").unwrap_err().contains("not supported"));
-    assert!(config_presets("not-a-game")
-        .unwrap_err()
-        .contains("unknown game"));
+    assert!(
+        config_presets("not-a-game")
+            .unwrap_err()
+            .contains("unknown game")
+    );
 }
 
 #[test]
@@ -558,12 +568,14 @@ fn configuration_location_checks_do_not_create_a_missing_file_or_parent() {
         ConfigFileLocation::Missing { path: found } if found == path.to_string_lossy()
     ));
     assert!(!path.parent().unwrap().exists());
-    assert!(IniDestination {
-        path,
-        chosen: false
-    }
-    .validate()
-    .is_err());
+    assert!(
+        IniDestination {
+            path,
+            chosen: false
+        }
+        .validate()
+        .is_err()
+    );
 }
 
 #[test]
@@ -583,12 +595,14 @@ fn configuration_location_checks_report_invalid_files_as_errors() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("Engine.ini");
     fs::create_dir(&path).unwrap();
-    assert!(inspect_engine_ini(IniDestination {
-        path,
-        chosen: false
-    })
-    .unwrap_err()
-    .contains("not a regular file"));
+    assert!(
+        inspect_engine_ini(IniDestination {
+            path,
+            chosen: false
+        })
+        .unwrap_err()
+        .contains("not a regular file")
+    );
 }
 
 #[test]
@@ -749,9 +763,11 @@ fn changed_owned_keys_and_external_removal_block_automatic_restore() {
     .unwrap();
     let deployment = store.load_manifest().unwrap().deployments.remove(0);
     fs::write(&path, b"; own\r\n[S]\r\nA=user\r\nOther=9\r\nB=2\r\n").unwrap();
-    assert!(release_preset(&store, "pd3", &deployment, false)
-        .unwrap_err()
-        .contains("[S] A"));
+    assert!(
+        release_preset(&store, "pd3", &deployment, false)
+            .unwrap_err()
+            .contains("[S] A")
+    );
     assert_eq!(
         fs::read(&path).unwrap(),
         b"; own\r\n[S]\r\nA=user\r\nOther=9\r\nB=2\r\n"
@@ -794,10 +810,12 @@ fn equal_existing_values_have_no_ownership_or_revision_and_duplicate_presets_do_
     .unwrap();
     let manifest = store.load_manifest().unwrap();
     assert!(manifest.ini_revisions.is_empty());
-    assert!(preset_of(&manifest.deployments[0])
-        .unwrap()
-        .changes
-        .is_empty());
+    assert!(
+        preset_of(&manifest.deployments[0])
+            .unwrap()
+            .changes
+            .is_empty()
+    );
     assert_eq!(fs::read(&path).unwrap(), original);
     let deployment = preset(&store, &path, b"[S]\nA=1\nA=2\n");
     assert!(apply_preset(&store, "pd3", &manifest, deployment, Some("preset".into())).is_err());

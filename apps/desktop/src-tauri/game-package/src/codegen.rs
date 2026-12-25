@@ -405,7 +405,10 @@ impl GamePackage {
             optional(movies.as_ref().map(movie_replacement)),
             optional(configs.as_ref().map(config_presets)),
             optional(graphics.as_ref().map(graphics_config)),
-            optional(unreal_config.as_ref().map(|value| format!("{PATH}::UnrealConfig {{ roots: {} }}", list(value.roots.iter().map(config_location).collect())))),
+            optional(unreal_config.as_ref().map(|value| format!(
+                "{PATH}::UnrealConfig {{ roots: {} }}",
+                list(value.roots.iter().map(config_location).collect())
+            ))),
             list(targets.iter().map(target).collect()),
         )
     }

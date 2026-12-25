@@ -1,7 +1,7 @@
 [package]
 name = "modrex"
 version = "0.18.0"
-edition = "2021"
+edition = "2024"
 license = "MIT"
 
 # The contract crate is a member so one cargo invocation formats, lints and locks both.

@@ -4,7 +4,7 @@
 //! validate::check. Exercising them here means CI proves the rejections without needing a
 //! failing build.
 
-use modrex_game_package::{validate, GamePackage, TargetLabel};
+use modrex_game_package::{GamePackage, TargetLabel, validate};
 
 /// Kept minimal on purpose: anything a case does not care about should be able to disappear
 /// without the case changing meaning.

@@ -1,8 +1,8 @@
-use super::on_open_update::{forget_saved_updates, OnOpenUpdate};
-use super::settings::{read_settings, update_channel, update_settings, UpdateChannel};
+use super::on_open_update::{OnOpenUpdate, forget_saved_updates};
+use super::settings::{UpdateChannel, read_settings, update_channel, update_settings};
 use std::sync::{
-    atomic::{AtomicUsize, Ordering},
     Arc,
+    atomic::{AtomicUsize, Ordering},
 };
 use std::time::Duration;
 use tauri::utils::{config::BundleType, platform::bundle_type};

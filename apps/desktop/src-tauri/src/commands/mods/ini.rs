@@ -278,7 +278,7 @@ fn setting(doc: &Doc, section: &str, key: &str) -> Setting {
         [] => {
             return Setting::Absent {
                 section_header: None,
-            }
+            };
         }
         [one] => *one,
         _ => return Setting::Ambiguous,
@@ -288,12 +288,14 @@ fn setting(doc: &Doc, section: &str, key: &str) -> Setting {
         [] => Setting::Absent {
             section_header: Some(header),
         },
-        [(
-            line,
-            LineKind::Key {
-                op: None, value, ..
-            },
-        )] => Setting::Value {
+        [
+            (
+                line,
+                LineKind::Key {
+                    op: None, value, ..
+                },
+            ),
+        ] => Setting::Value {
             line: *line,
             value: value.clone(),
         },
@@ -352,7 +354,7 @@ pub(crate) fn scalar_assignments(text: &str) -> Result<Vec<Assignment>, String> 
                 });
             }
             LineKind::Other => {
-                return Err(format!("the line \"{}\" is not a setting", line.trim()))
+                return Err(format!("the line \"{}\" is not a setting", line.trim()));
             }
         }
     }

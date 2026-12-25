@@ -93,9 +93,11 @@ fn by_name_ambiguous_two_matches_returns_none() {
 fn by_name_wrong_game_returns_none() {
     let index = IdentificationIndex::from_connection(setup_db());
     // "Better Crosshair" exists only in PD2, so it must not match when querying PD3.
-    assert!(index
-        .query_by_name("Better Crosshair", "PAYDAY 3")
-        .is_none());
+    assert!(
+        index
+            .query_by_name("Better Crosshair", "PAYDAY 3")
+            .is_none()
+    );
 }
 
 #[test]

@@ -157,12 +157,14 @@ fn session_pick_overrides_automatic_and_persisted_pick_only_applies_without_an_a
         select_directory(None, || Ok(None), || Ok(Some(picked.clone()))).unwrap(),
         Some((picked, true))
     );
-    assert!(select_directory(
-        None,
-        || Err("marker metadata unavailable".into()),
-        || panic!("errors must surface")
-    )
-    .is_err());
+    assert!(
+        select_directory(
+            None,
+            || Err("marker metadata unavailable".into()),
+            || panic!("errors must surface")
+        )
+        .is_err()
+    );
 }
 
 #[test]

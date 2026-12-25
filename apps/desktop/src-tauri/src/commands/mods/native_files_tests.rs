@@ -1,9 +1,9 @@
 use super::*;
 use crate::commands::launchers::steam_manifest::write_test_catalog;
-use crate::commands::mods::engine::{synthetic_shared_paks_target, ModMetadata, SharedPaks};
+use crate::commands::mods::engine::{ModMetadata, SharedPaks, synthetic_shared_paks_target};
 use crate::commands::mods::{
-    decisions, file_transaction, get_state_path, install, paths, state, InstalledMod, ModFolder,
-    ModsState,
+    InstalledMod, ModFolder, ModsState, decisions, file_transaction, get_state_path, install,
+    paths, state,
 };
 use tempfile::TempDir;
 
@@ -88,18 +88,24 @@ fn pending_update_fixture() -> Fixture {
 #[test]
 fn pending_steam_update_preserves_native_files_and_allows_manual_mod_moves() {
     let fixture = pending_update_fixture();
-    assert!(fixture
-        .native
-        .check_file(&fixture.paks.join("native.pak"))
-        .is_err());
-    assert!(fixture
-        .native
-        .protects(&fixture.paks.join("native.sig"))
-        .unwrap());
-    assert!(fixture
-        .native
-        .check_tree(&fixture.paks.join("native-folder"))
-        .is_err());
+    assert!(
+        fixture
+            .native
+            .check_file(&fixture.paks.join("native.pak"))
+            .is_err()
+    );
+    assert!(
+        fixture
+            .native
+            .protects(&fixture.paks.join("native.sig"))
+            .unwrap()
+    );
+    assert!(
+        fixture
+            .native
+            .check_tree(&fixture.paks.join("native-folder"))
+            .is_err()
+    );
     let source = fixture.paks.join("Manual.pak");
     let destination = fixture.paks.join("Manual.pak.disabled");
     fs::write(&source, b"manual bytes").unwrap();
@@ -223,38 +229,54 @@ async fn scanning_and_moving_uppercase_disabled_files_preserves_the_author_filen
 #[test]
 fn shared_paks_distinguish_native_paths_from_existing_mods_without_provenance() {
     let fixture = fixture();
-    assert!(fixture
-        .native
-        .check_file(&fixture.paks.join("native.pak"))
-        .is_err());
-    assert!(fixture
-        .native
-        .check_file(&fixture.paks.join("NATIVE.PAK"))
-        .is_err());
-    assert!(fixture
-        .native
-        .check_tree(&fixture.paks.join("native-folder"))
-        .is_err());
-    assert!(fixture
-        .native
-        .check_file(&fixture.paks.join("pakchunk99-Map_Hell.pak"))
-        .is_ok());
-    assert!(fixture
-        .native
-        .check_file(&fixture.paks.join("~mods/Manual/12345.pak"))
-        .is_ok());
-    assert!(fixture
-        .native
-        .check_file(&fixture.paks.join("Music.bank"))
-        .is_err());
-    assert!(fixture
-        .native
-        .check_file(&fixture.paks.join("mod.io/123/mod.pak"))
-        .is_err());
-    assert!(fixture
-        .native
-        .check_file(&fixture.paks.join("../outside.pak"))
-        .is_err());
+    assert!(
+        fixture
+            .native
+            .check_file(&fixture.paks.join("native.pak"))
+            .is_err()
+    );
+    assert!(
+        fixture
+            .native
+            .check_file(&fixture.paks.join("NATIVE.PAK"))
+            .is_err()
+    );
+    assert!(
+        fixture
+            .native
+            .check_tree(&fixture.paks.join("native-folder"))
+            .is_err()
+    );
+    assert!(
+        fixture
+            .native
+            .check_file(&fixture.paks.join("pakchunk99-Map_Hell.pak"))
+            .is_ok()
+    );
+    assert!(
+        fixture
+            .native
+            .check_file(&fixture.paks.join("~mods/Manual/12345.pak"))
+            .is_ok()
+    );
+    assert!(
+        fixture
+            .native
+            .check_file(&fixture.paks.join("Music.bank"))
+            .is_err()
+    );
+    assert!(
+        fixture
+            .native
+            .check_file(&fixture.paks.join("mod.io/123/mod.pak"))
+            .is_err()
+    );
+    assert!(
+        fixture
+            .native
+            .check_file(&fixture.paks.join("../outside.pak"))
+            .is_err()
+    );
 }
 
 #[test]
@@ -285,11 +307,13 @@ fn preexisting_mod_file_moves_and_failed_state_save_restore_its_exact_path() {
     moves.unit(SHARED_PAK_ENGINE.primary(), old.clone(), dest.clone());
     let bad_state = fixture.paks.join("cannot-save");
     fs::create_dir(&bad_state).unwrap();
-    assert!(moves
-        .run()
-        .unwrap()
-        .save(&bad_state, &ModsState::default())
-        .is_err());
+    assert!(
+        moves
+            .run()
+            .unwrap()
+            .save(&bad_state, &ModsState::default())
+            .is_err()
+    );
     assert_eq!(fs::read(old).unwrap(), b"manual bytes");
     assert!(!dest.exists());
     assert_eq!(
@@ -337,13 +361,13 @@ fn shared_disabled_update_save_failure_restores_mod_and_state() {
     assert_eq!(fs::read(&dest).unwrap(), b"old manual mod");
     assert!(!fixture.paks.join("pakchunk99-Manual.pak").exists());
     assert_eq!(fs::read(&state_path).unwrap(), before);
-    assert!(fs::read_dir(dest.parent().unwrap())
-        .unwrap()
-        .all(|entry| !entry
+    assert!(fs::read_dir(dest.parent().unwrap()).unwrap().all(|entry| {
+        !entry
             .unwrap()
             .file_name()
             .to_string_lossy()
-            .starts_with(".modrex-install-")));
+            .starts_with(".modrex-install-")
+    }));
     assert_eq!(
         fs::read(fixture.paks.join("native.pak")).unwrap(),
         b"native pak"
@@ -465,13 +489,15 @@ fn shared_installs_preserve_activation_identity_folders_and_native_files() {
         assert_eq!(installed.version, "2");
         assert_eq!(fs::read(&dest).unwrap(), b"updated mod");
         if previous_enabled == Some(false) {
-            assert!(!paths::active_mod_path(
-                game,
-                &installed.filename,
-                folder.as_deref(),
-                cfg.primary()
-            )
-            .exists());
+            assert!(
+                !paths::active_mod_path(
+                    game,
+                    &installed.filename,
+                    folder.as_deref(),
+                    cfg.primary()
+                )
+                .exists()
+            );
         }
         file_transaction::replace_family(
             None,
@@ -704,13 +730,17 @@ fn unicode_aliases_block_missing_native_paths_and_leave_manual_names_editable() 
         &CatalogStore::Steam(fixture.steam.clone()),
     )
     .unwrap();
-    assert!(native
-        .check_file(&fixture.paks.join("οσ/missing.pak"))
-        .is_err());
+    assert!(
+        native
+            .check_file(&fixture.paks.join("οσ/missing.pak"))
+            .is_err()
+    );
     assert!(native.check_tree(&fixture.paks.join("οσ")).is_err());
-    assert!(native
-        .check_file(&fixture.paks.join("ος/missing.pak"))
-        .is_ok());
+    assert!(
+        native
+            .check_file(&fixture.paks.join("ος/missing.pak"))
+            .is_ok()
+    );
     assert!(native.check_file(&fixture.paks.join("個人.pak")).is_ok());
 }
 
@@ -755,10 +785,12 @@ fn an_epic_copy_protects_the_files_its_manifest_lists() {
     )
     .unwrap();
 
-    assert!(native
-        .check_file(&paks.join("native.pak"))
-        .unwrap_err()
-        .contains("belongs to the game"));
+    assert!(
+        native
+            .check_file(&paks.join("native.pak"))
+            .unwrap_err()
+            .contains("belongs to the game")
+    );
     native.check_file(&paks.join("Mod_P.pak")).unwrap();
     native.verify_unchanged().unwrap();
 }

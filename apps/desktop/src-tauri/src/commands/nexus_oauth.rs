@@ -4,8 +4,8 @@
 // refresh_token grant. Endpoints verified live via
 // users.nexusmods.com/.well-known/openid-configuration.
 
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rand::Rng;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -16,7 +16,7 @@ use tauri::{AppHandle, Emitter};
 use crate::commands::api::{describe_request_error, http_client, user_agent};
 use crate::commands::launchers::try_shell_open_external;
 use crate::commands::secrets;
-use crate::commands::settings::{read_settings, update_settings, NexusOAuthTokens};
+use crate::commands::settings::{NexusOAuthTokens, read_settings, update_settings};
 
 const OAUTH_BASE: &str = "https://users.nexusmods.com/oauth";
 

@@ -1,5 +1,5 @@
-use futures::future::{select, Either};
 use futures::StreamExt;
+use futures::future::{Either, select};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::future::Future;
@@ -109,13 +109,13 @@ impl Drop for TempDownload {
         if self.complete {
             return;
         }
-        if let Err(e) = std::fs::remove_file(&self.path) {
-            if e.kind() != std::io::ErrorKind::NotFound {
-                log::warn!(
-                    "could not delete the unfinished download {}: {e}",
-                    self.path.display()
-                );
-            }
+        if let Err(e) = std::fs::remove_file(&self.path)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            log::warn!(
+                "could not delete the unfinished download {}: {e}",
+                self.path.display()
+            );
         }
     }
 }

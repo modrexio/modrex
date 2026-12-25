@@ -739,14 +739,14 @@ pub(crate) fn classify_archive_dirs(
                     // case-insensitive filesystem and has always accepted either spelling.
                     // UE4SS sub-mods ship Scripts/main.lua and scripts/main.lua both, and a
                     // mod install refused here is one the same mod copied in by hand keeps.
-                    if let Some(pos) = name.to_ascii_lowercase().rfind(&suffix) {
-                        if pos > 0 {
-                            let dir = name[..pos].to_string();
-                            if !marker_dirs.contains(&dir) {
-                                marker_dirs.push(dir.clone());
-                            }
-                            out.entry(dir).or_insert_with(|| tag_for(idx));
+                    if let Some(pos) = name.to_ascii_lowercase().rfind(&suffix)
+                        && pos > 0
+                    {
+                        let dir = name[..pos].to_string();
+                        if !marker_dirs.contains(&dir) {
+                            marker_dirs.push(dir.clone());
                         }
+                        out.entry(dir).or_insert_with(|| tag_for(idx));
                     }
                 }
             }
@@ -791,12 +791,12 @@ pub(crate) fn classify_archive_dirs(
             // No markers and no explicit segment: every top-level directory is an override mod.
             if chosen.is_empty() {
                 for name in names {
-                    if let Some(slash) = name.find('/') {
-                        if slash > 0 {
-                            let d = name[..slash].to_string();
-                            if !chosen.contains(&d) {
-                                chosen.push(d);
-                            }
+                    if let Some(slash) = name.find('/')
+                        && slash > 0
+                    {
+                        let d = name[..slash].to_string();
+                        if !chosen.contains(&d) {
+                            chosen.push(d);
                         }
                     }
                 }
@@ -953,11 +953,11 @@ fn extract_dir_7z(
                 let _ = std::fs::create_dir_all(&dest_path);
                 return Ok(EntryDecision::Continue);
             }
-            if let Some(parent) = dest_path.parent() {
-                if let Err(e) = std::fs::create_dir_all(parent) {
-                    *write_err.borrow_mut() = Some(e.to_string());
-                    return Ok(EntryDecision::Stop);
-                }
+            if let Some(parent) = dest_path.parent()
+                && let Err(e) = std::fs::create_dir_all(parent)
+            {
+                *write_err.borrow_mut() = Some(e.to_string());
+                return Ok(EntryDecision::Stop);
             }
             let write = File::create(&dest_path)
                 .map_err(|e| e.to_string())
@@ -1173,11 +1173,11 @@ fn extract_flat_7z(
                 let _ = std::fs::create_dir_all(&dest_path);
                 return Ok(EntryDecision::Continue);
             }
-            if let Some(parent) = dest_path.parent() {
-                if let Err(e) = std::fs::create_dir_all(parent) {
-                    *write_err.borrow_mut() = Some(e.to_string());
-                    return Ok(EntryDecision::Stop);
-                }
+            if let Some(parent) = dest_path.parent()
+                && let Err(e) = std::fs::create_dir_all(parent)
+            {
+                *write_err.borrow_mut() = Some(e.to_string());
+                return Ok(EntryDecision::Stop);
             }
             let write = File::create(&dest_path)
                 .map_err(|e| e.to_string())
@@ -1917,11 +1917,11 @@ pub(super) fn resolve_with_selection(
     registry: &StagingRegistry,
     select_single: bool,
 ) -> ResolvedArchive {
-    if cfg.primary().shared_paks.is_some() {
-        if let Err(error) = validate_shared_pak_download(&downloaded, cfg) {
-            cleanup::run_sync(&CleanupPlan::RemoveOwnedFile(downloaded));
-            return Err(ResolveError::Failure(error));
-        }
+    if cfg.primary().shared_paks.is_some()
+        && let Err(error) = validate_shared_pak_download(&downloaded, cfg)
+    {
+        cleanup::run_sync(&CleanupPlan::RemoveOwnedFile(downloaded));
+        return Err(ResolveError::Failure(error));
     }
     // Must run before detect_archive: a decoded container is a ZIP by magic bytes and would
     // fall through to the Directory-unit path without this early check.
@@ -2077,32 +2077,32 @@ pub(super) fn resolve_with_selection(
             // Content packs that install inside another mod (e.g. Menu Backgrounds sets) carry no
             // marker and no asset-DB structure, so the target classification can't place them.
             // Recognize them up front and hand off to the host-pack install path.
-            if cfg.game_id == "pd2" {
-                if let Some(m) = detect_host_pack(&names) {
-                    let zip_path = downloaded.to_string_lossy().to_string();
-                    let staged: Vec<StagedEntry> = m
-                        .dirs
-                        .iter()
-                        .map(|d| StagedEntry {
-                            source: StagedEntrySource::Directory { prefix: d.clone() },
-                            display_name: d.clone(),
-                        })
-                        .collect();
-                    let archive_handle =
-                        stage_archive(registry, StagedArchiveKind::HostPack, &zip_path, staged)?;
-                    return Err(prompt_err(InstallPrompt::HostModPack(HostPackPayload {
-                        archive_handle,
-                        entries: m.dirs,
-                        host_mod_id: m.host.host_mod_id,
-                        host_name: m.host.host_name.to_string(),
-                        host_subpath: m.host.subpath.join("/"),
-                        mod_id: None,
-                        mod_name: None,
-                        file_id: None,
-                        file_type: None,
-                        mod_version: None,
-                    })));
-                }
+            if cfg.game_id == "pd2"
+                && let Some(m) = detect_host_pack(&names)
+            {
+                let zip_path = downloaded.to_string_lossy().to_string();
+                let staged: Vec<StagedEntry> = m
+                    .dirs
+                    .iter()
+                    .map(|d| StagedEntry {
+                        source: StagedEntrySource::Directory { prefix: d.clone() },
+                        display_name: d.clone(),
+                    })
+                    .collect();
+                let archive_handle =
+                    stage_archive(registry, StagedArchiveKind::HostPack, &zip_path, staged)?;
+                return Err(prompt_err(InstallPrompt::HostModPack(HostPackPayload {
+                    archive_handle,
+                    entries: m.dirs,
+                    host_mod_id: m.host.host_mod_id,
+                    host_name: m.host.host_name.to_string(),
+                    host_subpath: m.host.subpath.join("/"),
+                    mod_id: None,
+                    mod_name: None,
+                    file_id: None,
+                    file_type: None,
+                    mod_version: None,
+                })));
             }
             // A flat folder of loose files (no marker, no nested asset structure) can't be a real
             // override mod and is not a known host pack: it installs inside some other mod no

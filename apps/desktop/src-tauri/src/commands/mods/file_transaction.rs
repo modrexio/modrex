@@ -96,7 +96,11 @@ pub(super) fn replace_family(
             }
         }
         if !errors.is_empty() {
-            return Err(format!("{failure}. Restoring the original files failed: {}. The replacement backup was kept at {}", errors.join(", "), stash.display()));
+            return Err(format!(
+                "{failure}. Restoring the original files failed: {}. The replacement backup was kept at {}",
+                errors.join(", "),
+                stash.display()
+            ));
         }
         if let Err(error) = fs::remove_dir_all(&stash) {
             return Err(format!(

@@ -149,7 +149,7 @@ pub(super) fn resolve_rows(
                 return Err(format!(
                     "Member {} does not need a file choice",
                     row.member_key
-                ))
+                ));
             }
             (
                 ShareResolution::Ready { file, .. } | ShareResolution::NexusDownload { file },
