@@ -10,6 +10,7 @@ struct Game {
     root: TempDir,
     state: PathBuf,
     cfg: &'static mods::ModEngineConfig,
+    launcher: Option<&'static str>,
 }
 
 impl Game {
@@ -17,7 +18,12 @@ impl Game {
         let root = TempDir::new().unwrap();
         let cfg = mods::engine_for_game(id).unwrap();
         let state = mods::get_state_path(root.path().to_str().unwrap(), cfg);
-        Self { root, cfg, state }
+        Self {
+            root,
+            state,
+            cfg,
+            launcher: None,
+        }
     }
 
     fn install(&self) -> Install<'_> {
@@ -25,7 +31,7 @@ impl Game {
             game_path: self.root.path().to_str().unwrap(),
             state_path: &self.state,
             cfg: self.cfg,
-            launcher: None,
+            launcher: self.launcher,
         }
     }
 
@@ -199,6 +205,43 @@ async fn workshop_siblings_survive_archive_replay_and_a_profile_switch() {
     assert!(game.install().read().unwrap().mods.is_empty());
     profiles::switch(&game.store(), &game.install(), &id).unwrap();
     assert_layout();
+}
+
+/// Crime Boss keeps the switch of each mod in a file of its own, which a player may have damaged.
+#[tokio::test]
+async fn a_shared_mod_that_cannot_be_switched_off_says_it_is_installed_and_can_be_retried() {
+    let profile = TempDir::new().unwrap();
+    let settings = profile
+        .path()
+        .join("Saved Games/CrimeBoss/Steam/Saved/ModSettings");
+    fs::create_dir_all(&settings).unwrap();
+    let switch = settings.join("foo.json");
+    fs::write(&switch, "not json").unwrap();
+    mods::crimeboss_settings::USER_PROFILE.set(Some(profile.path().to_path_buf()));
+    let game = Game {
+        launcher: Some("steam"),
+        ..Game::new("cb")
+    };
+    let pak = "FooCrimeBoss-WindowsNoEditor.pak";
+    let mut member = workshop(7, 8, "Foo");
+    member["enabled"] = json!(false);
+    member["archiveMember"] = json!(pak);
+    let (id, rows) = setup(&game, vec![member], json!([]), json!([{"mod":1}]));
+    let files: &[(&str, &[u8])] = &[(pak, b"pak")];
+
+    let outcome = deliver(&game, &id, &rows[0], files).await;
+
+    assert_matches!(outcome, MemberOutcome::Failed { error } if error.starts_with("The mod was installed, but it could not be switched off"));
+    assert!(game.install().read().unwrap().mods[0].enabled);
+
+    fs::write(&switch, r#"[{"name":"enabled","value":"true"}]"#).unwrap();
+    let outcome = deliver(&game, &id, &rows[0], files).await;
+
+    assert_matches!(outcome, MemberOutcome::Installed { ref install_id } if install_id == &rows[0].pending.install_id, "{outcome:?}");
+    let installed = game.install().read().unwrap().mods;
+    assert_eq!(installed.len(), 1);
+    assert!(!installed[0].enabled);
+    assert!(game.store().get(&id).unwrap().pending.is_empty());
 }
 
 #[tokio::test]

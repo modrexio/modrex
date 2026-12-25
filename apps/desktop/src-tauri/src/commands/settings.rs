@@ -423,7 +423,10 @@ fn update_file<T>(path: &Path, mutate: impl FnOnce(&mut Settings) -> T) -> Resul
 
 const DAMAGED_PREFIX: &str = "settings.json.damaged-";
 
-fn remove_damaged_copies(path: &Path, wanted: impl Fn(&[u8]) -> bool) -> std::io::Result<()> {
+fn remove_damaged_copies(
+    path: &Path,
+    wanted: impl Fn(&Path) -> std::io::Result<bool>,
+) -> std::io::Result<()> {
     let dir = path.parent().expect("settings.json is in a folder");
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
@@ -432,7 +435,7 @@ fn remove_damaged_copies(path: &Path, wanted: impl Fn(&[u8]) -> bool) -> std::io
             .to_string_lossy()
             .strip_prefix(DAMAGED_PREFIX)
             .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok_and(|uuid| uuid.to_string() == id));
-        if is_copy && entry.file_type()?.is_file() && wanted(&std::fs::read(entry.path())?) {
+        if is_copy && entry.file_type()?.is_file() && wanted(&entry.path())? {
             std::fs::remove_file(entry.path())?;
         }
     }
@@ -443,8 +446,10 @@ fn remove_damaged_copies(path: &Path, wanted: impl Fn(&[u8]) -> bool) -> std::io
 /// while the credential store is unavailable. The others stay, since they may be the only record
 /// of the user's games.
 pub(crate) fn remove_saved_tokens(app: &AppHandle) -> Result<(), String> {
-    remove_damaged_copies(&settings_path(app), holds_tokens)
-        .map_err(|e| format!("Could not remove a copy of your sign-in: {e}"))
+    remove_damaged_copies(&settings_path(app), |copy| {
+        Ok(holds_tokens(&std::fs::read(copy)?))
+    })
+    .map_err(|e| format!("Could not remove a copy of your sign-in: {e}"))
 }
 
 // A damaged file cannot be parsed, so this looks for a token field followed by a string.
@@ -473,11 +478,12 @@ pub fn reset_app_settings(app: AppHandle) -> Result<(), String> {
     reset_file(&settings_path(&app))
 }
 
-// Written without reading the file first, so a reset works on one that cannot be read.
+// Neither the settings nor a copy of them has to be readable here. The settings go last, because
+// a reset that reports an error must not have cleared them.
 fn reset_file(path: &Path) -> Result<(), String> {
-    write_settings(path, &Settings::default())?;
-    remove_damaged_copies(path, |_| true)
-        .map_err(|e| format!("Could not remove the copies of your damaged settings: {e}"))
+    remove_damaged_copies(path, |_| Ok(true))
+        .map_err(|e| format!("Could not remove the copies of your damaged settings: {e}"))?;
+    write_settings(path, &Settings::default())
 }
 
 /// On first launch after the Electron-to-Tauri migration, copy settings.json

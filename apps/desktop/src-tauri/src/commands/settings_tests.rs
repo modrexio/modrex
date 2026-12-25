@@ -511,6 +511,40 @@ fn a_reset_works_on_a_damaged_file_and_leaves_no_copy_of_it() {
     assert!(!saved.auto_launch_sisr);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_reset_removes_a_copy_it_cannot_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    std::fs::write(&path, "not json").unwrap();
+    update_file(&path, |s| s.auto_launch_sisr = true).unwrap();
+    let copy = damaged_copies(dir.path()).remove(0);
+    std::fs::set_permissions(&copy, PermissionsExt::from_mode(0o000)).unwrap();
+
+    reset_file(&path).unwrap();
+
+    assert!(!copy.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_reset_that_cannot_remove_the_copies_keeps_the_settings() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    update_file(&path, |s| s.auto_launch_sisr = true).unwrap();
+    let saved = std::fs::read(&path).unwrap();
+    // The files in a folder that cannot be listed can still be replaced.
+    std::fs::set_permissions(dir.path(), PermissionsExt::from_mode(0o300)).unwrap();
+
+    let result = reset_file(&path);
+
+    std::fs::set_permissions(dir.path(), PermissionsExt::from_mode(0o700)).unwrap();
+    result.unwrap_err();
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+}
+
 #[test]
 fn inline_tokens_are_found_in_any_json_layout() {
     for content in [
@@ -541,7 +575,7 @@ fn only_damaged_copies_made_by_modrex_are_removed() {
     let folder = copy(&uuid::Uuid::new_v4().to_string());
     std::fs::create_dir(&folder).unwrap();
 
-    remove_damaged_copies(&path, holds_tokens).unwrap();
+    remove_damaged_copies(&path, |copy| Ok(holds_tokens(&std::fs::read(copy)?))).unwrap();
     assert!(!ours.exists());
     assert!(without_tokens.exists());
 

@@ -181,21 +181,20 @@ export default function App({ updated = null }: { updated?: UpdatedNotice | null
             void logError('Reading update channel failed: ' + String(error))
         })
     }, [])
-    const handleUpdateChannel = useCallback(
-        async (channel: UpdateChannel) => {
-            // Shown before it is saved, because saving waits for a running update download.
+    // Saving waits for a running update download, so until then the picked channel shows and the
+    // update found on the previous one is hidden. A save that fails brings both back.
+    const [pendingChannel, setPendingChannel] = useState<UpdateChannel | null>(null)
+    const handleUpdateChannel = useCallback(async (channel: UpdateChannel) => {
+        setPendingChannel(channel)
+        try {
+            await api.setUpdateChannel(channel)
             setUpdateChannel(channel)
             setUpdate(null)
             setShowUpdateModal(false)
-            try {
-                await api.setUpdateChannel(channel)
-            } catch (error) {
-                setUpdateChannel(updateChannel)
-                throw error
-            }
-        },
-        [updateChannel]
-    )
+        } finally {
+            setPendingChannel(null)
+        }
+    }, [])
 
     const [discordPresenceEnabled, setDiscordPresenceEnabled] = useState(true)
     const handleDiscordPresenceEnabled = useCallback((enabled: boolean) => {
@@ -336,12 +335,12 @@ export default function App({ updated = null }: { updated?: UpdatedNotice | null
         discordPresenceEnabled,
         onDiscordPresenceEnabled: handleDiscordPresenceEnabled,
         appUpdatesSupported,
-        updateChannel,
+        updateChannel: pendingChannel ?? updateChannel,
         onUpdateChannel: handleUpdateChannel,
     }
     const topBar = {
         update:
-            update && update.phase !== 'available' && !showUpdateModal
+            update && !pendingChannel && update.phase !== 'available' && !showUpdateModal
                 ? { phase: update.phase, percent: update.percent }
                 : null,
         onDismissUpdate: () => setUpdate(null),
@@ -440,7 +439,7 @@ export default function App({ updated = null }: { updated?: UpdatedNotice | null
                         </div>
                     )}
                     <Dialog
-                        open={showUpdateModal && !!update}
+                        open={showUpdateModal && !!update && !pendingChannel}
                         onOpenChange={(open) => !open && setShowUpdateModal(false)}
                         title={update ? t('app.updateNotesTitle', { version: update.version }) : ''}
                         className="w-full max-w-lg max-h-[80vh]"

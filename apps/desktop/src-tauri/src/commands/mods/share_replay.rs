@@ -83,7 +83,8 @@ pub(super) fn finish(
             uid,
             cfg,
             install.launcher,
-        )?;
+        )
+        .map_err(|e| format!("The mod was installed, but it could not be switched off: {e}"))?;
     }
     if let Some(priority) = reference.priority {
         let item = TopLevelItem::Mod { id: uid.into() };

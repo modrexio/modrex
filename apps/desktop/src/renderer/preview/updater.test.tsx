@@ -186,6 +186,21 @@ async function mountSettings(channel: 'stable' | 'nightly' = 'stable') {
     return { api, emit, channel: await screen.findByRole('combobox', { name: 'Update channel' }) }
 }
 
+// Leaves the downloaded update in the top bar, with its dialog closed.
+async function finishDownload(emit: (event: string, payload?: unknown) => Promise<void>) {
+    await act(() =>
+        emit('updater:update-available', {
+            version: '0.15.1',
+            strategy: 'manual',
+            body: '',
+            releaseUrl: 'https://github.com/modrexio/modrex/releases/tag/v0.15.1',
+        })
+    )
+    await act(() => emit('updater:update-ready'))
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+    expect(screen.getByRole('button', { name: 'Restart & Install' })).toBeTruthy()
+}
+
 async function pick(channel: HTMLElement, value: string) {
     await act(async () => {
         fireEvent.change(channel, { target: { value } })
@@ -225,12 +240,43 @@ test('a channel that could not be saved stays on the previous one', async () => 
     expect(check).not.toHaveBeenCalled()
 })
 
+test('a channel that could not be saved keeps the downloaded update', async () => {
+    const { api, emit, channel } = await mountSettings('nightly')
+    vi.spyOn(api, 'setUpdateChannel').mockRejectedValue(new Error('disk full'))
+    await finishDownload(emit)
+
+    await pick(channel, 'stable')
+
+    expect(screen.getByText('Error: disk full')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Restart & Install' })).toBeTruthy()
+})
+
+test('an earlier channel that could not be saved does not replace a later one', async () => {
+    vi.doMock('../src/appVersion', () => ({ isNightlyBuild: true }))
+    const { api, channel } = await mountSettings('nightly')
+    const saves: { resolve: () => void; reject: (error: Error) => void }[] = []
+    vi.spyOn(api, 'setUpdateChannel').mockImplementation(
+        () => new Promise((resolve, reject) => void saves.push({ resolve, reject }))
+    )
+    await pick(channel, 'stable')
+    await pick(channel, 'nightly')
+    await pick(channel, 'stable')
+
+    await act(async () => saves[0]!.reject(new Error('disk full')))
+    await act(async () => saves[1]!.resolve())
+    await act(async () => saves[2]!.resolve())
+
+    expect((channel as HTMLSelectElement).value).toBe('stable')
+})
+
 test('a channel shows as picked while saving waits for a running download', async () => {
     vi.stubEnv('DEV', false)
-    const { api, channel } = await mountSettings('nightly')
+    const { api, emit, channel } = await mountSettings('nightly')
     vi.spyOn(api, 'setUpdateChannel').mockReturnValue(new Promise(() => {}))
+    await finishDownload(emit)
     await pick(channel, 'stable')
     expect((channel as HTMLSelectElement).value).toBe('stable')
+    expect(screen.queryByRole('button', { name: 'Restart & Install' })).toBeNull()
 })
 
 test('a stable build asks before moving to Nightly and saves nothing on cancel', async () => {
