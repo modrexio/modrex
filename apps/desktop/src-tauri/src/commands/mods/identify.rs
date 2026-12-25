@@ -502,8 +502,7 @@ pub(crate) fn resync_crimeboss_enabled_flags(
             None
         };
         let Some(path) = path else { continue };
-        if let Some(real_enabled) =
-            crimeboss_settings::read_enabled(&path, target.is_directory_unit(), launcher)
+        if let Some(real_enabled) = crimeboss_settings::read_enabled(&path, target, launcher)
             && real_enabled != m.enabled
         {
             m.enabled = real_enabled;

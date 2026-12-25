@@ -42,7 +42,6 @@ export interface ModActions {
     clearRemovingLoader: () => void
     movingCrimeBossTarget: InstalledMod | null
     crimeBossMoveBusy: boolean
-    crimeBossMoveError: string | null
     identifyNexusResult: IdentifyNexusResult | null
     dismissIdentifyNexusResult: () => void
     handleRefresh: () => Promise<void>
@@ -74,7 +73,6 @@ export function useModActions(
     const [removingLoader, setRemovingLoader] = useState(false)
     const [movingCrimeBossTarget, setMovingCrimeBossTarget] = useState<InstalledMod | null>(null)
     const [crimeBossMoveBusy, setCrimeBossMoveBusy] = useState(false)
-    const [crimeBossMoveError, setCrimeBossMoveError] = useState<string | null>(null)
     const [identifyNexusResult, setIdentifyNexusResult] = useState<IdentifyNexusResult | null>(null)
     const [nexusChoice, setNexusChoice] = useState<ModActions['nexusChoice']>(null)
     const identifyNexusResultTimer = useRef<number | null>(null)
@@ -303,21 +301,26 @@ export function useModActions(
     // Table merge behavior, ~mods -> Mods/ only gains it, but either way the move is silent
     // otherwise, so the dialog is also the only feedback that anything happened.
     function requestMoveCrimeBossTarget(mod: InstalledMod) {
-        setCrimeBossMoveError(null)
         setMovingCrimeBossTarget(mod)
     }
 
+    // A move that reports an error may still have moved the files, and the next move would then go
+    // the other way. So the dialog closes either way and the list shows where the mod is.
     async function doMoveCrimeBossTarget(mod: InstalledMod) {
         if (!gamePath) return
         setCrimeBossMoveBusy(true)
-        setCrimeBossMoveError(null)
+        setModActionError(null)
         try {
-            await api.moveCrimeBossModTarget(mod.uid, gamePath)
-            await onRefreshInstalled()
-            setMovingCrimeBossTarget(null)
-        } catch (e) {
-            setCrimeBossMoveError(String(e))
+            setModActionError(
+                await runBulkAction(
+                    [mod],
+                    (m) => m.name,
+                    (m) => api.moveCrimeBossModTarget(m.uid, gamePath),
+                    onRefreshInstalled
+                )
+            )
         } finally {
+            setMovingCrimeBossTarget(null)
             setCrimeBossMoveBusy(false)
         }
     }
@@ -328,7 +331,6 @@ export function useModActions(
 
     function cancelMoveCrimeBossTarget() {
         setMovingCrimeBossTarget(null)
-        setCrimeBossMoveError(null)
     }
 
     return {
@@ -345,7 +347,6 @@ export function useModActions(
         clearRemovingLoader: () => setRemovingLoader(false),
         movingCrimeBossTarget,
         crimeBossMoveBusy,
-        crimeBossMoveError,
         identifyNexusResult,
         dismissIdentifyNexusResult: () => setIdentifyNexusResult(null),
         handleRefresh,

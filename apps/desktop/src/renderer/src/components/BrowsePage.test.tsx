@@ -138,4 +138,13 @@ describe('Browse remove', () => {
         expect(screen.queryByTestId('ue4ss-remove')).toBeNull()
         expect(api.uninstallMod).toHaveBeenCalledWith('mod', 'C:/game', 'pd3')
     })
+
+    it('shows why a mod could not be uninstalled', async () => {
+        vi.mocked(api.uninstallMod).mockRejectedValue('file locked')
+        renderPage(true, 'C:/game', [record({})])
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: `remove ${page.id}` }))
+        })
+        expect(screen.getByText(/file locked/)).toBeTruthy()
+    })
 })

@@ -381,6 +381,7 @@ pub(super) fn declared_config_path(
 
 #[cfg(windows)]
 fn local_app_data() -> Result<PathBuf, String> {
+    use std::mem::DropGuard;
     use std::os::windows::ffi::OsStringExt;
     #[repr(C)]
     struct Guid {
@@ -411,26 +412,23 @@ fn local_app_data() -> Result<PathBuf, String> {
     let mut pointer = std::ptr::null_mut();
     // SAFETY: id and pointer are valid for the call, and a null token means the current user.
     let result = unsafe { SHGetKnownFolderPath(&id, 0, std::ptr::null_mut(), &mut pointer) };
+    // SAFETY: the shell allocated the pointer or left it null, and freeing null does nothing.
+    let path = DropGuard::new(pointer, |path| unsafe { CoTaskMemFree(path.cast()) });
     if result < 0 {
-        // SAFETY: the shell allocated the pointer or left it null, and freeing null does nothing.
-        unsafe {
-            CoTaskMemFree(pointer.cast());
-        }
         return Err(format!(
             "Windows could not resolve Local AppData: {result:#x}"
         ));
     }
     let mut length = 0;
-    // SAFETY: a successful call returns a string ending in a null. It is copied before it is freed,
-    // and nothing uses the pointer afterwards.
-    unsafe {
-        while *pointer.add(length) != 0 {
+    // SAFETY: a successful call returns a string ending in a null, which is copied here before
+    // the guard frees it.
+    let path = unsafe {
+        while *path.add(length) != 0 {
             length += 1;
         }
-        let path = std::ffi::OsString::from_wide(std::slice::from_raw_parts(pointer, length));
-        CoTaskMemFree(pointer.cast());
-        Ok(PathBuf::from(path))
-    }
+        std::ffi::OsString::from_wide(std::slice::from_raw_parts(*path, length))
+    };
+    Ok(PathBuf::from(path))
 }
 
 /// Checks a candidate Engine.ini and returns its canonical path. Links at the file itself and

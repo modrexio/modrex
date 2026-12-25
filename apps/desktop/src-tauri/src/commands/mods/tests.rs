@@ -10858,3 +10858,477 @@ fn a_modworkshop_install_never_continues_another_sources_mod_with_the_same_numbe
 
     assert!(catalog_predecessor(&[nexus], "12", 7).is_none());
 }
+
+// ── a failure is reported rather than recorded as done ───────────────────────
+
+fn installed_with(game: &str, game_id: &str, filename: &str) -> PathBuf {
+    let sp = get_state_path(game, engine_for_game(game_id).unwrap());
+    let mut state = read_state(&sp).unwrap();
+    state.mods.push(InstalledMod {
+        uid: "1".into(),
+        id: 1,
+        name: "Stuck Mod".into(),
+        filename: filename.into(),
+        enabled: true,
+        ..InstalledMod::default()
+    });
+    save_state(&sp, &state).unwrap();
+    sp
+}
+
+#[test]
+fn a_mod_whose_file_cannot_be_removed_stays_installed() {
+    let tmp = TempDir::new().unwrap();
+    let game = tmp.path().to_str().unwrap();
+    let cfg = engine_for_game("pd3").unwrap();
+    let sp = installed_with(game, "pd3", "001_Stuck.pak");
+    // A directory under the name of the pak is something remove_file refuses on every system.
+    fs::create_dir_all(mods_base(game, cfg.primary()).join("001_Stuck.pak")).unwrap();
+
+    uninstall_mod_op(game, &sp, "1", cfg).unwrap_err();
+
+    assert_eq!(read_state(&sp).unwrap().mods.len(), 1);
+}
+
+#[test]
+fn a_mod_whose_folder_cannot_be_removed_stays_installed() {
+    let tmp = TempDir::new().unwrap();
+    let game = tmp.path().to_str().unwrap();
+    let cfg = engine_for_game("pd2").unwrap();
+    let sp = installed_with(game, "pd2", "Stuck");
+    let mods_dir = mods_base(game, cfg.primary());
+    fs::create_dir_all(&mods_dir).unwrap();
+    fs::write(mods_dir.join("Stuck"), b"not a folder").unwrap();
+
+    uninstall_mod_op(game, &sp, "1", cfg).unwrap_err();
+
+    assert_eq!(read_state(&sp).unwrap().mods.len(), 1);
+}
+
+#[test]
+fn a_companion_that_cannot_be_extracted_fails_the_install() {
+    let zip = make_zip(&[("TestMod.pak", b"pak"), ("TestMod.ucas", b"ucas")]);
+    let tmp = TempDir::new().unwrap();
+    let dest = tmp.path().join("TestMod.pak");
+    fs::create_dir(dest.with_extension("ucas")).unwrap();
+
+    super::zip::extract_staged_entry_with_sidecars(
+        zip.path(),
+        &super::zip::staged_entry_for_test(zip.path(), "TestMod.pak"),
+        &dest,
+        &["ucas", "utoc"],
+    )
+    .unwrap_err();
+}
+
+#[test]
+fn a_crimeboss_mod_the_game_was_not_told_about_keeps_its_state() {
+    let game_tmp = TempDir::new().unwrap();
+    let game = game_tmp.path().to_str().unwrap();
+    let cfg = engine_for_game("cb").unwrap();
+    let sp = installed_with(game, "cb", "Stuck");
+    let pak_dir = game_tmp
+        .path()
+        .join("CrimeBoss/Mods/Stuck/Content/Paks/WindowsNoEditor");
+    fs::create_dir_all(&pak_dir).unwrap();
+    fs::write(pak_dir.join("StuckCrimeBoss-WindowsNoEditor.pak"), b"pak").unwrap();
+    let profile = TempDir::new().unwrap();
+    let settings = profile
+        .path()
+        .join("Saved Games/CrimeBoss/Steam/Saved/ModSettings");
+    fs::create_dir_all(&settings).unwrap();
+    fs::write(settings.join("stuck.json"), b"not json").unwrap();
+    crimeboss_settings::USER_PROFILE.set(Some(profile.path().to_path_buf()));
+
+    disable_mod_op(game, &sp, "1", cfg, Some("steam")).unwrap_err();
+
+    assert!(read_state(&sp).unwrap().mods[0].enabled);
+    assert!(pak_dir.exists(), "the mod must stay in the active folder");
+}
+
+// ── a failed extraction leaves nothing in the temp folder ────────────────────
+
+/// Whether a staging folder in the temp folder holds this path. Each test makes its path unique,
+/// because the tests share that folder.
+fn is_staged(path: &str) -> bool {
+    fs::read_dir(std::env::temp_dir())
+        .unwrap()
+        .flatten()
+        .any(|staging| staging.path().join(path).exists())
+}
+
+#[test]
+fn a_mod_folder_that_fails_to_extract_leaves_no_staging_folder() {
+    let name = format!("Broken-{}", Uuid::new_v4());
+    // The second entry needs a folder where the first one put a file.
+    let zip = make_zip(&[
+        (&format!("{name}/mod.txt"), br#"{"name":"Broken"}"#),
+        (&format!("{name}/data"), b"a file"),
+        (&format!("{name}/data/inner.lua"), b"--"),
+    ]);
+    let archive = zip.path().to_path_buf();
+
+    let result = resolve_archive_download(
+        archive.clone(),
+        engine_for_game("pd2").unwrap(),
+        &StagingRegistry::new(),
+    );
+
+    assert_matches!(result, Err(ResolveError::Failure(_)));
+    assert!(!is_staged(&name));
+    assert!(archive.exists(), "the download is the caller's to remove");
+}
+
+#[test]
+fn a_skeleton_with_a_damaged_companion_leaves_no_staging_folder() {
+    let name = format!("Broken-{}", Uuid::new_v4());
+    let pak = format!("{name}.pak");
+    let zip = NamedTempFile::new().unwrap();
+    let mut writer = ::zip::ZipWriter::new(File::create(zip.path()).unwrap());
+    let stored = ::zip::write::SimpleFileOptions::default()
+        .compression_method(::zip::CompressionMethod::Stored);
+    for (entry, data) in [(&pak, "pak bytes"), (&format!("{name}.ucas"), "companion")] {
+        writer.start_file(entry, stored).unwrap();
+        writer.write_all(data.as_bytes()).unwrap();
+    }
+    writer.finish().unwrap();
+    // The entry's checksum stops matching its bytes.
+    let mut bytes = fs::read(zip.path()).unwrap();
+    let at = bytes.windows(9).position(|w| w == b"companion").unwrap();
+    bytes[at] = b'X';
+    fs::write(zip.path(), bytes).unwrap();
+
+    super::zip::extract_entry_into_crimeboss_skeleton_at(
+        zip.path(),
+        &super::zip::staged_entry_for_test(zip.path(), &pak),
+        &["ucas"],
+    )
+    .unwrap_err();
+
+    assert!(!is_staged(&format!("Content/Paks/WindowsNoEditor/{pak}")));
+}
+
+// ── uninstall only forgets a mod once its files are gone ─────────────────────
+
+#[test]
+fn uninstalling_again_still_reports_a_companion_that_stays() {
+    let tmp = TempDir::new().unwrap();
+    let game = tmp.path().to_str().unwrap();
+    let cfg = engine_for_game("cb").unwrap();
+    let sp = installed_with(game, "cb", "001_Stuck.pak");
+    let mut state = read_state(&sp).unwrap();
+    state.mods[0].location = Some("paks".into());
+    // Switched off inside the game, which leaves the files in the active folder.
+    state.mods[0].enabled = false;
+    save_state(&sp, &state).unwrap();
+    let dir = mods_base(game, cfg.target_for(Some("paks")));
+    fs::create_dir_all(dir.join("001_Stuck.ucas")).unwrap();
+    fs::write(dir.join("001_Stuck.pak"), b"pak").unwrap();
+
+    for _ in 0..2 {
+        uninstall_mod_op(game, &sp, "1", cfg).unwrap_err();
+        assert_eq!(read_state(&sp).unwrap().mods.len(), 1);
+    }
+
+    fs::remove_dir(dir.join("001_Stuck.ucas")).unwrap();
+    uninstall_mod_op(game, &sp, "1", cfg).unwrap();
+    assert!(read_state(&sp).unwrap().mods.is_empty());
+}
+
+#[test]
+fn a_mod_switched_off_inside_crimeboss_is_removed_from_the_active_folder() {
+    let tmp = TempDir::new().unwrap();
+    let game = tmp.path().to_str().unwrap();
+    let cfg = engine_for_game("cb").unwrap();
+    let sp = installed_with(game, "cb", "Switched");
+    let mut state = read_state(&sp).unwrap();
+    state.mods[0].enabled = false;
+    save_state(&sp, &state).unwrap();
+    let mod_dir = mods_base(game, cfg.primary()).join("Switched");
+    fs::create_dir_all(&mod_dir).unwrap();
+
+    uninstall_mod_op(game, &sp, "1", cfg).unwrap();
+
+    assert!(!mod_dir.exists());
+    assert!(read_state(&sp).unwrap().mods.is_empty());
+}
+
+/// Writes a Crime Boss settings file for the mod id and points this thread at its profile.
+fn crimeboss_profile(id: &str, content: &str) -> (TempDir, PathBuf) {
+    let profile = TempDir::new().unwrap();
+    let dir = profile
+        .path()
+        .join("Saved Games/CrimeBoss/Steam/Saved/ModSettings");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(format!("{id}.json"));
+    fs::write(&file, content).unwrap();
+    crimeboss_settings::USER_PROFILE.set(Some(profile.path().to_path_buf()));
+    (profile, file)
+}
+
+#[test]
+fn a_legacy_crimeboss_pak_is_switched_on_again_in_the_game() {
+    let tmp = TempDir::new().unwrap();
+    let game = tmp.path().to_str().unwrap();
+    let cfg = engine_for_game("cb").unwrap();
+    let pak = "001_FooCrimeBoss-WindowsNoEditor.pak";
+    let sp = installed_with(game, "cb", pak);
+    let mut state = read_state(&sp).unwrap();
+    state.mods[0].location = Some("paks".into());
+    save_state(&sp, &state).unwrap();
+    let dir = mods_base(game, cfg.target_for(Some("paks")));
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join(pak), b"pak").unwrap();
+    let (_profile, settings) = crimeboss_profile("foo", r#"[{"name":"enabled","value":"true"}]"#);
+
+    disable_mod_op(game, &sp, "1", cfg, Some("steam")).unwrap();
+    assert_eq!(read_enabled_from_file(&settings), Some(false));
+    enable_mod_op(game, &sp, "1", cfg, Some("steam")).unwrap();
+    assert_eq!(read_enabled_from_file(&settings), Some(true));
+}
+
+#[test]
+fn a_failed_crimeboss_toggle_puts_the_settings_file_back_as_it_was() {
+    let tmp = TempDir::new().unwrap();
+    let game = tmp.path().to_str().unwrap();
+    let cfg = engine_for_game("cb").unwrap();
+    let sp = installed_with(game, "cb", "Foo");
+    let mod_dir = mods_base(game, cfg.primary()).join("Foo");
+    let pak_dir = mod_dir.join("Content/Paks/WindowsNoEditor");
+    fs::create_dir_all(&pak_dir).unwrap();
+    fs::write(pak_dir.join("FooCrimeBoss-WindowsNoEditor.pak"), b"pak").unwrap();
+    // A folder where the save writes its temporary file makes it fail on every platform.
+    let mut in_the_way = sp.clone().into_os_string();
+    in_the_way.push(".tmp");
+    fs::create_dir_all(in_the_way).unwrap();
+    let before = r#"[{"name":"volume","value":"0.8"}]"#;
+    let (_profile, settings) = crimeboss_profile("foo", before);
+
+    disable_mod_op(game, &sp, "1", cfg, Some("steam")).unwrap_err();
+
+    assert_eq!(fs::read_to_string(&settings).unwrap(), before);
+}
+
+#[test]
+fn a_crimeboss_move_that_cannot_switch_the_mod_off_leaves_one_copy() {
+    let tmp = TempDir::new().unwrap();
+    let game = tmp.path().to_str().unwrap();
+    let cfg = engine_for_game("cb").unwrap();
+    let pak = "001_FooCrimeBoss-WindowsNoEditor.pak";
+    let sp = installed_with(game, "cb", pak);
+    let mut state = read_state(&sp).unwrap();
+    state.mods[0].location = Some("paks".into());
+    state.mods[0].enabled = false;
+    save_state(&sp, &state).unwrap();
+    let old = disabled_mod_path(game, pak, None, cfg.target_for(Some("paks")));
+    fs::create_dir_all(old.parent().unwrap()).unwrap();
+    fs::write(&old, b"pak").unwrap();
+    let (_profile, _settings) = crimeboss_profile("foo", "not json");
+
+    move_crimeboss_mod_target_op(game, &sp, "1", cfg, Some("steam")).unwrap_err();
+
+    assert!(!old.exists(), "the game would load both copies");
+    let state = read_state(&sp).unwrap();
+    assert_eq!(state.mods[0].location, None);
+    assert!(state.mods[0].enabled, "the record says what the game loads");
+    let moved = mods_base(game, cfg.primary()).join(&state.mods[0].filename);
+    assert!(moved.join("Content/Paks/WindowsNoEditor").exists());
+}
+
+/// Installs a Crime Boss mod, switches it off, installs another of the same name into the folder
+/// and removes the files of the first, whose record then points at nothing.
+fn assert_uninstall_spares_the_second(second_folder: Option<ModFolder>) {
+    let tmp = TempDir::new().unwrap();
+    let game = tmp.path().to_str().unwrap();
+    let cfg = engine_for_game("cb").unwrap();
+    let sp = get_state_path(game, cfg);
+    let folder_id = second_folder.as_ref().map(|f| f.id.clone());
+    let folder_name = second_folder.as_ref().map(|f| f.disk_name.clone());
+    let source = tmp.path().join("source");
+    let install = |uid: &str, folder_id: Option<&str>| {
+        write_skeleton_pak(&source, "FooCrimeBoss-WindowsNoEditor.pak", uid.as_bytes());
+        let m = InstalledMod {
+            uid: uid.into(),
+            name: "Foo".into(),
+            filename: "Foo".into(),
+            ..InstalledMod::default()
+        };
+        let folder_id = folder_id.map(str::to_string);
+        install_mod_from_path(game, &sp, m, &source, folder_id, cfg, cfg.primary()).unwrap();
+    };
+    install("first", None);
+    disable_mod_op(game, &sp, "first", cfg, None).unwrap();
+    let mut state = read_state(&sp).unwrap();
+    state.folders.extend(second_folder);
+    save_state(&sp, &state).unwrap();
+    install("second", folder_id.as_deref());
+    fs::remove_dir_all(disabled_mod_path(game, "Foo", None, cfg.primary())).unwrap();
+
+    uninstall_mod_op(game, &sp, "first", cfg).unwrap();
+
+    let mods = read_state(&sp).unwrap().mods;
+    assert_eq!(mods.iter().map(|m| &m.uid).collect::<Vec<_>>(), ["second"]);
+    let pak = active_mod_path(game, "Foo", folder_name.as_deref(), cfg.primary())
+        .join("Content/Paks/WindowsNoEditor/FooCrimeBoss-WindowsNoEditor.pak");
+    assert_eq!(fs::read(pak).unwrap(), b"second");
+}
+
+#[test]
+fn uninstalling_a_mod_without_files_spares_another_of_the_same_name() {
+    assert_uninstall_spares_the_second(None);
+}
+
+/// A scan can list the folder itself as a mod, which must not protect the mods inside it.
+#[test]
+fn uninstalling_a_crimeboss_mod_off_in_the_game_removes_it_from_a_folder() {
+    let tmp = TempDir::new().unwrap();
+    let game = tmp.path().to_str().unwrap();
+    let cfg = engine_for_game("cb").unwrap();
+    let sp = get_state_path(game, cfg);
+    let folder = create_folder_op(game, &sp, "Set", None, cfg).unwrap();
+    let path = active_mod_path(game, "Foo", Some(&folder.disk_name), cfg.primary());
+    write_skeleton_pak(&path, "FooCrimeBoss-WindowsNoEditor.pak", b"foo");
+    let mut state = read_state(&sp).unwrap();
+    state.mods = vec![
+        InstalledMod {
+            uid: "foo".into(),
+            filename: "Foo".into(),
+            folder_id: Some(folder.id),
+            ..InstalledMod::default()
+        },
+        InstalledMod {
+            uid: "set".into(),
+            filename: folder.disk_name,
+            enabled: true,
+            ..InstalledMod::default()
+        },
+    ];
+    save_state(&sp, &state).unwrap();
+
+    uninstall_mod_op(game, &sp, "foo", cfg).unwrap();
+
+    assert!(!path.exists());
+}
+
+/// Converting reads the disabled folder for a mod that is off, which can hold the files of
+/// another mod with the same name.
+#[test]
+fn converting_a_crimeboss_mod_refuses_when_both_folders_have_its_name() {
+    let tmp = TempDir::new().unwrap();
+    let game = tmp.path().to_str().unwrap();
+    let cfg = engine_for_game("cb").unwrap();
+    let sp = get_state_path(game, cfg);
+    let install = |uid: &str| {
+        let source = tmp.path().join(uid);
+        write_skeleton_pak(&source, "FooCrimeBoss-WindowsNoEditor.pak", uid.as_bytes());
+        let m = InstalledMod {
+            uid: uid.into(),
+            name: "Foo".into(),
+            filename: "Foo".into(),
+            ..InstalledMod::default()
+        };
+        install_mod_from_path(game, &sp, m, &source, None, cfg, cfg.primary()).unwrap();
+    };
+    install("one");
+    disable_mod_op(game, &sp, "one", cfg, None).unwrap();
+    install("two");
+    let mut state = read_state(&sp).unwrap();
+    for m in &mut state.mods {
+        m.enabled = false;
+    }
+    save_state(&sp, &state).unwrap();
+
+    let err = move_crimeboss_mod_target_op(game, &sp, "two", cfg, None).unwrap_err();
+    assert!(err.contains("will not guess"), "{err}");
+    uninstall_mod_op(game, &sp, "one", cfg).unwrap();
+
+    let two = active_mod_path(game, "Foo", None, cfg.primary())
+        .join("Content/Paks/WindowsNoEditor/FooCrimeBoss-WindowsNoEditor.pak");
+    assert_eq!(fs::read(two).unwrap(), b"two");
+}
+
+/// UE4SS keeps a disabled mod in the active folder. A Crime Boss mod of the same name sits in
+/// another folder, so it is no reason to leave the files.
+#[test]
+fn uninstalling_a_disabled_ue4ss_mod_removes_its_files() {
+    for game_id in ["pd3", "cb"] {
+        let tmp = TempDir::new().unwrap();
+        let game = tmp.path().to_str().unwrap();
+        let cfg = engine_for_game(game_id).unwrap();
+        let sp = get_state_path(game, cfg);
+        let lua = cfg.target_for(Some("ue4ss_mods"));
+        let source = tmp.path().join("source");
+        fs::create_dir_all(source.join("Scripts")).unwrap();
+        fs::write(source.join("Scripts/main.lua"), b"lua").unwrap();
+        let m = InstalledMod {
+            uid: "lua".into(),
+            name: "Foo".into(),
+            filename: "Foo".into(),
+            ..InstalledMod::default()
+        };
+        install_mod_from_path(game, &sp, m, &source, None, cfg, lua).unwrap();
+        disable_mod_op(game, &sp, "lua", cfg, None).unwrap();
+        let mut state = read_state(&sp).unwrap();
+        state.mods.push(InstalledMod {
+            uid: "other".into(),
+            filename: "Foo".into(),
+            enabled: true,
+            ..InstalledMod::default()
+        });
+        save_state(&sp, &state).unwrap();
+        let path = active_mod_path(game, "Foo", None, lua);
+        assert!(path.exists(), "{game_id}: a disabled mod stays in place");
+
+        uninstall_mod_op(game, &sp, "lua", cfg).unwrap();
+
+        assert!(!path.exists(), "{game_id}");
+    }
+}
+
+/// Moving a mod that is off in the game updates its record and leaves its files behind, so two
+/// records can end up naming each other's files.
+#[test]
+fn uninstalling_spares_a_mod_whose_record_was_swapped_with_this_one() {
+    let tmp = TempDir::new().unwrap();
+    let game = tmp.path().to_str().unwrap();
+    let cfg = engine_for_game("cb").unwrap();
+    let sp = get_state_path(game, cfg);
+    let x = create_folder_op(game, &sp, "X", None, cfg).unwrap();
+    let y = create_folder_op(game, &sp, "Y", None, cfg).unwrap();
+    for (uid, folder) in [("east", &x), ("west", &y)] {
+        let source = tmp.path().join(uid);
+        write_skeleton_pak(&source, "FooCrimeBoss-WindowsNoEditor.pak", uid.as_bytes());
+        let m = InstalledMod {
+            uid: uid.into(),
+            name: "Foo".into(),
+            filename: "Foo".into(),
+            ..InstalledMod::default()
+        };
+        let folder_id = Some(folder.id.clone());
+        install_mod_from_path(game, &sp, m, &source, folder_id, cfg, cfg.primary()).unwrap();
+    }
+    let mut state = read_state(&sp).unwrap();
+    for m in &mut state.mods {
+        m.enabled = false;
+    }
+    save_state(&sp, &state).unwrap();
+    move_mod_to_folder_op(game, &sp, "east", Some(y.id.clone()), 0, cfg).unwrap();
+    move_mod_to_folder_op(game, &sp, "west", Some(x.id.clone()), 0, cfg).unwrap();
+
+    uninstall_mod_op(game, &sp, "east", cfg).unwrap();
+
+    let west = active_mod_path(game, "Foo", Some(&y.disk_name), cfg.primary())
+        .join("Content/Paks/WindowsNoEditor/FooCrimeBoss-WindowsNoEditor.pak");
+    assert_eq!(fs::read(west).unwrap(), b"west");
+}
+
+#[test]
+fn uninstalling_a_mod_without_files_spares_a_folder_of_the_same_name() {
+    assert_uninstall_spares_the_second(Some(ModFolder {
+        id: "folder".into(),
+        disk_name: "Foo".into(),
+        display_name: "Foo".into(),
+        priority: 1,
+        parent_id: None,
+    }));
+}

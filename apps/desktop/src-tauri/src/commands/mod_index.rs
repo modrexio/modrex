@@ -763,7 +763,8 @@ fn matches_at_word_boundary(needle: &str, haystack: &str) -> bool {
         if !before.is_some_and(wordish) && !after.is_some_and(wordish) {
             return true;
         }
-        from = at + 1;
+        // The search resumes on a character boundary, since slicing inside a letter panics.
+        from = haystack.ceil_char_boundary(at + 1);
     }
     false
 }

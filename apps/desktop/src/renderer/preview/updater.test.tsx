@@ -214,6 +214,25 @@ test('switching channel saves it, drops the pending update and checks again', as
     expect(screen.getByText("You're up to date")).toBeTruthy()
 })
 
+test('a channel that could not be saved stays on the previous one', async () => {
+    vi.stubEnv('DEV', false)
+    const { api, channel } = await mountSettings('nightly')
+    vi.spyOn(api, 'setUpdateChannel').mockRejectedValue(new Error('disk full'))
+    const check = vi.spyOn(api, 'checkForUpdates').mockResolvedValue(null)
+    await pick(channel, 'stable')
+    expect((channel as HTMLSelectElement).value).toBe('nightly')
+    expect(screen.getByText('Error: disk full')).toBeTruthy()
+    expect(check).not.toHaveBeenCalled()
+})
+
+test('a channel shows as picked while saving waits for a running download', async () => {
+    vi.stubEnv('DEV', false)
+    const { api, channel } = await mountSettings('nightly')
+    vi.spyOn(api, 'setUpdateChannel').mockReturnValue(new Promise(() => {}))
+    await pick(channel, 'stable')
+    expect((channel as HTMLSelectElement).value).toBe('stable')
+})
+
 test('a stable build asks before moving to Nightly and saves nothing on cancel', async () => {
     const { api, channel } = await mountSettings()
     const save = vi.spyOn(api, 'setUpdateChannel').mockResolvedValue()

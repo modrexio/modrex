@@ -477,3 +477,10 @@ fn a_game_that_becomes_eligible_needs_an_immediate_check() {
     check.last_completed = Some((completed_at, games.to_vec()));
     assert!(check.is_due(completed_at, false, &[], true));
 }
+
+#[test]
+fn a_rejected_match_that_starts_with_a_multibyte_letter_is_stepped_over() {
+    assert!(!matches_at_word_boundary("маска", "Супермаска"));
+    assert!(!matches_at_word_boundary("模组", "大模组包"));
+    assert!(matches_at_word_boundary("маска", "Супермаска и маска"));
+}

@@ -30,7 +30,7 @@ fn writing_identical_settings_preserves_file_bytes_and_modified_time() {
     let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
 
     let settings = serde_json::from_slice(&before).unwrap();
-    write_settings(&path, &settings);
+    write_settings(&path, &settings).unwrap();
 
     assert_eq!(std::fs::read(&path).unwrap(), before);
     assert_eq!(
@@ -43,13 +43,13 @@ fn writing_identical_settings_preserves_file_bytes_and_modified_time() {
 fn writing_changed_settings_replaces_the_file() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.json");
-    write_settings(&path, &Settings::default());
+    write_settings(&path, &Settings::default()).unwrap();
     let changed = Settings {
         analytics_consent_asked: true,
         ..Settings::default()
     };
 
-    write_settings(&path, &changed);
+    write_settings(&path, &changed).unwrap();
 
     assert_eq!(
         std::fs::read(&path).unwrap(),
@@ -413,7 +413,7 @@ fn settings_written_before_copies_were_tracked_arrive_unpinned() {
 fn recover_legacy_analytics_consent_from_explicit_bool() {
     let mut s: Settings = serde_json::from_str(PRE_UPGRADE_SETTINGS_JSON).unwrap();
     assert!(!s.analytics_consent_asked); // absent in the old file, defaults false
-    recover_legacy_analytics_consent(&mut s, PRE_UPGRADE_SETTINGS_JSON);
+    recover_legacy_analytics_consent(&mut s, PRE_UPGRADE_SETTINGS_JSON.as_bytes());
     // The old file's analyticsEnabled: true proves the user was already asked, so the
     // first-run consent dialog must not be shown to them again.
     assert!(s.analytics_consent_asked);
@@ -423,7 +423,7 @@ fn recover_legacy_analytics_consent_from_explicit_bool() {
 fn recover_legacy_analytics_consent_ignores_never_asked_null() {
     let json = r#"{"analyticsEnabled": null}"#;
     let mut s: Settings = serde_json::from_str(json).unwrap();
-    recover_legacy_analytics_consent(&mut s, json);
+    recover_legacy_analytics_consent(&mut s, json.as_bytes());
     assert!(!s.analytics_consent_asked);
 }
 
@@ -431,7 +431,7 @@ fn recover_legacy_analytics_consent_ignores_never_asked_null() {
 fn recover_legacy_analytics_consent_noop_when_key_absent() {
     let json = r#"{}"#;
     let mut s: Settings = serde_json::from_str(json).unwrap();
-    recover_legacy_analytics_consent(&mut s, json);
+    recover_legacy_analytics_consent(&mut s, json.as_bytes());
     assert!(!s.analytics_consent_asked);
 }
 
@@ -448,4 +448,126 @@ fn a_saved_nexus_sign_in_is_read_strictly() {
     assert!(sign_in_in_settings("{\"nexusOauth\":").is_err());
     // Valid JSON that is not valid Settings would still be overwritten with defaults.
     assert!(sign_in_in_settings(r#"{"nexusOauth":null,"analyticsEnabled":"yes"}"#).is_err());
+}
+
+fn damaged_copies(dir: &std::path::Path) -> Vec<PathBuf> {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.to_string_lossy().contains(DAMAGED_PREFIX))
+        .collect()
+}
+
+#[test]
+fn an_update_keeps_a_copy_of_a_settings_file_that_does_not_parse() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let broken = r#"{"games":{"pd2":{"gamePath":"/games/pd2"}},"#;
+    std::fs::write(&path, broken).unwrap();
+
+    update_file(&path, |s| s.auto_launch_sisr = true).unwrap();
+
+    let [copy] = &damaged_copies(dir.path())[..] else {
+        panic!("one copy is kept");
+    };
+    assert_eq!(std::fs::read_to_string(copy).unwrap(), broken);
+    let saved: Settings = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert!(saved.auto_launch_sisr);
+}
+
+#[test]
+fn an_update_fails_rather_than_replace_a_file_it_could_not_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    // Reading a directory fails on every system, and not because the file is missing.
+    std::fs::create_dir(&path).unwrap();
+
+    update_file(&path, |s| s.auto_launch_sisr = true).unwrap_err();
+
+    assert!(!path.with_extension("json.tmp").exists());
+}
+
+#[test]
+fn an_update_that_cannot_be_written_is_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    std::fs::create_dir(path.with_extension("json.tmp")).unwrap();
+
+    update_file(&path, |s| s.auto_launch_sisr = true).unwrap_err();
+}
+
+#[test]
+fn a_reset_works_on_a_damaged_file_and_leaves_no_copy_of_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    std::fs::write(&path, "not json").unwrap();
+    update_file(&path, |s| s.auto_launch_sisr = true).unwrap();
+    assert_eq!(damaged_copies(dir.path()).len(), 1);
+
+    reset_file(&path).unwrap();
+
+    assert!(damaged_copies(dir.path()).is_empty());
+    let saved: Settings = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert!(!saved.auto_launch_sisr);
+}
+
+#[test]
+fn inline_tokens_are_found_in_any_json_layout() {
+    for content in [
+        r#"{"nexusOauth":{"accessToken":"secret","#,
+        "{\n  \"nexusOauth\": {\n    \"refreshToken\": \"sec",
+        r#"{"accessToken": null, "refreshToken" : "secret"}"#,
+    ] {
+        assert!(holds_tokens(content.as_bytes()), "{content}");
+    }
+    for content in [
+        r#"{"accessToken": null, "refreshToken": null}"#,
+        r#"{"games":"#,
+    ] {
+        assert!(!holds_tokens(content.as_bytes()), "{content}");
+    }
+}
+
+#[test]
+fn only_damaged_copies_made_by_modrex_are_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let copy = |name: &str| dir.path().join(format!("{DAMAGED_PREFIX}{name}"));
+    let ours = copy(&uuid::Uuid::new_v4().to_string());
+    let without_tokens = copy(&uuid::Uuid::new_v4().to_string());
+    std::fs::write(&ours, r#"{"accessToken":"secret""#).unwrap();
+    std::fs::write(&without_tokens, r#"{"games":"#).unwrap();
+    std::fs::write(copy("recovered"), r#"{"accessToken":"secret""#).unwrap();
+    let folder = copy(&uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir(&folder).unwrap();
+
+    remove_damaged_copies(&path, holds_tokens).unwrap();
+    assert!(!ours.exists());
+    assert!(without_tokens.exists());
+
+    reset_file(&path).unwrap();
+    assert!(!without_tokens.exists());
+    assert!(copy("recovered").exists());
+    assert!(folder.exists());
+}
+
+#[test]
+fn a_save_that_fails_leaves_no_copy_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    std::fs::write(&path, "{broken").unwrap();
+    // A folder where the new file is written first makes the save fail.
+    let in_the_way = path.with_extension("json.tmp");
+    std::fs::create_dir(&in_the_way).unwrap();
+    let names = || {
+        let entries = std::fs::read_dir(dir.path()).unwrap();
+        entries.map(|e| e.unwrap().file_name()).collect::<Vec<_>>()
+    };
+    update_file(&path, |_| ()).unwrap_err();
+    assert_eq!(names().len(), 2, "{:?}", names());
+    assert_eq!(std::fs::read(&path).unwrap(), b"{broken");
+
+    std::fs::remove_dir(&in_the_way).unwrap();
+    update_file(&path, |_| ()).unwrap();
+    assert_eq!(names().len(), 2, "the settings and one copy: {:?}", names());
 }

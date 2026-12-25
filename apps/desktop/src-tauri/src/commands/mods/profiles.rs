@@ -38,7 +38,7 @@ use uuid::Uuid;
 
 use super::bundle::disabled_store;
 use super::engine::{Activation, ModEngineConfig, ModUnit, modrex_dir, set_aside_dir};
-use super::install::{copy_dir_all, disable_mod_op, enable_mod_op, is_host_pack};
+use super::install::{copy_dir_all, is_host_pack, set_enabled_for_profile};
 use super::moves::Moves;
 use super::naming::{sidecar_path, strip_priority_prefix};
 use super::paths::{
@@ -1152,12 +1152,13 @@ fn apply(store: &ProfileStore, install: &Install, target: &Profile) -> Result<()
     let leaving = decided(&scanned);
     for m in &leaving {
         if m.enabled && !enabled_in_profile(m) {
-            disable_mod_op(
+            set_enabled_for_profile(
                 install.game_path,
                 install.state_path,
                 &m.uid,
                 install.cfg,
                 install.launcher,
+                false,
             )?;
         }
     }
@@ -1221,12 +1222,13 @@ fn apply(store: &ProfileStore, install: &Install, target: &Profile) -> Result<()
     let state = install.read()?;
     for m in state.mods.iter().filter(|m| switchable(m)) {
         if !m.enabled && enabled_in_profile(m) {
-            enable_mod_op(
+            set_enabled_for_profile(
                 install.game_path,
                 install.state_path,
                 &m.uid,
                 install.cfg,
                 install.launcher,
+                true,
             )?;
         }
     }

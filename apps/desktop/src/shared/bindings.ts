@@ -82,7 +82,7 @@ page: string | null } | null>("take_early_open_mod"),
 	 */
 	getSettings: () => __TAURI_INVOKE<unknown>("get_settings"),
 	getGameSettings: (gameId: string) => __TAURI_INVOKE<GameSettings_Serialize>("get_game_settings", { gameId }),
-	setLaunchOptions: (gameId: string, launchOptions: string) => __TAURI_INVOKE<void>("set_launch_options", { gameId, launchOptions }),
+	setLaunchOptions: (gameId: string, launchOptions: string) => __TAURI_INVOKE<null>("set_launch_options", { gameId, launchOptions }),
 	setCrimebossInstallMode: (mode: string) => __TAURI_INVOKE<void>("set_crimeboss_install_mode", { mode }),
 	setSuppressCrashReporter: (gameId: string, suppress: boolean) => __TAURI_INVOKE<void>("set_suppress_crash_reporter", { gameId, suppress }),
 	setSkipFileopenlogWarning: (skip: boolean) => __TAURI_INVOKE<void>("set_skip_fileopenlog_warning", { skip }),
@@ -101,7 +101,7 @@ page: string | null } | null>("take_early_open_mod"),
 	 *  Records the user's explicit analytics choice. Generates the anonymous install
 	 *  ID lazily on first opt-in, so a user who never enables analytics never gets one.
 	 */
-	setAnalyticsConsent: (enabled: boolean) => __TAURI_INVOKE<void>("set_analytics_consent", { enabled }),
+	setAnalyticsConsent: (enabled: boolean) => __TAURI_INVOKE<null>("set_analytics_consent", { enabled }),
 	/**
 	 *  Renderer-origin events route through here. Rust-native events call track
 	 *  directly. Both share the consent gate in send_event.
@@ -257,7 +257,8 @@ page: string | null } | null>("take_early_open_mod"),
 	 *  greying out a card must not settle which copy a game uses.
 	 */
 	detectInstalledGames: () => __TAURI_INVOKE<string[]>("detect_installed_games"),
-	configureGamePath: (gameId: string, gamePath: string | null) => __TAURI_INVOKE<null>("configure_game_path", { gameId, gamePath }),
+	/**  Returns false when the picked folder does not hold the game. */
+	configureGamePath: (gameId: string, gamePath: string | null) => __TAURI_INVOKE<boolean>("configure_game_path", { gameId, gamePath }),
 	/**
 	 *  Points a game at one specific store's copy, moving the game path and the launcher
 	 *  together. The launcher is recorded as chosen rather than re-derived from the folder: a
@@ -266,9 +267,9 @@ page: string | null } | null>("take_early_open_mod"),
 	 * 
 	 *  The path comes from a detected_installs probe the renderer already ran, so switching
 	 *  costs no new probing. It is re-checked here because that probe is cached for the
-	 *  session and the folder can be gone by now.
+	 *  session and the folder can be gone by now, which returns false.
 	 */
-	selectGameInstall: (gameId: string, launcher: string, gamePath: string) => __TAURI_INVOKE<null>("select_game_install", { gameId, launcher, gamePath }),
+	selectGameInstall: (gameId: string, launcher: string, gamePath: string) => __TAURI_INVOKE<boolean>("select_game_install", { gameId, launcher, gamePath }),
 	pickFolder: (title: string, defaultPath: string | null) => __TAURI_INVOKE<string | null>("pick_folder", { title, defaultPath }),
 	launchGame: (gameId: string) => __TAURI_INVOKE<"unsupported" | "notInstalled" | "setupRequired" | "startFailed" | "startUnconfirmed" | null>("launch_game", { gameId }),
 	launchWithoutMods: (gameId: string) => __TAURI_INVOKE<"unsupported" | "notInstalled" | "setupRequired" | "startFailed" | "startUnconfirmed" | null>("launch_without_mods", { gameId }),
@@ -327,7 +328,7 @@ page: string | null } | null>("take_early_open_mod"),
 	 *  launcher choice, launch options, analytics consent + id, and all other
 	 *  preferences. Does not touch installed mods, game files, or the on-disk caches.
 	 */
-	resetAppSettings: () => __TAURI_INVOKE<void>("reset_app_settings"),
+	resetAppSettings: () => __TAURI_INVOKE<null>("reset_app_settings"),
 	listPakAssets: (gameId: string, uid: string) => __TAURI_INVOKE<PakAsset[]>("list_pak_assets", { gameId, uid }),
 };
 

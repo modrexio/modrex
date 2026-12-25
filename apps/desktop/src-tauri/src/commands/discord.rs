@@ -7,6 +7,8 @@ use std::sync::{
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::AppHandle;
 
+use super::settings;
+
 const APP_ID: &str = "1520216355792490626";
 const RETRY_INTERVAL: Duration = Duration::from_secs(15);
 const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(30);
@@ -106,9 +108,9 @@ pub fn set_discord_presence_enabled(
     enabled: bool,
 ) {
     state.enabled.store(enabled, Ordering::Relaxed);
-    crate::commands::settings::update_settings(&app, |s| {
+    settings::log_unsaved(settings::update_settings(&app, |s| {
         s.discord_rich_presence_enabled = enabled;
-    });
+    }));
 }
 
 #[tauri::command]

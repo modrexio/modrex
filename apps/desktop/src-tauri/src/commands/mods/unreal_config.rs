@@ -88,7 +88,7 @@ pub(super) fn persist_pick(
         });
         game.config_directories.push(pick);
         Ok(())
-    })
+    })?
 }
 
 fn persistent_pick(

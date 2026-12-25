@@ -471,19 +471,15 @@ async fn move_inline_tokens(app: &AppHandle) {
         log::warn!("nexus oauth: moving the sign-in into the credential store failed ({e})");
         return;
     }
-    update_settings(app, |s| {
+    let moved = update_settings(app, |s| {
         s.nexus_oauth = Some(NexusOAuthTokens {
             access_token: None,
             refresh_token: None,
             expires_at: saved.expires_at,
         })
     });
-    // update_settings only logs a failed write, which leaves the tokens inline too.
-    let moved = read_settings(app)
-        .nexus_oauth
-        .is_some_and(|record| record.access_token.is_none());
-    if !moved {
-        log::warn!("nexus oauth: the sign-in stays in settings.json, it could not be rewritten");
+    if let Err(e) = moved {
+        log::warn!("nexus oauth: the sign-in stays in settings.json ({e})");
         return;
     }
     log::info!("nexus oauth: moved the sign-in into the credential store");
@@ -573,14 +569,11 @@ async fn end_session(app: &AppHandle, reason: &str) {
 // the credential store keeps the tokens it points to, and a sign-out that could not
 // remove it leaves a working sign-in rather than one that expires at its next use.
 async fn clear_stored_tokens(app: &AppHandle) -> Result<(), String> {
-    // update_settings writes defaults over a file it cannot read, which would take every
-    // other setting with the sign-in, so an unreadable file stops the sign-out first.
+    // update_settings would replace a file that does not parse and keep a copy of it, sign-in
+    // included, so a damaged file stops the sign-out first.
     saved_sign_in(app)?;
-    update_settings(app, |s| s.nexus_oauth = None);
-    // update_settings only logs a failed write.
-    if saved_sign_in(app)? {
-        return Err("could not remove the sign-in from settings.json".to_string());
-    }
+    crate::commands::settings::remove_saved_tokens(app)?;
+    update_settings(app, |s| s.nexus_oauth = None)?;
     // Attempted unconditionally: a sign-in stored under the settings.json fallback
     // never touched the credential store, so these are no-ops for it (delete_secret
     // treats a missing entry as success).
@@ -622,8 +615,7 @@ pub(crate) async fn store_tokens(
             expires_at,
         }
     };
-    update_settings(app, |s| s.nexus_oauth = Some(record));
-    Ok(())
+    update_settings(app, |s| s.nexus_oauth = Some(record))
 }
 
 #[derive(Debug, PartialEq, Eq, serde::Serialize, specta::Type)]

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, test, vi } from 'vitest'
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { api, type DetectedInstall } from '../api'
 import { detectSettingsInstalls } from '../settingsCache'
 import { GameSettings } from './GameSettings'
@@ -38,6 +38,30 @@ test('uses the saved Xbox layout while sharing the workspace drive scan', async 
     expect(screen.getByRole('combobox').textContent).toContain('Xbox')
     expect(screen.getByRole('button', { name: 'Browse' })).toBe(browse)
     expect(screen.getByRole('textbox')).toBe(options)
+})
+
+test.each([
+    [() => Promise.resolve(false), /Selected folder is not a valid PAYDAY 3 installation/],
+    [() => Promise.reject('Could not save your settings'), /Could not save your settings/],
+])('says why a picked folder was not taken', async (answer, message) => {
+    vi.mocked(api.getDetectedInstalls).mockResolvedValue([])
+    vi.mocked(api.getGameSettings).mockResolvedValue({ launcher: 'steam' })
+    vi.mocked(api.pickFolder).mockResolvedValue('/games/pd3')
+    vi.mocked(api.setGamePath).mockImplementation(answer)
+    const onGamePathChange = vi.fn()
+    render(
+        <GameSettings
+            activeGame="pd3"
+            gamePath={null}
+            gamePathReady={true}
+            onGamePathChange={onGamePathChange}
+        />
+    )
+    await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Browse' }))
+    })
+    expect(await screen.findByText(message)).toBeTruthy()
+    expect(onGamePathChange).not.toHaveBeenCalled()
 })
 
 test('keeps scans separate across games and releases a failed scan for retry', async () => {

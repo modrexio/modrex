@@ -560,14 +560,14 @@ export const api = {
         const gs = await commands.getGameSettings(gameId)
         return gs.gamePath ?? null
     },
-    async setGamePath(gamePath: string | null, gameId: string): Promise<void> {
-        await commands.configureGamePath(gameId, gamePath)
+    setGamePath(gamePath: string | null, gameId: string): Promise<boolean> {
+        return commands.configureGamePath(gameId, gamePath)
     },
-    async selectGameInstall(gameId: string, launcher: string, gamePath: string): Promise<void> {
-        await commands.selectGameInstall(gameId, launcher, gamePath)
+    selectGameInstall(gameId: string, launcher: string, gamePath: string): Promise<boolean> {
+        return commands.selectGameInstall(gameId, launcher, gamePath)
     },
-    setLaunchOptions(launchOptions: string, gameId: string): Promise<void> {
-        return commands.setLaunchOptions(gameId, launchOptions)
+    async setLaunchOptions(launchOptions: string, gameId: string): Promise<void> {
+        await commands.setLaunchOptions(gameId, launchOptions)
     },
     setCrimeBossInstallMode(mode: string): Promise<void> {
         return commands.setCrimebossInstallMode(mode)
@@ -608,8 +608,8 @@ export const api = {
     clearNewsCache(): Promise<number> {
         return commands.clearNewsCache()
     },
-    resetAppSettings(): Promise<void> {
-        return commands.resetAppSettings()
+    async resetAppSettings(): Promise<void> {
+        await commands.resetAppSettings()
     },
 
     // Nexus
@@ -687,8 +687,8 @@ export const api = {
     setAnalyticsLanguage(appLocale: string, systemLocale: string): Promise<void> {
         return commands.setAnalyticsLanguage(appLocale, systemLocale)
     },
-    setAnalyticsConsent(enabled: boolean): Promise<void> {
-        return commands.setAnalyticsConsent(enabled)
+    async setAnalyticsConsent(enabled: boolean): Promise<void> {
+        await commands.setAnalyticsConsent(enabled)
     },
     setDiscordPresenceEnabled(enabled: boolean): Promise<void> {
         return commands.setDiscordPresenceEnabled(enabled)

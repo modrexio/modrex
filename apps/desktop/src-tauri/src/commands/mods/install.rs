@@ -1,3 +1,4 @@
+use super::cleanup::{self, CleanupPlan};
 use super::crimeboss_settings;
 use super::engine::{Activation, ModEngineConfig, ModUnit, ScanTarget, set_aside_dir};
 use super::host_mods::{host_target_by_id, parse_host_location};
@@ -15,7 +16,8 @@ use super::ue4ss_modstxt;
 use super::zip::extract_dir_entry;
 use chrono::Utc;
 use std::fs;
-use std::path::Path;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 /// A loader listed beside the mods rather than tracked among them. It is presence-detected
@@ -299,7 +301,7 @@ pub fn install_mod_from_path(
 
 #[expect(
     clippy::too_many_arguments,
-    reason = "each is a separate input of one install"
+    reason = "the callers hold these separately, and a struct would exist for this one call"
 )]
 pub(super) fn install_shared_pak(
     game_path: &str,
@@ -493,11 +495,14 @@ pub fn move_crimeboss_mod_target_op(
     };
 
     let rel = get_folder_path(&state.folders, m.folder_id.as_deref());
-    let old_path = if m.enabled {
-        active_mod_path(game_path, &m.filename, rel.as_deref(), old_target)
-    } else {
-        disabled_mod_path(game_path, &m.filename, rel.as_deref(), old_target)
-    };
+    let active = active_mod_path(game_path, &m.filename, rel.as_deref(), old_target);
+    let disabled = disabled_mod_path(game_path, &m.filename, rel.as_deref(), old_target);
+    // A mod can be off in the game with its files still active, so the disabled copy may belong
+    // to another mod of the same name.
+    if !m.enabled && observe_placement(&active, &disabled, old_target) == Placement::Both {
+        return Err(both_placements(&m.name));
+    }
+    let old_path = if m.enabled { active } else { disabled };
     if !old_path.exists() {
         return Err("mod files not found on disk".to_string());
     }
@@ -505,7 +510,7 @@ pub fn move_crimeboss_mod_target_op(
     // Builds the new target's on-disk shape in a temp location first, either unwrapping the
     // skeleton to a flat pak or wrapping a flat pak into one, so install_mod_from_path can
     // write it exactly like a normal install.
-    let (source, new_filename, tmp_root) = match (&old_target.unit, &new_target.unit) {
+    let (source, new_filename, _staged) = match (&old_target.unit, &new_target.unit) {
         (ModUnit::Directory { .. }, ModUnit::File { extension, .. }) => {
             let pak_dir = old_path
                 .join("Content")
@@ -519,14 +524,16 @@ pub fn move_crimeboss_mod_target_op(
                 .ok_or_else(|| "that mod's file has no usable name".to_string())?
                 .to_string();
             let tmp_root = std::env::temp_dir().join(format!("modrex-move-{}", Uuid::new_v4()));
+            let staged = cleanup::on_drop(CleanupPlan::RemoveOwnedDirectory(tmp_root.clone()));
             fs::create_dir_all(&tmp_root).map_err(|e| e.to_string())?;
             let dest = tmp_root.join(&filename);
             copy_file_with_sidecars(&pak, &dest, extension, new_target.companions)?;
-            (dest, filename, tmp_root)
+            (dest, filename, staged)
         }
         (ModUnit::File { extension, .. }, ModUnit::Directory { .. }) => {
             let canonical = strip_priority_prefix(&m.filename).to_string();
             let tmp_root = std::env::temp_dir().join(format!("modrex-move-{}", Uuid::new_v4()));
+            let staged = cleanup::on_drop(CleanupPlan::RemoveOwnedDirectory(tmp_root.clone()));
             let skeleton_dir = tmp_root
                 .join("Content")
                 .join("Paks")
@@ -538,7 +545,7 @@ pub fn move_crimeboss_mod_target_op(
                 extension,
                 old_target.companions,
             )?;
-            (tmp_root.clone(), mod_folder_name(&m.name), tmp_root)
+            (tmp_root, mod_folder_name(&m.name), staged)
         }
         _ => return Err("unsupported target shapes for this move".to_string()),
     };
@@ -547,7 +554,7 @@ pub fn move_crimeboss_mod_target_op(
         filename: new_filename,
         ..m.clone()
     };
-    let result = install_mod_from_path(
+    install_mod_from_path(
         game_path,
         state_path,
         mod_data,
@@ -555,15 +562,16 @@ pub fn move_crimeboss_mod_target_op(
         m.folder_id.clone(),
         cfg,
         new_target,
-    );
-    let _ = fs::remove_dir_all(&tmp_root);
-    result?;
+    )?;
 
     // install_mod_from_path always installs as enabled, being written for fresh installs, so
-    // restore the disabled state here if the mod wasn't active before the move.
-    if !m.enabled {
-        disable_mod_op(game_path, state_path, uid, cfg, launcher)?;
-    }
+    // restore the disabled state here if the mod wasn't active before the move. A failure is
+    // reported only after the old copy is gone, so that it cannot leave two copies.
+    let disabled = if m.enabled {
+        Ok(())
+    } else {
+        disable_mod_op(game_path, state_path, uid, cfg, launcher)
+    };
 
     // install_mod_from_path's own "existing" cleanup computes the old path inside the new
     // target's directory using the old filename, which never matches a cross-target move. The
@@ -582,8 +590,7 @@ pub fn move_crimeboss_mod_target_op(
     removed.map_err(|e| {
         format!("the mod was moved but its old copy is still in place, so the game may load it twice: {e}")
     })?;
-
-    Ok(())
+    disabled.map_err(|e| format!("The mod was moved, but it could not be switched off again: {e}"))
 }
 
 pub fn forget_mod_op(state_path: &Path, uid: &str) -> Result<(), String> {
@@ -615,11 +622,7 @@ pub fn uninstall_mod_op(
         .into_iter()
         .flatten()
         {
-            if p.exists()
-                && let Err(e) = fs::remove_dir_all(&p)
-            {
-                log::warn!("uninstall host pack: remove {p:?}: {e}");
-            }
+            remove_mod_dir(&p).map_err(|e| not_removed(&m.name, &p, &e))?;
         }
         state.mods.retain(|x| x.uid != uid);
         save_state(state_path, &state).map_err(save_error)?;
@@ -648,42 +651,104 @@ pub fn uninstall_mod_op(
         ));
     }
     let rel = get_folder_path(&state.folders, m.folder_id.as_deref());
-    let path = if m.enabled {
-        active_mod_path(game_path, &m.filename, rel.as_deref(), target)
+    let active = active_mod_path(game_path, &m.filename, rel.as_deref(), target);
+    let disabled = disabled_mod_path(game_path, &m.filename, rel.as_deref(), target);
+    let (expected, other) = if m.enabled {
+        (&active, &disabled)
     } else {
-        disabled_mod_path(game_path, &m.filename, rel.as_deref(), target)
+        (&disabled, &active)
     };
+    // Crime Boss and UE4SS keep activation in files of their own, so a mod can be off without
+    // ever having left the active folder.
+    let flag_names_folder = cfg.game_id != "cb" && target.enabled_state != Activation::Ue4ssModsTxt;
+    let elsewhere = !flag_names_folder
+        && !has_any_file(target, expected)?
+        && has_any_file(target, other)?
+        && !may_hold_another_mod(game_path, cfg, &state, &m, other);
+    let path = if elsewhere { other } else { expected };
     if target.shared_paks.is_some() {
         let native = super::native_files::NativeGuard::load(game_path, cfg)?;
-        native.check_file(&active_mod_path(
-            game_path,
-            &m.filename,
-            rel.as_deref(),
-            target,
-        ))?;
+        native.check_file(&active)?;
         state.mods.retain(|entry| entry.uid != uid);
         return super::file_transaction::replace_family(
-            None, &path, None, target, &native, state_path, &state,
+            None, path, None, target, &native, state_path, &state,
         );
     }
-    if path.exists() {
-        match &target.unit {
-            ModUnit::File { extension, .. } => {
-                if let Err(e) = remove_file_with_sidecars(&path, extension, target.companions) {
-                    log::warn!("uninstall: remove {}: {e}", log_name(&path));
-                }
-            }
-            ModUnit::Directory { .. } => {
-                if let Err(e) = fs::remove_dir_all(&path) {
-                    log::warn!("uninstall: remove dir {}: {e}", log_name(&path));
-                }
-            }
-            ModUnit::Bundle { .. } => unreachable!("bundle uninstalls return above"),
+    match &target.unit {
+        ModUnit::File { extension, .. } => {
+            remove_file_with_sidecars(path, extension, target.companions)
         }
+        ModUnit::Directory { .. } => remove_mod_dir(path),
+        ModUnit::Bundle { .. } => unreachable!("bundle uninstalls return above"),
     }
+    .map_err(|e| not_removed(&m.name, path, &e))?;
     state.mods.retain(|m| m.uid != uid);
     save_state(state_path, &state).map_err(save_error)?;
     Ok(())
+}
+
+/// Whether path may hold files of another record. Another mod of the same kind and name counts
+/// in any folder, because moving a mod that is off in the game leaves its files behind.
+fn may_hold_another_mod(
+    game_path: &str,
+    cfg: &ModEngineConfig,
+    state: &ModsState,
+    this: &InstalledMod,
+    path: &Path,
+) -> bool {
+    // Windows ignores the case of a name, so two spellings are one place.
+    let folded = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
+    let name = |m: &InstalledMod| strip_priority_prefix(&m.filename).to_lowercase();
+    let path = folded(path);
+    let this_name = name(this);
+    let this_target = cfg.mod_target(this);
+    state.mods.iter().filter(|m| m.uid != this.uid).any(|m| {
+        let target = cfg.mod_target(m);
+        let rel = get_folder_path(&state.folders, m.folder_id.as_deref());
+        (std::ptr::eq(target, this_target) && name(m) == this_name)
+            || [
+                active_mod_path(game_path, &m.filename, rel.as_deref(), target),
+                disabled_mod_path(game_path, &m.filename, rel.as_deref(), target),
+            ]
+            .iter()
+            .map(|other| folded(other))
+            .any(|other| other.starts_with(&path))
+    })
+}
+
+/// Whether the mod's own file or any companion is at path. An earlier attempt can have removed
+/// only some of them, and the rest still say where the mod is.
+fn has_any_file(target: &ScanTarget, path: &Path) -> Result<bool, String> {
+    let companions = match &target.unit {
+        ModUnit::File { extension, .. } => target
+            .companions
+            .iter()
+            .filter_map(|ext| sidecar_path(path, extension, ext))
+            .collect(),
+        ModUnit::Directory { .. } | ModUnit::Bundle { .. } => Vec::new(),
+    };
+    for file in std::iter::once(path.to_path_buf()).chain(companions) {
+        if file
+            .try_exists()
+            .map_err(|e| format!("Could not look for {}: {e}", log_name(&file)))?
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn remove_mod_dir(path: &Path) -> Result<(), String> {
+    match fs::remove_dir_all(path) {
+        Err(e) if e.kind() != ErrorKind::NotFound => Err(e.to_string()),
+        _ => Ok(()),
+    }
+}
+
+// The record stays when any of its files do, so the user can uninstall again once they are free.
+fn not_removed(name: &str, path: &Path, error: &str) -> String {
+    log::warn!("uninstall: remove {}: {error}", log_name(path));
+    format!("Could not remove every file of {name}, so it stays in your list: {error}")
 }
 
 /// Where a mod's primary object actually sits.
@@ -720,6 +785,12 @@ fn observe_placement(active: &Path, disabled: &Path, target: &ScanTarget) -> Pla
     }
 }
 
+fn both_placements(name: &str) -> String {
+    format!(
+        "'{name}' is in both the active and disabled folders, so Modrex will not guess which copy to keep"
+    )
+}
+
 fn move_mod_object(from: &Path, to: &Path, target: &ScanTarget) -> Result<(), String> {
     match &target.unit {
         ModUnit::File { extension, .. } => {
@@ -740,7 +811,8 @@ pub fn enable_mod_op(
     cfg: &ModEngineConfig,
     launcher: Option<&str>,
 ) -> Result<(), String> {
-    set_activation(game_path, state_path, uid, cfg, launcher, true)
+    let on_failure = OnSwitchFailure::Refuse;
+    set_activation(game_path, state_path, uid, cfg, launcher, true, on_failure)
 }
 
 pub fn disable_mod_op(
@@ -750,7 +822,31 @@ pub fn disable_mod_op(
     cfg: &ModEngineConfig,
     launcher: Option<&str>,
 ) -> Result<(), String> {
-    set_activation(game_path, state_path, uid, cfg, launcher, false)
+    let on_failure = OnSwitchFailure::Refuse;
+    set_activation(game_path, state_path, uid, cfg, launcher, false, on_failure)
+}
+
+/// Turns a mod on or off as part of a profile switch. One Crime Boss settings file that cannot
+/// be changed must not keep the user in a profile, so it is logged and the switch goes on.
+pub(super) fn set_enabled_for_profile(
+    game_path: &str,
+    state_path: &Path,
+    uid: &str,
+    cfg: &ModEngineConfig,
+    launcher: Option<&str>,
+    enable: bool,
+) -> Result<(), String> {
+    let on_failure = OnSwitchFailure::Log;
+    set_activation(
+        game_path, state_path, uid, cfg, launcher, enable, on_failure,
+    )
+}
+
+/// What to do when the settings file Crime Boss keeps for a mod cannot be changed.
+#[derive(Clone, Copy)]
+enum OnSwitchFailure {
+    Refuse,
+    Log,
 }
 
 /// Moves a mod between the active and disabled locations and records the result, in that
@@ -768,6 +864,7 @@ fn set_activation(
     cfg: &ModEngineConfig,
     launcher: Option<&str>,
     enable: bool,
+    on_switch_failure: OnSwitchFailure,
 ) -> Result<(), String> {
     if is_loader_uid(uid) {
         return Err(loader_refusal(uid));
@@ -876,10 +973,7 @@ fn set_activation(
     let activation_is_external = cfg.game_id == "cb";
     let placement = observe_placement(&active, &disabled, target);
     if placement == Placement::Both {
-        return Err(format!(
-            "'{}' is in both the active and disabled folders, so Modrex will not guess which copy to keep",
-            m.name
-        ));
+        return Err(both_placements(&m.name));
     }
     if placement == Placement::Missing && !activation_is_external {
         return Err(format!(
@@ -894,10 +988,22 @@ fn set_activation(
     // mod whose files are not where Modrex expects is normal here. Every failure past this
     // point puts the file back, because the game reads it the moment it is written and a
     // command that returned an error would have activated the mod anyway.
-    if activation_is_external {
+    let previous = if activation_is_external {
         let cb_path = if from.exists() { from } else { to };
-        crimeboss_settings::sync_enabled(cb_path, target.is_directory_unit(), launcher, enable);
-    }
+        match (
+            crimeboss_settings::sync_enabled(cb_path, target, launcher, enable),
+            on_switch_failure,
+        ) {
+            (Ok(previous), _) => previous,
+            (Err(e), OnSwitchFailure::Refuse) => return Err(e),
+            (Err(e), OnSwitchFailure::Log) => {
+                log::warn!("{action} {}: {e}", m.name);
+                None
+            }
+        }
+    } else {
+        None
+    };
 
     // Only a move that actually happened can be put back, so the branches that move nothing
     // say so rather than leaving a reversal to undo something this call never did. Already
@@ -908,7 +1014,7 @@ fn set_activation(
         match move_mod_object(from, to, target) {
             Ok(()) => true,
             Err(e) => {
-                undo_external_activation(&active, &disabled, target, launcher, enable, cfg);
+                undo_external_activation(previous);
                 return Err(e);
             }
         }
@@ -924,33 +1030,24 @@ fn set_activation(
     };
     let failure = save_error(e);
     if !moved {
-        undo_external_activation(&active, &disabled, target, launcher, enable, cfg);
+        undo_external_activation(previous);
         return Err(failure);
     }
     let failure = undo_after_failed_save(to, from, target, failure);
-    undo_external_activation(&active, &disabled, target, launcher, enable, cfg);
+    undo_external_activation(previous);
     Err(failure)
 }
 
-/// Puts Crime Boss's own activation switch back after the rest of the operation failed.
+/// Puts Crime Boss's own settings file back after the rest of the operation failed.
 ///
-/// That settings file, not the folder the files sit in, is what the game reads, so leaving it
-/// flipped would activate a mod the command has just reported as unchanged. Runs after any file
-/// reversal so it reads whichever copy is on disk by then. Does nothing for every other game,
-/// where the move itself is the activation.
-fn undo_external_activation(
-    active: &Path,
-    disabled: &Path,
-    target: &ScanTarget,
-    launcher: Option<&str>,
-    enable: bool,
-    cfg: &ModEngineConfig,
-) {
-    if cfg.game_id != "cb" {
-        return;
+/// That file, not the folder the files sit in, is what the game reads, so leaving it flipped
+/// would activate a mod the command has just reported as unchanged. Every other game has none.
+fn undo_external_activation(previous: Option<crimeboss_settings::PreviousSettings>) {
+    if let Some(previous) = previous
+        && let Err(e) = previous.restore()
+    {
+        log::warn!("undo of the Crime Boss switch: {e}");
     }
-    let path = if active.exists() { active } else { disabled };
-    crimeboss_settings::sync_enabled(path, target.is_directory_unit(), launcher, !enable);
 }
 
 fn wanted_placement(enable: bool) -> Placement {
@@ -1220,7 +1317,8 @@ pub(super) fn rename_with_sidecars(
     Ok(())
 }
 
-/// Removes path, plus any companion sharing its stem.
+/// Removes path, plus any companion sharing its stem. A file that is already gone counts as
+/// removed, so a second attempt picks up whatever the first one left.
 ///
 /// Deletion has no counterpart to undo it, so a companion that will not go is reported and
 /// the caller decides what that means for the mod's record.
@@ -1229,16 +1327,17 @@ pub(super) fn remove_file_with_sidecars(
     main_ext: &str,
     companions: &[&str],
 ) -> Result<(), String> {
-    fs::remove_file(path).map_err(|e| format!("could not remove {}: {e}", log_name(path)))?;
+    let remove = |file: &Path| match fs::remove_file(file) {
+        Err(e) if e.kind() != ErrorKind::NotFound => {
+            Err(format!("could not remove {}: {e}", log_name(file)))
+        }
+        _ => Ok(()),
+    };
+    remove(path)?;
     let problems: Vec<String> = companions
         .iter()
         .filter_map(|ext| sidecar_path(path, main_ext, ext))
-        .filter(|sidecar| sidecar.exists())
-        .filter_map(|sidecar| {
-            fs::remove_file(&sidecar)
-                .err()
-                .map(|e| format!("{}: {e}", log_name(&sidecar)))
-        })
+        .filter_map(|sidecar| remove(&sidecar).err())
         .collect();
     if problems.is_empty() {
         return Ok(());

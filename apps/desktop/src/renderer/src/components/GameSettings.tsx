@@ -147,7 +147,10 @@ export function GameSettings({ activeGame, gamePath, gamePathReady, onGamePathCh
             )
             if (!picked) return
             try {
-                await api.setGamePath(picked, activeGame)
+                if (!(await api.setGamePath(picked, activeGame))) {
+                    setPathError(t('settings.gamePath.invalid', { game: GAMES[activeGame].name }))
+                    return
+                }
                 // Read back rather than assume: the backend also identifies which store
                 // the picked folder belongs to, and the launcher shown has to be that
                 // one, not whichever was selected for the copy being replaced.
@@ -158,8 +161,9 @@ export function GameSettings({ activeGame, gamePath, gamePathReady, onGamePathCh
                     launcher: saved.launcher,
                 })
                 await onGamePathChange()
-            } catch {
-                setPathError(t('settings.gamePath.invalid', { game: GAMES[activeGame].name }))
+            } catch (error) {
+                void logError('Setting the game path failed: ' + String(error))
+                setPathError(String(error))
             }
         } finally {
             setPicking(false)
@@ -175,9 +179,13 @@ export function GameSettings({ activeGame, gamePath, gamePathReady, onGamePathCh
         setPendingLauncher(value)
         setLauncherError(null)
         try {
-            await api.selectGameInstall(activeGame, value, install.gamePath)
-        } catch {
-            setLauncherError(t('settings.launcher.switchFailed'))
+            if (!(await api.selectGameInstall(activeGame, value, install.gamePath))) {
+                setLauncherError(t('settings.launcher.switchFailed'))
+                return
+            }
+        } catch (error) {
+            void logError('Switching the game copy failed: ' + String(error))
+            setLauncherError(String(error))
             return
         } finally {
             setPendingLauncher(undefined)

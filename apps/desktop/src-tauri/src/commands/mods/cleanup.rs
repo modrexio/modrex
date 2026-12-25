@@ -7,6 +7,7 @@
 //! target for .pdmod and loose-file installs.
 
 use super::naming::log_name;
+use std::mem::DropGuard;
 use std::path::{Path, PathBuf};
 
 #[expect(
@@ -80,6 +81,12 @@ pub fn owned_staging_dir(root: &Path, target: &Path) -> Result<PathBuf, Refusal>
 /// that reached a plan by mistake is refused rather than deleted.
 pub fn owned_staging_file(root: &Path, target: &Path) -> Result<PathBuf, Refusal> {
     confine_to(root, target)
+}
+
+/// Carries out plan when dropped. DropGuard::dismiss returns the plan once another step owns the
+/// artifact.
+pub fn on_drop(plan: CleanupPlan) -> DropGuard<CleanupPlan, impl FnOnce(CleanupPlan)> {
+    DropGuard::new(plan, |plan| run_sync(&plan))
 }
 
 /// Carries out plan, logging what it removed or refused. A refusal leaves the artifact in

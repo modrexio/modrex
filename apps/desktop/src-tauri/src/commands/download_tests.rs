@@ -259,10 +259,7 @@ fn an_unfinished_download_deletes_its_file() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("partial.zip");
     std::fs::write(&path, b"part").unwrap();
-    drop(TempDownload {
-        path: path.clone(),
-        complete: false,
-    });
+    drop(DropGuard::new(path.clone(), remove_unfinished));
     assert!(!path.exists());
 }
 

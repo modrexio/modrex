@@ -3,6 +3,7 @@ use futures::future::{Either, select};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::future::Future;
+use std::mem::DropGuard;
 use std::path::PathBuf;
 use std::pin::pin;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -94,26 +95,14 @@ pub async fn cancellable<T>(download_id: &str, fetch: impl Future<Output = T>) -
     }
 }
 
-/// Deletes a download's temp file unless the download completes, so one that fails or is
-/// cancelled leaves nothing behind.
-struct TempDownload {
-    path: PathBuf,
-    complete: bool,
-}
-
-impl Drop for TempDownload {
-    fn drop(&mut self) {
-        if self.complete {
-            return;
-        }
-        if let Err(e) = std::fs::remove_file(&self.path)
-            && e.kind() != std::io::ErrorKind::NotFound
-        {
-            log::warn!(
-                "could not delete the unfinished download {}: {e}",
-                self.path.display()
-            );
-        }
+fn remove_unfinished(path: PathBuf) {
+    if let Err(e) = std::fs::remove_file(&path)
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        log::warn!(
+            "could not delete the unfinished download {}: {e}",
+            path.display()
+        );
     }
 }
 
@@ -126,11 +115,10 @@ pub async fn download_file(
     game_id: Option<&str>,
 ) -> Result<PathBuf, String> {
     // Declared before the file handle, so the handle closes before the delete on drop.
-    let mut temp = TempDownload {
-        path: std::env::temp_dir().join(format!("modrex-{}.{}", Uuid::new_v4(), ext)),
-        complete: false,
-    };
-    let dest = temp.path.clone();
+    let dest = DropGuard::new(
+        std::env::temp_dir().join(format!("modrex-{}.{}", Uuid::new_v4(), ext)),
+        remove_unfinished,
+    );
 
     let request = crate::commands::api::http_client()
         .get(url)
@@ -147,7 +135,7 @@ pub async fn download_file(
         return Err(format!("download failed {}: {without_query}", res.status()));
     }
 
-    let mut file = tokio::fs::File::create(&dest)
+    let mut file = tokio::fs::File::create(&*dest)
         .await
         .map_err(|e| e.to_string())?;
     let mut progress_warning_logged = false;
@@ -179,8 +167,7 @@ pub async fn download_file(
     ) {
         log::warn!("download {download_id}: finished notification failed: {error}");
     }
-    temp.complete = true;
-    Ok(dest)
+    Ok(DropGuard::dismiss(dest))
 }
 
 fn stalled_error(timeout: Duration) -> String {

@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::mem::DropGuard;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -10,6 +11,7 @@ use super::{ProfileShare, ShareChild, ShareFile, ShareMember};
 use crate::commands::loaders::{self, InstallStrategy};
 use crate::commands::mods::{
     self,
+    cleanup::{self, CleanupPlan},
     profiles::{self, Install, ProfileStore},
 };
 
@@ -593,9 +595,12 @@ pub(in crate::commands::mods) async fn complete_nexus(
         let copy = std::env::temp_dir()
             .join(uuid::Uuid::new_v4().to_string())
             .with_extension(archive.extension().unwrap_or_default());
+        let staged = cleanup::on_drop(CleanupPlan::RemoveOwnedFile(copy.clone()));
         tokio::fs::copy(archive, &copy)
             .await
             .map_err(|e| format!("Could not stage the Nexus download: {e}"))?;
+        // The replay removes the copy itself from here on.
+        DropGuard::dismiss(staged);
         let outcome =
             install_nexus_member(&store, &profile_id, &install, &reference, &copy, meta).await?;
         match outcome {

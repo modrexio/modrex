@@ -154,7 +154,14 @@ export default function App({ updated = null }: { updated?: UpdatedNotice | null
     }, [])
     const handleAnalyticsConsent = useCallback((enabled: boolean) => {
         setAnalyticsConsent(enabled ? 'granted' : 'declined')
-        void api.setAnalyticsConsent(enabled)
+        // A choice that was not saved is not in effect, so the toggle goes back to the saved one.
+        // An unanswered dialog counts as declined until the next launch, since it cannot be
+        // dismissed and would keep the user out of the app.
+        api.setAnalyticsConsent(enabled).catch(async (error) => {
+            void logError('Saving analytics consent failed: ' + String(error))
+            const saved = await api.getAnalyticsConsent()
+            setAnalyticsConsent(saved === 'granted' ? 'granted' : 'declined')
+        })
     }, [])
     useEffect(() => {
         reportLanguage(locale)
@@ -174,12 +181,21 @@ export default function App({ updated = null }: { updated?: UpdatedNotice | null
             void logError('Reading update channel failed: ' + String(error))
         })
     }, [])
-    const handleUpdateChannel = useCallback(async (channel: UpdateChannel) => {
-        setUpdateChannel(channel)
-        setUpdate(null)
-        setShowUpdateModal(false)
-        await api.setUpdateChannel(channel)
-    }, [])
+    const handleUpdateChannel = useCallback(
+        async (channel: UpdateChannel) => {
+            // Shown before it is saved, because saving waits for a running update download.
+            setUpdateChannel(channel)
+            setUpdate(null)
+            setShowUpdateModal(false)
+            try {
+                await api.setUpdateChannel(channel)
+            } catch (error) {
+                setUpdateChannel(updateChannel)
+                throw error
+            }
+        },
+        [updateChannel]
+    )
 
     const [discordPresenceEnabled, setDiscordPresenceEnabled] = useState(true)
     const handleDiscordPresenceEnabled = useCallback((enabled: boolean) => {
