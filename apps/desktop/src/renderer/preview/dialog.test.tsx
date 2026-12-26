@@ -22,20 +22,21 @@ async function mount() {
     return onOpenChange
 }
 
-function press(target: Element) {
+// Radix dismisses in a microtask after a synthetic click, so an assertion before it sees no call.
+async function press(target: Element) {
     fireEvent(target, new MouseEvent('pointerdown', { bubbles: true, button: 0 }))
-    fireEvent.click(target)
+    await act(async () => fireEvent.click(target))
 }
 
 test('keeps any dialog open when pressing window controls or resize handles', async () => {
     const onOpenChange = await mount()
-    press(screen.getByRole('button', { name: 'Maximize', hidden: true }))
-    press(document.querySelector('[data-window-resize]')!)
+    await press(screen.getByRole('button', { name: 'Maximize', hidden: true }))
+    await press(document.querySelector('[data-window-resize]')!)
     expect(onOpenChange).not.toHaveBeenCalled()
 })
 
 test('still dismisses a dialog on a press elsewhere outside it', async () => {
     const onOpenChange = await mount()
-    press(screen.getByTestId('elsewhere'))
+    await press(screen.getByTestId('elsewhere'))
     expect(onOpenChange).toHaveBeenCalledWith(false)
 })
