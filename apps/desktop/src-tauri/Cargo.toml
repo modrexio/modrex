@@ -89,6 +89,10 @@ tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 glib = { version = "0.22", default-features = false }
 # Has to stay on the version Tauri uses, because both handle the same window objects.
 gtk = "0.18"
+gdkwayland-sys = "0.18"
+wayland-client = "0.31.15"
+wayland-egl = "0.32.11"
+wayland-protocols = { version = "0.32.13", features = ["client", "staging"] }
 webkit2gtk-sys = "2"
 zbus = { version = "6.6", default-features = false, features = ["tokio"] }
 

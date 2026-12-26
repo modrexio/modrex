@@ -1,17 +1,21 @@
 use std::env;
 
 /// Picks how WebKit hands frames to the window. Call before startup creates worker threads,
-/// because it can write to the process environment.
-pub fn configure_frame_transport() {
+/// because it can write to the process environment. Returns whether it settled on GPU buffers.
+pub fn configure_frame_transport() -> bool {
     let chosen_by_user = env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_some()
         || env::var_os("WEBKIT_DMABUF_RENDERER_FORCE_SHM").is_some();
-    if chosen_by_user || gpu_transport_is_safe(webkit_version(), on_wayland()) {
-        return;
+    if chosen_by_user {
+        return false;
+    }
+    if gpu_transport_is_safe(webkit_version(), on_wayland()) {
+        return true;
     }
     // SAFETY: run calls this first, before any other thread exists that could read the environment.
     unsafe {
         env::set_var("WEBKIT_DMABUF_RENDERER_FORCE_SHM", "1");
     }
+    false
 }
 
 /// Shared memory copies every frame through the CPU, which drops a maximized window to about
