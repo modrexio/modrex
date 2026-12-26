@@ -46,6 +46,8 @@ interface Options {
 const DRAG_THRESHOLD = 5
 const SCROLL_ZONE = 80
 const SCROLL_PIXELS_PER_SECOND = 720
+// The list would jump after a freeze if the whole gap counted as scrolling time.
+const LONGEST_SCROLL_FRAME_MS = 50
 
 export function useDragDrop({
     tabMods,
@@ -172,7 +174,7 @@ export function useDragDrop({
                     : (y - (b - SCROLL_ZONE)) / SCROLL_ZONE
             // Frames come at the refresh rate of the screen, so the distance follows time. The
             // remainder keeps slow scrolling moving when a frame covers less than a pixel.
-            const seconds = Math.max(0, now - last) / 1000
+            const seconds = Math.min(Math.max(0, now - last), LONGEST_SCROLL_FRAME_MS) / 1000
             const distance = Math.min(1, ratio) * SCROLL_PIXELS_PER_SECOND * seconds + remainder
             const step = Math.round(distance)
             last = now
