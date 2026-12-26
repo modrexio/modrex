@@ -8,7 +8,7 @@ use super::{ProfileShare, ShareFile, ShareMember};
 use crate::commands::domain::ModFile;
 use crate::commands::launchers::identify_launcher_for_path;
 use crate::commands::loaders::{is_loader_installed, loader_spec};
-use crate::commands::mods::{profiles::ProfileStore, ModEngineConfig};
+use crate::commands::mods::{ModEngineConfig, profiles::ProfileStore};
 use crate::commands::settings::{game_settings, read_settings};
 
 #[path = "share_fetch.rs"]

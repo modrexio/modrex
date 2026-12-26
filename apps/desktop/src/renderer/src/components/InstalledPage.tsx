@@ -288,7 +288,6 @@ export function InstalledPage({
         clearRemovingLoader,
         movingCrimeBossTarget,
         crimeBossMoveBusy,
-        crimeBossMoveError,
         identifyNexusResult,
         dismissIdentifyNexusResult,
         handleRefresh,
@@ -539,7 +538,6 @@ export function InstalledPage({
                         modName={movingCrimeBossTarget.name}
                         toLegacy={!movingCrimeBossTarget.location}
                         busy={crimeBossMoveBusy}
-                        error={crimeBossMoveError}
                         onConfirm={confirmMoveCrimeBossTarget}
                         onCancel={cancelMoveCrimeBossTarget}
                     />

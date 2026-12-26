@@ -93,9 +93,11 @@ fn by_name_ambiguous_two_matches_returns_none() {
 fn by_name_wrong_game_returns_none() {
     let index = IdentificationIndex::from_connection(setup_db());
     // "Better Crosshair" exists only in PD2, so it must not match when querying PD3.
-    assert!(index
-        .query_by_name("Better Crosshair", "PAYDAY 3")
-        .is_none());
+    assert!(
+        index
+            .query_by_name("Better Crosshair", "PAYDAY 3")
+            .is_none()
+    );
 }
 
 #[test]
@@ -474,4 +476,11 @@ fn a_game_that_becomes_eligible_needs_an_immediate_check() {
     assert!(check.is_due(completed_at, false, &games, true));
     check.last_completed = Some((completed_at, games.to_vec()));
     assert!(check.is_due(completed_at, false, &[], true));
+}
+
+#[test]
+fn a_rejected_match_that_starts_with_a_multibyte_letter_is_stepped_over() {
+    assert!(!matches_at_word_boundary("маска", "Супермаска"));
+    assert!(!matches_at_word_boundary("模组", "大模组包"));
+    assert!(matches_at_word_boundary("маска", "Супермаска и маска"));
 }

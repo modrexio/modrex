@@ -154,7 +154,14 @@ export default function App({ updated = null }: { updated?: UpdatedNotice | null
     }, [])
     const handleAnalyticsConsent = useCallback((enabled: boolean) => {
         setAnalyticsConsent(enabled ? 'granted' : 'declined')
-        void api.setAnalyticsConsent(enabled)
+        // A choice that was not saved is not in effect, so the toggle goes back to the saved one.
+        // An unanswered dialog counts as declined until the next launch, since it cannot be
+        // dismissed and would keep the user out of the app.
+        api.setAnalyticsConsent(enabled).catch(async (error) => {
+            void logError('Saving analytics consent failed: ' + String(error))
+            const saved = await api.getAnalyticsConsent()
+            setAnalyticsConsent(saved === 'granted' ? 'granted' : 'declined')
+        })
     }, [])
     useEffect(() => {
         reportLanguage(locale)
@@ -174,11 +181,19 @@ export default function App({ updated = null }: { updated?: UpdatedNotice | null
             void logError('Reading update channel failed: ' + String(error))
         })
     }, [])
+    // Saving waits for a running update download, so until then the picked channel shows and the
+    // update found on the previous one is hidden. A save that fails brings both back.
+    const [pendingChannel, setPendingChannel] = useState<UpdateChannel | null>(null)
     const handleUpdateChannel = useCallback(async (channel: UpdateChannel) => {
-        setUpdateChannel(channel)
-        setUpdate(null)
-        setShowUpdateModal(false)
-        await api.setUpdateChannel(channel)
+        setPendingChannel(channel)
+        try {
+            await api.setUpdateChannel(channel)
+            setUpdateChannel(channel)
+            setUpdate(null)
+            setShowUpdateModal(false)
+        } finally {
+            setPendingChannel(null)
+        }
     }, [])
 
     const [discordPresenceEnabled, setDiscordPresenceEnabled] = useState(true)
@@ -320,12 +335,12 @@ export default function App({ updated = null }: { updated?: UpdatedNotice | null
         discordPresenceEnabled,
         onDiscordPresenceEnabled: handleDiscordPresenceEnabled,
         appUpdatesSupported,
-        updateChannel,
+        updateChannel: pendingChannel ?? updateChannel,
         onUpdateChannel: handleUpdateChannel,
     }
     const topBar = {
         update:
-            update && update.phase !== 'available' && !showUpdateModal
+            update && !pendingChannel && update.phase !== 'available' && !showUpdateModal
                 ? { phase: update.phase, percent: update.percent }
                 : null,
         onDismissUpdate: () => setUpdate(null),
@@ -424,7 +439,7 @@ export default function App({ updated = null }: { updated?: UpdatedNotice | null
                         </div>
                     )}
                     <Dialog
-                        open={showUpdateModal && !!update}
+                        open={showUpdateModal && !!update && !pendingChannel}
                         onOpenChange={(open) => !open && setShowUpdateModal(false)}
                         title={update ? t('app.updateNotesTitle', { version: update.version }) : ''}
                         className="w-full max-w-lg max-h-[80vh]"

@@ -1,5 +1,6 @@
 use super::*;
 use crate::game_package::{ConfigPresets, MovieFormat, MovieReplacement, Storefront};
+use std::assert_matches;
 use std::io::Write;
 
 fn archive(name: &str) -> tempfile::NamedTempFile {
@@ -72,14 +73,14 @@ fn loose_resources_require_their_own_declared_mechanism() {
     std::fs::write(&movie, b"original movie").unwrap();
     std::fs::write(&mp4, b"original mp4").unwrap();
 
-    assert!(matches!(
+    assert_matches!(
         detect_resource_download(&ini, cfg, &registry, Some(&movies), None),
         Err(ResolveError::Failure(_))
-    ));
-    assert!(matches!(
+    );
+    assert_matches!(
         detect_resource_download(&movie, cfg, &registry, None, Some(&config)),
         Err(ResolveError::Failure(_))
-    ));
+    );
     assert!(
         detect_resource_download(&ini, cfg, &registry, None, Some(&config))
             .unwrap()
@@ -166,13 +167,15 @@ fn shared_mixed_resources_keep_author_names_and_nexus_bound_member_grants() {
         assert!(picker.target_tag.is_none());
         assert!(picker.entry_tags.is_none());
         registry.restrict_to_nexus(&picker.archive_handle).unwrap();
-        assert!(registry
-            .entry(
-                &picker.archive_handle,
-                StagedArchiveKind::MultiEntry,
-                picker.entry_ids[0]
-            )
-            .is_none());
+        assert!(
+            registry
+                .entry(
+                    &picker.archive_handle,
+                    StagedArchiveKind::MultiEntry,
+                    picker.entry_ids[0]
+                )
+                .is_none()
+        );
         for (position, source_index) in [2, 3].into_iter().enumerate() {
             let entry = registry
                 .entry(
@@ -191,9 +194,11 @@ fn shared_mixed_resources_keep_author_names_and_nexus_bound_member_grants() {
         }
         cleanup::run_sync(&registry.finalize(&picker.archive_handle).unwrap());
         assert!(!archive.path().exists());
-        assert!(registry
-            .borrow(&picker.archive_handle, StagedArchiveKind::NexusResourcePak)
-            .is_none());
+        assert!(
+            registry
+                .borrow(&picker.archive_handle, StagedArchiveKind::NexusResourcePak)
+                .is_none()
+        );
     }
 }
 

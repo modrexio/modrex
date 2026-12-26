@@ -270,7 +270,7 @@ const handlers = {
         return 'granted'
     },
     setAnalyticsLanguage: async () => {},
-    setAnalyticsConsent: async () => {},
+    setAnalyticsConsent: async () => null,
     trackEvent: async () => {},
     setDiscordPresenceEnabled: async () => {},
     updateDiscordPresence: async () => {},
@@ -279,11 +279,12 @@ const handlers = {
     getUpdateChannel: async () => 'stable',
     setUpdateChannel: async () => null,
     installNightly: async () => false,
-    configureGamePath: async () => null,
+    configureGamePath: async () => true,
     getGameSettings: async (gameId) => ({ ...settings(gameId), gamePath: gamePath(gameId) }),
     getSettings: async () => flatSettings,
     setLaunchOptions: async (gameId, launchOptions) => {
         settings(gameId).launchOptions = launchOptions
+        return null
     },
     setSuppressCrashReporter: async (gameId, suppress) => {
         settings(gameId).suppressCrashReporter = suppress

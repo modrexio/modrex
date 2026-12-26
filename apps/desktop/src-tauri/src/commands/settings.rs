@@ -1,6 +1,7 @@
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::{BTreeMap, HashMap};
 use std::io::ErrorKind;
+use std::mem::DropGuard;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
@@ -40,7 +41,9 @@ where
     match serde_json::from_value(value.clone()) {
         Ok(channel) => Ok(Some(channel)),
         Err(_) => {
-            log::warn!("settings name an unknown update channel {value}, so this build follows its own kind");
+            log::warn!(
+                "settings name an unknown update channel {value}, so this build follows its own kind"
+            );
             Ok(None)
         }
     }
@@ -295,20 +298,29 @@ pub fn migrate_settings(mut s: Settings) -> Settings {
 }
 
 pub fn read_settings(app: &AppHandle) -> Settings {
-    let path = settings_path(app);
-    if !path.exists() {
-        return Settings::default();
-    }
-    let content = std::fs::read_to_string(&path).unwrap_or_default();
-    let mut s: Settings = match serde_json::from_str(&content) {
-        Ok(s) => s,
+    let content = match std::fs::read(settings_path(app)) {
+        Ok(content) => content,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Settings::default(),
         Err(e) => {
-            log::warn!("read_settings: parse failed: {e}; falling back to defaults");
-            Settings::default()
+            log::warn!("read_settings: {e}; using defaults");
+            return Settings::default();
         }
     };
-    recover_legacy_analytics_consent(&mut s, &content);
-    migrate_settings(s)
+    let (settings, damage) = parse_settings(&content);
+    if let Some(e) = damage {
+        log::warn!("read_settings: parse failed: {e}; using defaults");
+    }
+    settings
+}
+
+/// Content that does not parse gives defaults, beside the error that says so.
+fn parse_settings(content: &[u8]) -> (Settings, Option<serde_json::Error>) {
+    let (mut settings, damage) = match serde_json::from_slice(content) {
+        Ok(settings) => (settings, None),
+        Err(e) => (Settings::default(), Some(e)),
+    };
+    recover_legacy_analytics_consent(&mut settings, content);
+    (migrate_settings(settings), damage)
 }
 
 /// Whether settings.json on disk still holds a Nexus sign-in. Unlike read_settings, a file
@@ -322,8 +334,8 @@ pub(crate) fn nexus_sign_in_saved(app: &AppHandle) -> Result<bool, String> {
     sign_in_in_settings(&content)
 }
 
-// Parsed as Settings, not as loose JSON, because update_settings writes defaults over any
-// file that does not parse as Settings, and that is the write sign-out is about to make.
+// Parsed as Settings, not as loose JSON, because update_settings replaces a file that does not
+// parse as Settings with defaults, and that is the write sign-out is about to make.
 fn sign_in_in_settings(content: &str) -> Result<bool, String> {
     let settings: Settings = serde_json::from_str(content).map_err(|e| e.to_string())?;
     Ok(settings.nexus_oauth.is_some())
@@ -333,48 +345,31 @@ fn sign_in_in_settings(content: &str) -> Result<bool, String> {
 /// written before it existed. Without this recovery, a user who already answered the
 /// consent dialog (recorded there as an explicit true or false, not the null that meant
 /// "never asked") would be shown it again on their first launch after updating.
-pub(crate) fn recover_legacy_analytics_consent(s: &mut Settings, raw_content: &str) {
+pub(crate) fn recover_legacy_analytics_consent(s: &mut Settings, raw_content: &[u8]) {
     if s.analytics_consent_asked {
         return;
     }
-    if let Ok(raw) = serde_json::from_str::<serde_json::Value>(raw_content) {
-        if raw.get("analyticsEnabled").is_some_and(|v| v.is_boolean()) {
-            s.analytics_consent_asked = true;
-        }
+    if let Ok(raw) = serde_json::from_slice::<serde_json::Value>(raw_content)
+        && raw.get("analyticsEnabled").is_some_and(|v| v.is_boolean())
+    {
+        s.analytics_consent_asked = true;
     }
 }
 
-fn write_settings(path: &Path, settings: &Settings) {
-    let content = match serde_json::to_vec_pretty(settings) {
-        Ok(content) => content,
-        Err(e) => {
-            log::warn!("write_settings: serialization failed: {e}");
-            return;
-        }
-    };
-    match std::fs::read(path) {
-        Ok(saved) if saved == content => return,
-        Ok(_) => {}
-        Err(e) if e.kind() == ErrorKind::NotFound => {}
-        Err(e) => log::warn!("write_settings: reading the current file failed: {e}"),
+fn write_settings(path: &Path, settings: &Settings) -> Result<(), String> {
+    let content = serde_json::to_vec_pretty(settings)
+        .map_err(|e| format!("Could not save your settings: {e}"))?;
+    if std::fs::read(path).is_ok_and(|saved| saved == content) {
+        return Ok(());
     }
-
-    if let Some(parent) = path.parent() {
-        if let Err(e) = std::fs::create_dir_all(parent) {
-            log::warn!("write_settings: create_dir_all {parent:?}: {e}");
-        }
-    }
-    // Write-then-rename so a reader can never see a half-written file: a torn
-    // read parses as default settings, and the next save would persist that
-    // empty default, wiping every configured game.
+    // Write-then-rename so a reader can never see a half-written file, which would parse as
+    // default settings.
     let tmp = path.with_extension("json.tmp");
-    if let Err(e) = std::fs::write(&tmp, content) {
-        log::warn!("write_settings: write failed: {e}");
-        return;
-    }
-    if let Err(e) = std::fs::rename(&tmp, path) {
-        log::warn!("write_settings: rename failed: {e}");
-    }
+    let parent = path.parent().expect("settings.json is in a folder");
+    std::fs::create_dir_all(parent)
+        .and_then(|()| std::fs::write(&tmp, content))
+        .and_then(|()| std::fs::rename(&tmp, path))
+        .map_err(|e| format!("Could not save your settings: {e}"))
 }
 
 static SETTINGS_LOCK: Mutex<()> = Mutex::new(());
@@ -382,12 +377,91 @@ static SETTINGS_LOCK: Mutex<()> = Mutex::new(());
 /// Serializes every read-modify-write of settings.json. The game picker resolves all
 /// games' paths concurrently, and without the lock those writers overwrite each other's
 /// just-saved paths, making games flap between installed and not installed.
-pub fn update_settings<T>(app: &AppHandle, mutate: impl FnOnce(&mut Settings) -> T) -> T {
-    let _guard = SETTINGS_LOCK.lock().unwrap();
-    let mut s = read_settings(app);
+pub fn update_settings<T>(
+    app: &AppHandle,
+    mutate: impl FnOnce(&mut Settings) -> T,
+) -> Result<T, String> {
+    let _guard = SETTINGS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    update_file(&settings_path(app), mutate)
+}
+
+/// For a change that the user can carry on without, where a failed save is only logged.
+pub(crate) fn log_unsaved<T>(saved: Result<T, String>) -> Option<T> {
+    saved.inspect_err(|e| log::warn!("settings: {e}")).ok()
+}
+
+// The file holds every configured game and the Nexus sign-in. One that could not be read may be
+// intact, so it is never written over, and one that does not parse is copied aside first.
+fn update_file<T>(path: &Path, mutate: impl FnOnce(&mut Settings) -> T) -> Result<T, String> {
+    let mut copy = None;
+    let mut s = match std::fs::read(path) {
+        Ok(content) => {
+            let (settings, damage) = parse_settings(&content);
+            if let Some(e) = damage {
+                log::warn!("settings.json does not parse: {e}; keeping a copy of it");
+                let name = format!("{DAMAGED_PREFIX}{}", uuid::Uuid::new_v4());
+                // The damaged file stays in place when the save fails, and each retry would
+                // add another copy of it.
+                let copy = copy.insert(DropGuard::new(path.with_file_name(name), |copy| {
+                    if let Err(e) = std::fs::remove_file(copy) {
+                        log::warn!("settings: remove an unneeded copy: {e}");
+                    }
+                }));
+                std::fs::write(&**copy, &content)
+                    .map_err(|e| format!("Could not keep a copy of your damaged settings: {e}"))?;
+            }
+            settings
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => Settings::default(),
+        Err(e) => return Err(format!("Could not read your settings: {e}")),
+    };
     let result = mutate(&mut s);
-    write_settings(&settings_path(app), &s);
-    result
+    write_settings(path, &s)?;
+    copy.map(DropGuard::dismiss);
+    Ok(result)
+}
+
+const DAMAGED_PREFIX: &str = "settings.json.damaged-";
+
+fn remove_damaged_copies(
+    path: &Path,
+    wanted: impl Fn(&Path) -> std::io::Result<bool>,
+) -> std::io::Result<()> {
+    let dir = path.parent().expect("settings.json is in a folder");
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let is_copy = name
+            .to_string_lossy()
+            .strip_prefix(DAMAGED_PREFIX)
+            .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok_and(|uuid| uuid.to_string() == id));
+        if is_copy && entry.file_type()?.is_file() && wanted(&entry.path())? {
+            std::fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(())
+}
+
+/// Removes the copies of damaged settings that hold Nexus tokens, which settings.json only does
+/// while the credential store is unavailable. The others stay, since they may be the only record
+/// of the user's games.
+pub(crate) fn remove_saved_tokens(app: &AppHandle) -> Result<(), String> {
+    remove_damaged_copies(&settings_path(app), |copy| {
+        Ok(holds_tokens(&std::fs::read(copy)?))
+    })
+    .map_err(|e| format!("Could not remove a copy of your sign-in: {e}"))
+}
+
+// A damaged file cannot be parsed, so this looks for a token field followed by a string.
+fn holds_tokens(content: &[u8]) -> bool {
+    let content = String::from_utf8_lossy(content);
+    ["\"accessToken\"", "\"refreshToken\""].iter().any(|key| {
+        content.split(key).skip(1).any(|rest| {
+            rest.trim_start()
+                .strip_prefix(':')
+                .is_some_and(|value| value.trim_start().starts_with('"'))
+        })
+    })
 }
 
 pub fn game_settings<'a>(s: &'a Settings, game_id: &str) -> Option<&'a GameSettings> {
@@ -399,8 +473,17 @@ pub fn game_settings<'a>(s: &'a Settings, game_id: &str) -> Option<&'a GameSetti
 /// preferences. Does not touch installed mods, game files, or the on-disk caches.
 #[tauri::command]
 #[specta::specta]
-pub fn reset_app_settings(app: AppHandle) {
-    update_settings(&app, |s| *s = Settings::default());
+pub fn reset_app_settings(app: AppHandle) -> Result<(), String> {
+    let _guard = SETTINGS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    reset_file(&settings_path(&app))
+}
+
+// Neither the settings nor a copy of them has to be readable here. The settings go last, because
+// a reset that reports an error must not have cleared them.
+fn reset_file(path: &Path) -> Result<(), String> {
+    remove_damaged_copies(path, |_| Ok(true))
+        .map_err(|e| format!("Could not remove the copies of your damaged settings: {e}"))?;
+    write_settings(path, &Settings::default())
 }
 
 /// On first launch after the Electron-to-Tauri migration, copy settings.json
@@ -417,7 +500,7 @@ pub fn migrate_from_old_identifier(app: &AppHandle) {
             return;
         };
         let old_dir = PathBuf::from(appdata).join("io.github.shulhaoleh.pd3modmanager");
-        let new_dir = new_settings.parent().unwrap();
+        let new_dir = new_settings.parent().expect("settings.json is in a folder");
         let _ = std::fs::create_dir_all(new_dir);
         if old_dir.join("settings.json").exists() {
             let _ = std::fs::copy(old_dir.join("settings.json"), &new_settings);
@@ -436,7 +519,7 @@ pub fn migrate_from_old_identifier(app: &AppHandle) {
         let old_dir = PathBuf::from(home)
             .join(".config")
             .join("io.github.shulhaoleh.pd3modmanager");
-        let new_dir = new_settings.parent().unwrap();
+        let new_dir = new_settings.parent().expect("settings.json is in a folder");
         let _ = std::fs::create_dir_all(new_dir);
         if old_dir.join("settings.json").exists() {
             let _ = std::fs::copy(old_dir.join("settings.json"), &new_settings);
@@ -478,44 +561,50 @@ pub fn get_game_settings(app: AppHandle, game_id: String) -> GameSettings {
 
 #[tauri::command]
 #[specta::specta]
-pub fn set_launch_options(app: AppHandle, game_id: String, launch_options: String) {
+pub fn set_launch_options(
+    app: AppHandle,
+    game_id: String,
+    launch_options: String,
+) -> Result<(), String> {
     update_settings(&app, |s| {
         s.games
             .get_or_insert_with(HashMap::new)
             .entry(game_id)
             .or_default()
             .launch_options = launch_options;
-    });
+    })
 }
 
 #[tauri::command]
 #[specta::specta]
 pub fn set_crimeboss_install_mode(app: AppHandle, mode: String) {
-    update_settings(&app, |s| {
+    log_unsaved(update_settings(&app, |s| {
         s.games
             .get_or_insert_with(HashMap::new)
             .entry("cb".to_string())
             .or_default()
             .crimeboss_install_mode = mode;
-    });
+    }));
 }
 
 #[tauri::command]
 #[specta::specta]
 pub fn set_suppress_crash_reporter(app: AppHandle, game_id: String, suppress: bool) {
-    update_settings(&app, |s| {
+    log_unsaved(update_settings(&app, |s| {
         s.games
             .get_or_insert_with(HashMap::new)
             .entry(game_id)
             .or_default()
             .suppress_crash_reporter = suppress;
-    });
+    }));
 }
 
 #[tauri::command]
 #[specta::specta]
 pub fn set_skip_fileopenlog_warning(app: AppHandle, skip: bool) {
-    update_settings(&app, |s| s.skip_file_open_log_warning = skip);
+    log_unsaved(update_settings(&app, |s| {
+        s.skip_file_open_log_warning = skip
+    }));
 }
 
 /// Which update file the app reads.
@@ -578,7 +667,7 @@ pub fn get_analytics_consent(app: AppHandle) -> AnalyticsConsent {
 /// ID lazily on first opt-in, so a user who never enables analytics never gets one.
 #[tauri::command]
 #[specta::specta]
-pub fn set_analytics_consent(app: AppHandle, enabled: bool) {
+pub fn set_analytics_consent(app: AppHandle, enabled: bool) -> Result<(), String> {
     let changed = update_settings(&app, |s| {
         let changed = s.analytics_enabled != enabled;
         s.analytics_consent_asked = true;
@@ -590,14 +679,15 @@ pub fn set_analytics_consent(app: AppHandle, enabled: bool) {
             s.analytics_id = Some(uuid::Uuid::new_v4().to_string());
         }
         changed
-    });
+    })?;
     if !changed {
-        return;
+        return Ok(());
     }
     crate::commands::analytics::reset_activity();
     if enabled {
         crate::commands::analytics::track(&app, "consent_granted", serde_json::json!({}));
     }
+    Ok(())
 }
 
 /// Returns the persisted anonymous analytics ID, generating and persisting one if absent.
@@ -607,11 +697,11 @@ pub(crate) fn ensure_analytics_id(app: &AppHandle) -> String {
     if let Some(id) = read_settings(app).analytics_id {
         return id;
     }
-    update_settings(app, |s| {
-        s.analytics_id
-            .get_or_insert_with(|| uuid::Uuid::new_v4().to_string())
-            .clone()
-    })
+    let new_id = || uuid::Uuid::new_v4().to_string();
+    log_unsaved(update_settings(app, |s| {
+        s.analytics_id.get_or_insert_with(new_id).clone()
+    }))
+    .unwrap_or_else(new_id)
 }
 
 const SUPPORT_PROMPT_MIN_INSTALLS: u64 = 10;
@@ -633,7 +723,7 @@ pub fn record_successful_install(app: AppHandle, clean_session: bool) {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
-    let show_prompt = update_settings(&app, |s| {
+    let show_prompt = log_unsaved(update_settings(&app, |s| {
         if s.support_prompt_shown {
             return false;
         }
@@ -648,8 +738,8 @@ pub fn record_successful_install(app: AppHandle, clean_session: bool) {
             return true;
         }
         false
-    });
-    if show_prompt {
+    }));
+    if show_prompt == Some(true) {
         let _ = app.emit("support-prompt:eligible", ());
     }
 }
@@ -657,11 +747,11 @@ pub fn record_successful_install(app: AppHandle, clean_session: bool) {
 #[tauri::command]
 #[specta::specta]
 pub fn dismiss_deps_warning(app: AppHandle, mod_id: i32) {
-    update_settings(&app, |s| {
+    log_unsaved(update_settings(&app, |s| {
         if !s.dismissed_deps_warnings.contains(&mod_id) {
             s.dismissed_deps_warnings.push(mod_id);
         }
-    });
+    }));
 }
 
 /// Records which mod page installed a loader for a game, or forgets the previous one when the
@@ -676,7 +766,7 @@ pub fn record_loader_install(
     loader_id: &str,
     record: Option<LoaderInstall>,
 ) {
-    update_settings(app, |s| {
+    log_unsaved(update_settings(app, |s| {
         let loaders = &mut s
             .games
             .get_or_insert_with(HashMap::new)
@@ -687,7 +777,7 @@ pub fn record_loader_install(
             Some(record) => loaders.insert(loader_id.to_string(), record),
             None => loaders.remove(loader_id),
         };
-    });
+    }));
 }
 
 #[cfg(test)]

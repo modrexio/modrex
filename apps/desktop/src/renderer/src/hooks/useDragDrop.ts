@@ -45,6 +45,9 @@ interface Options {
 //   data-drop-child=<uid|id> data-parent-id     a slot a dragged folder can sit among
 const DRAG_THRESHOLD = 5
 const SCROLL_ZONE = 80
+const SCROLL_PIXELS_PER_SECOND = 720
+// The list would jump after a freeze if the whole gap counted as scrolling time.
+const LONGEST_SCROLL_FRAME_MS = 50
 
 export function useDragDrop({
     tabMods,
@@ -157,7 +160,9 @@ export function useDragDrop({
         dragScrollDir.current = dir
         stopAutoScroll()
         if (!dir) return
-        const loop = () => {
+        let last = performance.now()
+        let remainder = 0
+        const loop = (now: number) => {
             if (!dragScrollDir.current) return
             const ct = scrollContainerRef.current
             if (!ct) return
@@ -167,8 +172,14 @@ export function useDragDrop({
                 dragScrollDir.current === 'up'
                     ? (t + SCROLL_ZONE - y) / SCROLL_ZONE
                     : (y - (b - SCROLL_ZONE)) / SCROLL_ZONE
-            const speed = Math.round(Math.min(1, ratio) * 12)
-            ct.scrollBy(0, dragScrollDir.current === 'up' ? -speed : speed)
+            // Frames come at the refresh rate of the screen, so the distance follows time. The
+            // remainder keeps slow scrolling moving when a frame covers less than a pixel.
+            const seconds = Math.min(Math.max(0, now - last), LONGEST_SCROLL_FRAME_MS) / 1000
+            const distance = Math.min(1, ratio) * SCROLL_PIXELS_PER_SECOND * seconds + remainder
+            const step = Math.round(distance)
+            last = now
+            remainder = distance - step
+            ct.scrollBy(0, dragScrollDir.current === 'up' ? -step : step)
             dragScrollFrame.current = requestAnimationFrame(loop)
         }
         dragScrollFrame.current = requestAnimationFrame(loop)

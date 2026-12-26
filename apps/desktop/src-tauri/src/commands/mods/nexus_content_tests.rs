@@ -1,6 +1,7 @@
 use super::*;
 use crate::commands::mods::engine::engine_for_game;
 use crate::commands::mods::types::BundleFile;
+use std::assert_matches;
 use std::fs;
 use tempfile::TempDir;
 
@@ -283,10 +284,10 @@ fn a_modpack_does_not_compete_with_the_mod_it_includes() {
 
     // Two packs are no better than each other, and a pack alone still matches.
     let packs = [(10, pack.clone()), (20, pack.clone())];
-    assert!(matches!(
+    assert_matches!(
         verify(&q, &md5s(&["aa"]), &uploads, &packs),
         Verdict::Several(_)
-    ));
+    );
     assert_eq!(
         verify(&q, &md5s(&["aa"]), &uploads, &packs[1..]),
         one(2, 20)

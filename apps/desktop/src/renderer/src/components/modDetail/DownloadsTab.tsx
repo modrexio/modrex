@@ -19,6 +19,7 @@ import type {
 } from '../../../../shared/types'
 import { THUMBNAIL_BASE_URL, GAMES } from '../../../../shared/types'
 import { api } from '../../api'
+import { runBulkAction } from '../../bulkAction'
 import { requestInstallChoice } from '../../installChoices'
 import { useModInstall, useModInstallBusy, isInstallBusy, installLabel } from '../../installState'
 import { t } from '../../i18n'
@@ -361,9 +362,16 @@ export function DownloadsTab({
         const installedMod = installedFiles.find((m) => m.fileId === file.id)
         if (!installedMod) return
         setUninstallingId(file.id)
+        setInstallError(null)
         try {
-            await api.uninstallMod(installedMod.uid, gamePath, activeGame)
-            await onRefreshInstalled()
+            setInstallError(
+                await runBulkAction(
+                    [installedMod],
+                    (m) => m.name,
+                    (m) => api.uninstallMod(m.uid, gamePath, activeGame),
+                    onRefreshInstalled
+                )
+            )
         } finally {
             setUninstallingId(null)
         }

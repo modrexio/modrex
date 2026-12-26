@@ -1,4 +1,5 @@
 use super::*;
+use std::assert_matches;
 
 #[test]
 fn waiting_requests_reserve_separate_rate_limit_tokens() {
@@ -32,18 +33,13 @@ fn version_requests_are_bounded_and_deduplicated() {
 fn version_contract_preserves_empty_missing_and_opaque_values() {
     let results =
         parse_versions(serde_json::json!({"2": "", "1": "not semver"}), &[1, 2, 3]).unwrap();
-    assert!(
-        matches!(&results[0], ModVersionResult::Known { version, .. } if version == "not semver")
-    );
-    assert!(matches!(
-        results[1],
-        ModVersionResult::Unversioned { id: 2 }
-    ));
-    assert!(matches!(results[2], ModVersionResult::Missing { id: 3 }));
-    assert!(matches!(
+    assert_matches!(&results[0], ModVersionResult::Known { version, .. } if version == "not semver");
+    assert_matches!(results[1], ModVersionResult::Unversioned { id: 2 });
+    assert_matches!(results[2], ModVersionResult::Missing { id: 3 });
+    assert_matches!(
         parse_versions(serde_json::json!([]), &[1]).unwrap()[0],
         ModVersionResult::Missing { id: 1 }
-    ));
+    );
     for invalid in [
         serde_json::json!(null),
         serde_json::json!([1]),

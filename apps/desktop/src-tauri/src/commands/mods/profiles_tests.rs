@@ -1,6 +1,8 @@
-use super::super::engine::{engine_for_game, vanilla_dir, ModUnit, ScanTarget};
+use super::super::engine::{ModUnit, ScanTarget, engine_for_game, vanilla_dir};
 use super::super::folders::create_folder_op;
-use super::super::install::{install_mod_from_path, uninstall_mod_op};
+use super::super::install::{
+    disable_mod_op, enable_mod_op, install_mod_from_path, uninstall_mod_op,
+};
 use super::super::native_files::NativeGuard;
 use super::super::paths::get_state_path;
 use super::super::paths::mods_base;
@@ -441,15 +443,19 @@ fn switching_ue4ss_mods_writes_mods_txt_and_parks_the_folder() {
 
     game.switch(&off);
     assert!(!folder.exists());
-    assert!(fs::read_to_string(&mods_txt)
-        .unwrap()
-        .contains("CoolMod : 0"));
+    assert!(
+        fs::read_to_string(&mods_txt)
+            .unwrap()
+            .contains("CoolMod : 0")
+    );
 
     game.switch(&on);
     assert!(folder.join("Scripts/main.lua").is_file());
-    assert!(fs::read_to_string(&mods_txt)
-        .unwrap()
-        .contains("CoolMod : 1"));
+    assert!(
+        fs::read_to_string(&mods_txt)
+            .unwrap()
+            .contains("CoolMod : 1")
+    );
 }
 
 #[test]
@@ -1001,9 +1007,11 @@ fn a_switch_that_cannot_finish_does_not_hold_back_a_switch_elsewhere_or_leak_int
     let created = game
         .with_install(|install| create(&game.store(), install, "Mixed", ProfileSource::Current));
     assert!(created.unwrap_err().contains("stopped part way"));
-    assert!(delete(&game.store(), &other)
-        .unwrap_err()
-        .contains("stopped part way"));
+    assert!(
+        delete(&game.store(), &other)
+            .unwrap_err()
+            .contains("stopped part way")
+    );
 
     game.switch(&main);
     assert_eq!(game.enabled(), ["a"]);
@@ -1262,9 +1270,11 @@ fn a_profile_folder_copied_by_hand_is_refused_rather_than_saved_over() {
     let bytes = fs::read(a_dir.join("profile.json")).unwrap();
     fs::write(copy.join("profile.json"), &bytes).unwrap();
 
-    assert!(rename(&store, &a, "Renamed")
-        .unwrap_err()
-        .contains("hold the same profile"));
+    assert!(
+        rename(&store, &a, "Renamed")
+            .unwrap_err()
+            .contains("hold the same profile")
+    );
     assert_eq!(fs::read(a_dir.join("profile.json")).unwrap(), bytes);
 }
 
@@ -1530,14 +1540,70 @@ fn the_guard_lets_a_shared_paks_mod_leave_only_for_the_profile_store() {
     game.install(game.cfg.primary(), record("a"), None);
     let guard = NativeGuard::load(game.path(), game.cfg).unwrap();
     let modrex = game.dir.path().join(".modrex");
-    assert!(guard
-        .check_file(&modrex.join("profiles/Main/a.pak"))
-        .is_ok());
-    assert!(guard
-        .check_file(&modrex.join("profiles/Main/notes.txt"))
-        .is_err());
+    assert!(
+        guard
+            .check_file(&modrex.join("profiles/Main/a.pak"))
+            .is_ok()
+    );
+    assert!(
+        guard
+            .check_file(&modrex.join("profiles/Main/notes.txt"))
+            .is_err()
+    );
     for outside in ["elsewhere/a.pak", "loaders/a.pak"] {
         let err = guard.check_file(&modrex.join(outside)).unwrap_err();
         assert!(err.contains("leaves its shared Paks"), "{outside}: {err}");
     }
+}
+
+/// The game reads a Crime Boss mod's switch from a file outside the game folder. One that is
+/// damaged must not keep the user in the profile.
+#[test]
+fn a_damaged_crimeboss_switch_does_not_stop_a_profile_switch() {
+    let profile = TempDir::new().unwrap();
+    let settings = profile
+        .path()
+        .join("Saved Games/CrimeBoss/Steam/Saved/ModSettings");
+    fs::create_dir_all(&settings).unwrap();
+    let damaged = settings.join("foo.json");
+    fs::write(&damaged, b"not json").unwrap();
+    super::super::crimeboss_settings::USER_PROFILE.set(Some(profile.path().to_path_buf()));
+    let game = Game::on("cb", "steam");
+    let pak = game.staging.path().join("foo.pak");
+    fs::write(&pak, b"pak").unwrap();
+    install_mod_from_path(
+        game.path(),
+        &game.state_path(),
+        InstalledMod {
+            uid: "1".into(),
+            install_id: Uuid::new_v4().to_string(),
+            name: "Foo".into(),
+            filename: "FooCrimeBoss-WindowsNoEditor.pak".into(),
+            ..InstalledMod::default()
+        },
+        &pak,
+        None,
+        game.cfg,
+        game.cfg.target_for(Some("paks")),
+    )
+    .unwrap();
+    disable_mod_op(
+        game.path(),
+        &game.state_path(),
+        "1",
+        game.cfg,
+        game.launcher,
+    )
+    .expect_err("a single toggle reports the damaged file");
+    let with = game.create("With", ProfileSource::Current);
+    let without = game.create("Without", EMPTY);
+
+    game.switch(&without);
+    assert!(game.live().is_empty());
+    assert_eq!(game.parked(), ["1"]);
+    game.switch(&with);
+
+    assert_eq!(game.enabled(), ["1"]);
+    assert!(game.list().unfinished_switch.is_none());
+    assert_eq!(fs::read(&damaged).unwrap(), b"not json");
 }

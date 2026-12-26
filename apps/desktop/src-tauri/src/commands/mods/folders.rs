@@ -1,5 +1,5 @@
 use super::engine::ModEngineConfig;
-use super::moves::{exists, folder_targets, Moves};
+use super::moves::{Moves, exists, folder_targets};
 use super::naming::log_name;
 use super::naming::{apply_priority_prefix, strip_priority_prefix};
 use super::paths::{active_mod_path, disabled_base, disabled_mod_path, mods_base};
@@ -305,7 +305,7 @@ pub fn delete_folder_op(
             .iter()
             .find(|f| &f.id == cf_id)
             .cloned()
-            .unwrap();
+            .expect("the children were collected from these folders");
         let priority = target_priorities
             .get_mut(cfg.primary().tag)
             .expect("the primary target priority is initialized above");

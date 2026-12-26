@@ -283,10 +283,10 @@ fn validate_embedded(
         // routinely absent, and dropping the id there would lose a good identity.
         return;
     };
-    if let Some(declared) = signals.declared_name.as_deref() {
-        if !names_are_compatible(declared, &hit.mod_name) {
-            signals.embedded_catalog = None;
-        }
+    if let Some(declared) = signals.declared_name.as_deref()
+        && !names_are_compatible(declared, &hit.mod_name)
+    {
+        signals.embedded_catalog = None;
     }
 }
 

@@ -1,9 +1,9 @@
 use super::crimeboss_settings::content_path_for_mod;
 use super::engine::{
-    disabled_dir, mods_dir, set_aside_dir, state_path as engine_state_path, ModEngineConfig,
-    ModUnit, ScanTarget,
+    ModEngineConfig, ModUnit, ScanTarget, disabled_dir, mods_dir, set_aside_dir,
+    state_path as engine_state_path,
 };
-use super::host_mods::{host_target_by_id, parse_host_location, HOST_TARGETS};
+use super::host_mods::{HOST_TARGETS, host_target_by_id, parse_host_location};
 use super::state::get_folder_path;
 use super::types::{InstalledMod, ModFolder};
 use std::collections::HashSet;
@@ -311,11 +311,11 @@ async fn scan_active(
         } else {
             format!("{}/{}", prefix, name)
         };
-        if target.shared_paks.is_some() {
-            if let Err(error) = super::native_files::reject_link(&entry.path()) {
-                log::warn!("Skipping an unsupported shared Paks path: {error}");
-                continue;
-            }
+        if target.shared_paks.is_some()
+            && let Err(error) = super::native_files::reject_link(&entry.path())
+        {
+            log::warn!("Skipping an unsupported shared Paks path: {error}");
+            continue;
         }
         match &target.unit {
             ModUnit::File { extension, .. } => {
@@ -384,11 +384,11 @@ async fn scan_disabled(
             Ok(t) => t,
             Err(_) => continue,
         };
-        if target.shared_paks.is_some() {
-            if let Err(error) = super::native_files::reject_link(&entry.path()) {
-                log::warn!("Skipping unsupported shared Paks path: {error}");
-                continue;
-            }
+        if target.shared_paks.is_some()
+            && let Err(error) = super::native_files::reject_link(&entry.path())
+        {
+            log::warn!("Skipping unsupported shared Paks path: {error}");
+            continue;
         }
         let sub = if prefix.is_empty() {
             name.clone()

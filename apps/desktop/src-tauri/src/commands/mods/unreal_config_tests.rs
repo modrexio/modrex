@@ -1,5 +1,6 @@
 use super::*;
 use crate::game_package::ConfigLocation;
+use std::assert_matches;
 use std::fs::File;
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -64,10 +65,8 @@ fn wrong_store_has_no_automatic_directory() {
     assert_eq!(automatic_directory("pd3", Some("xbox")).unwrap(), None);
     assert_eq!(automatic_directory("cb", Some("epic")).unwrap(), None);
     let root = game_spec("cb").unwrap().unreal_config.unwrap();
-    assert!(
-        matches!(&root.roots[0], ConfigLocation::WindowsUserProfile { path, .. }
-        if path == &["Saved Games", "CrimeBoss", "Steam", "Saved", "Config"])
-    );
+    assert_matches!(&root.roots[0], ConfigLocation::WindowsUserProfile { path, .. }
+        if path == &["Saved Games", "CrimeBoss", "Steam", "Saved", "Config"]);
 }
 
 #[cfg(windows)]
@@ -157,12 +156,14 @@ fn session_pick_overrides_automatic_and_persisted_pick_only_applies_without_an_a
         select_directory(None, || Ok(None), || Ok(Some(picked.clone()))).unwrap(),
         Some((picked, true))
     );
-    assert!(select_directory(
-        None,
-        || Err("marker metadata unavailable".into()),
-        || panic!("errors must surface")
-    )
-    .is_err());
+    assert!(
+        select_directory(
+            None,
+            || Err("marker metadata unavailable".into()),
+            || panic!("errors must surface")
+        )
+        .is_err()
+    );
 }
 
 #[test]

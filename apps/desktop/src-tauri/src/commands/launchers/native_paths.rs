@@ -226,6 +226,7 @@ pub(crate) fn windows_path_order(
     }
     // Windows ordinal comparison differs from Rust's contextual Unicode lowercase
     // mapping, so a lowercase string key alone can miss native filename aliases.
+    // SAFETY: both pointers come with the length of the slice they point into.
     let result = unsafe {
         CompareStringOrdinal(
             left.as_ptr(),

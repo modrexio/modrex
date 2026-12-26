@@ -1,7 +1,7 @@
 #[cfg(windows)]
 use super::native_paths::validate_windows_paths;
 use super::native_paths::{
-    normalize_native_path, read_bounded, CatalogSource, NativePaths, MAX_PATH_BYTES,
+    CatalogSource, MAX_PATH_BYTES, NativePaths, normalize_native_path, read_bounded,
 };
 use crate::commands::path_display::display_path;
 use std::collections::{BTreeMap, BTreeSet};
@@ -169,7 +169,7 @@ pub(crate) fn matches_installation(game_root: &Path, app_id: u32) -> Result<bool
         Err(error) => {
             return Err(format!(
                 "Could not resolve Steam installation root: {error}"
-            ))
+            ));
         }
     };
     if !fs::metadata(&game_root)
@@ -189,7 +189,7 @@ pub(crate) fn matches_installation(game_root: &Path, app_id: u32) -> Result<bool
             return Err(format!(
                 "Could not inspect Steam AppState {}: {error}",
                 display_path(&path)
-            ))
+            ));
         }
     }
     let bytes = read_bounded(&path, MAX_APPSTATE_BYTES)?;

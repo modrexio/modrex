@@ -2,31 +2,23 @@ use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageEncoder, ImageFormat, ImageReader, Limits};
 use std::io::{BufRead, BufReader, Cursor, Seek};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::LazyLock;
 use std::time::{Duration, SystemTime};
 use tauri::{AppHandle, Manager};
 use tokio::sync::Semaphore;
 
-const CACHE_MAX_AGE: Duration = Duration::from_secs(90 * 24 * 60 * 60);
+const CACHE_MAX_AGE: Duration = Duration::from_hours(90 * 24);
 
 const THUMBNAIL_BASE_URL: &str = "https://storage.modworkshop.net/mods/images";
 
-static HTTP_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-static SEMAPHORE: OnceLock<Semaphore> = OnceLock::new();
-
-fn client() -> &'static reqwest::Client {
-    HTTP_CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
-            .pool_max_idle_per_host(6)
-            .timeout(Duration::from_secs(30))
-            .build()
-            .unwrap()
-    })
-}
-
-fn semaphore() -> &'static Semaphore {
-    SEMAPHORE.get_or_init(|| Semaphore::new(6))
-}
+static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
+    reqwest::Client::builder()
+        .pool_max_idle_per_host(6)
+        .timeout(Duration::from_secs(30))
+        .build()
+        .expect("failed to build the thumbnail HTTP client")
+});
+static SEMAPHORE: Semaphore = Semaphore::const_new(6);
 
 fn cache_path(app: &AppHandle, filename: &str) -> Result<PathBuf, String> {
     let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?;
@@ -35,7 +27,7 @@ fn cache_path(app: &AppHandle, filename: &str) -> Result<PathBuf, String> {
 
 async fn fetch_image(app: &AppHandle, file: &str) -> Result<Vec<u8>, String> {
     let url = format!("{}/{}", THUMBNAIL_BASE_URL, file);
-    let resp = client()
+    let resp = HTTP_CLIENT
         .get(&url)
         .header(
             "User-Agent",
@@ -180,7 +172,7 @@ pub async fn get_thumbnail(
     if !matches!(size, ThumbnailSize::Card) && path.exists() {
         return Ok(cache_name);
     }
-    let _permit = semaphore().acquire().await.map_err(|e| e.to_string())?;
+    let _permit = SEMAPHORE.acquire().await.map_err(|e| e.to_string())?;
 
     if matches!(size, ThumbnailSize::Card) {
         for alpha in [false, true] {

@@ -32,8 +32,11 @@ These rules apply to every command:
 - An unknown game id or loader id is a hard error. Never fall back to a default game.
 - Read per-game settings through `game_settings`. A path and its launcher name one store's copy
   together, so never write one without the other.
-- A `settings.json` that fails to parse is replaced by defaults, which loses every game path. Give
-  each new field `#[serde(default)]`, and make an unknown value readable rather than an error.
+- A `settings.json` that fails to parse is replaced by defaults, and only a copy keeps the game
+  paths. Give each new field `#[serde(default)]`, and make an unknown value readable rather than an
+  error.
+- `update_settings` fails when the change was not saved. Return that error to the user, and use
+  `log_unsaved` only for a change they can carry on without.
 - Write files the app reads back to a temporary name, then rename.
 - Pass every thumbnail filename through `is_safe_thumb_filename`, and every protocol path through
   `sanitize_thumb_filename`, before touching the disk.

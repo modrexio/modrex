@@ -1,11 +1,11 @@
 use super::*;
 use crate::commands::mods::{
     paths::get_state_path,
-    profiles::{share_snapshot, Install, ParkedMod, ProfileMember, ProfileStore},
+    profiles::{Install, ParkedMod, ProfileMember, ProfileStore, share_snapshot},
     state::save_state,
     types::{ModFolder, ModsState},
 };
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::fs;
 use tempfile::TempDir;
 use uuid::Uuid;
@@ -54,9 +54,11 @@ fn rejects_unknown_schema_version() {
 
 #[test]
 fn rejects_oversized_file_text() {
-    assert!(parse(&" ".repeat(MAX_JSON_BYTES + 1))
-        .unwrap_err()
-        .contains("JSON exceeds"));
+    assert!(
+        parse(&" ".repeat(MAX_JSON_BYTES + 1))
+            .unwrap_err()
+            .contains("JSON exceeds")
+    );
 }
 
 #[test]
@@ -74,9 +76,11 @@ fn stops_an_inflate_bomb_at_the_json_limit() {
     bytes.resize(MAX_JSON_BYTES * 2, b' ');
     let code = encode(&bytes).unwrap();
     assert!(code.len() < MAX_JSON_BYTES / 100);
-    assert!(parse(&code)
-        .unwrap_err()
-        .contains("Inflated profile exceeds"));
+    assert!(
+        parse(&code)
+            .unwrap_err()
+            .contains("Inflated profile exceeds")
+    );
 }
 
 #[test]
@@ -111,11 +115,13 @@ fn rejects_too_many_folders() {
 fn rejects_excess_folder_depth() {
     rejects(
         |s| {
-            s["folders"] = json!((1..=MAX_DEPTH + 1)
-                .map(|key| json!({
-                    "name":"nested", "children":[{"folder":key + 1}]
-                }))
-                .collect::<Vec<_>>());
+            s["folders"] = json!(
+                (1..=MAX_DEPTH + 1)
+                    .map(|key| json!({
+                        "name":"nested", "children":[{"folder":key + 1}]
+                    }))
+                    .collect::<Vec<_>>()
+            );
         },
         "depth limit",
     );

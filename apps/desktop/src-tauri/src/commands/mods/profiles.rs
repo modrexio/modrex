@@ -37,8 +37,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::bundle::disabled_store;
-use super::engine::{modrex_dir, set_aside_dir, Activation, ModEngineConfig, ModUnit};
-use super::install::{copy_dir_all, disable_mod_op, enable_mod_op, is_host_pack};
+use super::engine::{Activation, ModEngineConfig, ModUnit, modrex_dir, set_aside_dir};
+use super::install::{copy_dir_all, is_host_pack, set_enabled_for_profile};
 use super::moves::Moves;
 use super::naming::{sidecar_path, strip_priority_prefix};
 use super::paths::{
@@ -50,7 +50,7 @@ use super::resource_state::write_atomic;
 use super::state::{get_folder_path, read_state_for_game, reconcile_state, save_state};
 use super::types::{InstalledMod, ModFolder, ModsState};
 use super::zip::safe_dest;
-use crate::commands::loaders::{hook_files, loader_spec, scoped_bindings, LoaderSpec};
+use crate::commands::loaders::{LoaderSpec, hook_files, loader_spec, scoped_bindings};
 
 /// Bump when a profile, journal or parked record holds data an older build would drop or
 /// misread.
@@ -703,7 +703,7 @@ fn stored_name(install: &Install, m: &InstalledMod, from: &Path, profile: &Profi
             .expect("a mod path names a file")
             .to_string_lossy()
             .into_owned();
-        let name = name.strip_suffix(target.disabled_suffix()).unwrap_or(&name);
+        let name = name.trim_suffix(target.disabled_suffix());
         if target.priority_prefix_enabled() {
             strip_priority_prefix(name).to_string()
         } else {
@@ -1152,12 +1152,13 @@ fn apply(store: &ProfileStore, install: &Install, target: &Profile) -> Result<()
     let leaving = decided(&scanned);
     for m in &leaving {
         if m.enabled && !enabled_in_profile(m) {
-            disable_mod_op(
+            set_enabled_for_profile(
                 install.game_path,
                 install.state_path,
                 &m.uid,
                 install.cfg,
                 install.launcher,
+                false,
             )?;
         }
     }
@@ -1221,12 +1222,13 @@ fn apply(store: &ProfileStore, install: &Install, target: &Profile) -> Result<()
     let state = install.read()?;
     for m in state.mods.iter().filter(|m| switchable(m)) {
         if !m.enabled && enabled_in_profile(m) {
-            enable_mod_op(
+            set_enabled_for_profile(
                 install.game_path,
                 install.state_path,
                 &m.uid,
                 install.cfg,
                 install.launcher,
+                true,
             )?;
         }
     }

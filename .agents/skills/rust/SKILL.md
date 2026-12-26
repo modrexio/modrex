@@ -16,17 +16,17 @@ only when your task already touches it.
 
 | Write | Instead of | Since | Example |
 |---|---|---|---|
-| `text.trim_prefix("www.")` | `text.strip_prefix("www.").unwrap_or(text)` | 1.100 | Due in `diesel_signals.rs` |
-| `std::mem::DropGuard::new(dir, remove)` | A closure run on the spot, with the cleanup after it | 1.100 | Due in `extract_rar_entry` |
-| `assert_matches!(value, Pattern)`, imported from `std` | `assert!(matches!(value, Pattern))`, which does not print the value. The value needs `Debug` | 1.96 | Due in most tests, such as `api_tests.rs` |
-| `cfg_select! { windows => { a } _ => { b } }` | The same statement twice under opposite `cfg` attributes | 1.95 | Due in `launchers/mod.rs` |
-| `Duration::from_mins(30)` | `Duration::from_secs(30 * 60)` | 1.91 | Due in `mod_index.rs` |
-| `list.extract_if(.., due)` | An index loop around `remove(i)` | 1.87 | Used in `install.rs`, due in `staging_tokens.rs` |
+| `text.trim_prefix("www.")` | `text.strip_prefix("www.").unwrap_or(text)` | 1.100 | Used in `diesel_signals.rs` |
+| `std::mem::DropGuard::new(path, remove)` | A closure run on the spot, with the cleanup after it, or a struct whose only job is `Drop` | 1.100 | Used in `download.rs`. For staged files use `cleanup::on_drop` |
+| `assert_matches!(value, Pattern)`, imported from `std` | `assert!(matches!(value, Pattern))`, which does not print the value. The value needs `Debug` | 1.96 | `api_tests.rs` |
+| `cfg_select! { windows => { a } _ => { b } }` | The same statement twice under opposite `cfg` attributes | 1.95 | Used in `launchers/mod.rs` |
+| `Duration::from_mins(30)` | `Duration::from_secs(30 * 60)` | 1.91 | Used in `mod_index.rs` |
+| `list.extract_if(.., due)` | An index loop around `remove(i)` | 1.87 | Used in `staging_tokens.rs` |
 | `async \|x\| ...` with an `AsyncFn` bound | `\|x\| async move { ... }` with a second type parameter | 1.85 | Closure used in `api.rs`, no `AsyncFn` bound here yet |
-| `#[expect(lint, reason = "...")]` | `#[allow(lint)]`, which stays after it stops applying | 1.81 | Due in `install.rs` |
-| `static X: LazyLock<T>` | A function around `OnceLock::get_or_init` with a fixed value | 1.80 | Used in `games.rs`, due in `download.rs` |
+| `static X: LazyLock<T>` | A function around `OnceLock::get_or_init` with a fixed value | 1.80 | Used in `download.rs` |
 
-Both crates are on edition 2021, so let chains (`if let Some(x) = a && b`) do not compile.
+Release builds abort on panic, so a panic closes the app. Index text only at a character boundary,
+and return an error for anything a user, a file or the network can cause.
 
 ## Check
 

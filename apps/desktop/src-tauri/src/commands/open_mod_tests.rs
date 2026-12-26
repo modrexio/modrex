@@ -1,4 +1,5 @@
 use super::*;
+use std::assert_matches;
 
 fn parse(url: &str) -> Result<ModLink, String> {
     parse_open_mod_url(&tauri::Url::parse(url).unwrap())
@@ -118,12 +119,12 @@ fn holds_the_newest_link_until_the_renderer_listens() {
     let second = links.arrive();
     assert!(links.settle(second, failure()).is_none());
     assert!(links.settle(first, failure()).is_none());
-    assert!(matches!(
+    assert_matches!(
         links.take(),
         Some(OpenModEvent::Failed {
             reason: OpenModFailure::NotFound,
             ..
         })
-    ));
+    );
     assert!(links.take().is_none());
 }

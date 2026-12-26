@@ -551,17 +551,16 @@ fn track_samples(
     if timed_count != u64::from(count) {
         return Err(mismatch.into());
     }
-    if let Some(composition) = &track.ctts {
-        if composition.samples.iter().any(|run| run.sample_count == 0)
+    if let Some(composition) = &track.ctts
+        && (composition.samples.iter().any(|run| run.sample_count == 0)
             || composition
                 .samples
                 .iter()
                 .map(|run| u64::from(run.sample_count))
                 .sum::<u64>()
-                != u64::from(count)
-        {
-            return Err("the MP4 composition timing does not match its samples".into());
-        }
+                != u64::from(count))
+    {
+        return Err("the MP4 composition timing does not match its samples".into());
     }
     // A declared duration runs from the decode timeline to the latest presented sample end,
     // because muxers such as ffmpeg count B-frame composition offsets into it. Each end

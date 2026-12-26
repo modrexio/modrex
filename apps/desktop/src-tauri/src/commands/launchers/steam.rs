@@ -222,10 +222,10 @@ pub(super) fn steam_libraries(steam_path: &str) -> Vec<String> {
     if let Ok(content) = fs::read_to_string(vdf) {
         for line in content.lines() {
             let line = line.trim();
-            if line.contains("\"path\"") {
-                if let Some(p) = line.split('"').nth(3) {
-                    paths.push(p.replace("\\\\", "\\"));
-                }
+            if line.contains("\"path\"")
+                && let Some(p) = line.split('"').nth(3)
+            {
+                paths.push(p.replace("\\\\", "\\"));
             }
         }
     }
@@ -277,11 +277,13 @@ mod tests {
 
     #[test]
     fn uri_fallback_refuses_to_drop_a_verified_no_mods_option() {
-        assert!(verify_uri_fallback(
-            Some("-windowed -synthetic-no-mods"),
-            Some("-synthetic-no-mods")
-        )
-        .is_err());
+        assert!(
+            verify_uri_fallback(
+                Some("-windowed -synthetic-no-mods"),
+                Some("-synthetic-no-mods")
+            )
+            .is_err()
+        );
         assert!(verify_uri_fallback(Some("-windowed"), Some("-synthetic-no-mods")).is_ok());
         assert!(verify_uri_fallback(None, Some("-synthetic-no-mods")).is_ok());
         assert!(verify_uri_fallback(Some("-windowed"), None).is_ok());

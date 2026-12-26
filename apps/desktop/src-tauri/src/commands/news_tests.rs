@@ -14,9 +14,11 @@ fn parses_articles_from_category_page() {
         "https://www.paydaythegame.com/news/payday3/2026/05/update-3-5-1/"
     );
     assert_eq!(first.date, "May 22, 2026");
-    assert!(first
-        .excerpt
-        .starts_with("We are now rolling out a new Hotfix"));
+    assert!(
+        first
+            .excerpt
+            .starts_with("We are now rolling out a new Hotfix")
+    );
     assert_eq!(
         first.image,
         Some(

@@ -118,18 +118,20 @@ fn unavailable_chain_tail_is_unknown() {
 
 #[test]
 fn cyclic_update_chain_is_a_failure() {
-    assert!(parse_nexus_file_checks(
-        json!({
-            "files": [],
-            "file_updates": [
-                {"old_file_id": 1, "new_file_id": 2},
-                {"old_file_id": 2, "new_file_id": 1}
-            ]
-        }),
-        &[1]
-    )
-    .unwrap_err()
-    .contains("cyclic"));
+    assert!(
+        parse_nexus_file_checks(
+            json!({
+                "files": [],
+                "file_updates": [
+                    {"old_file_id": 1, "new_file_id": 2},
+                    {"old_file_id": 2, "new_file_id": 1}
+                ]
+            }),
+            &[1]
+        )
+        .unwrap_err()
+        .contains("cyclic")
+    );
 }
 
 #[test]

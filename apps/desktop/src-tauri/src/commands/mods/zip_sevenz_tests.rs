@@ -123,11 +123,13 @@ fn sevenz_selected_solid_entry_keeps_the_extraction_budget() {
         .unwrap();
     let output = tempfile::TempDir::new().unwrap();
     let mut budget = 3;
-    assert!(extract_entry_at_budget(
-        file.path(),
-        selected as u32,
-        &output.path().join("selected.pak"),
-        &mut budget,
-    )
-    .is_err());
+    assert!(
+        extract_entry_at_budget(
+            file.path(),
+            selected as u32,
+            &output.path().join("selected.pak"),
+            &mut budget,
+        )
+        .is_err()
+    );
 }

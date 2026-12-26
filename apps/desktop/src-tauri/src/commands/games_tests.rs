@@ -1,6 +1,6 @@
 use super::*;
-use crate::commands::mods::{disabled_dir, get_state_path, legacy_backup_dir, mods_dir, ModUnit};
-use crate::game_package::{Activation, ModMetadata, DIESEL_INFRA_FOLDERS, UE4SS_BUNDLED_SUBMODS};
+use crate::commands::mods::{ModUnit, disabled_dir, get_state_path, legacy_backup_dir, mods_dir};
+use crate::game_package::{Activation, DIESEL_INFRA_FOLDERS, ModMetadata, UE4SS_BUNDLED_SUBMODS};
 use std::path::PathBuf;
 use tempfile::TempDir;
 

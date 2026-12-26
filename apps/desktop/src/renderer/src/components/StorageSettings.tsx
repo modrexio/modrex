@@ -43,6 +43,7 @@ export function StorageSettings() {
     const [freed, setFreed] = useState<{ id: CacheId | 'all'; bytes: number } | null>(null)
     const [confirm, setConfirm] = useState<ConfirmSpec | null>(null)
     const [confirmBusy, setConfirmBusy] = useState(false)
+    const [confirmError, setConfirmError] = useState<string | null>(null)
 
     const rows: { id: CacheId; label: string; description: string; action: string }[] = useMemo(
         () => [
@@ -122,8 +123,11 @@ export function StorageSettings() {
     async function runConfirm() {
         if (!confirm) return
         setConfirmBusy(true)
+        setConfirmError(null)
         try {
             await confirm.run()
+        } catch (error) {
+            setConfirmError(String(error))
         } finally {
             setConfirmBusy(false)
             setConfirm(null)
@@ -251,6 +255,11 @@ export function StorageSettings() {
                         {t('settings.storage.reset')}
                     </Button>
                 </div>
+                {confirmError && (
+                    <p role="alert" className="px-4 pb-3 text-xs text-danger-text">
+                        {confirmError}
+                    </p>
+                )}
             </div>
 
             <Dialog

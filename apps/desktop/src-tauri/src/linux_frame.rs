@@ -55,15 +55,8 @@ pub fn install(app: &tauri::App) -> tauri::Result<()> {
         });
 
         content.connect_draw(|content, cr| {
-            let style = content
-                .toplevel()
-                .expect("the content sits in a window")
-                .style_context();
-            let radius = style
-                .style_property_for_state("border-radius", style.state())
-                .get::<i32>()
-                .expect("GTK reports border-radius as an integer");
-            clip_corners(cr, content, radius);
+            let window = content.toplevel().expect("the content sits in a window");
+            clip_corners(cr, content, corner_radius(&window));
             for child in content.children() {
                 content.propagate_draw(&child, cr);
             }
@@ -71,6 +64,15 @@ pub fn install(app: &tauri::App) -> tauri::Result<()> {
         });
     }
     Ok(())
+}
+
+/// The radius GTK uses right now, which is 0 while the window is tiled or maximized.
+pub fn corner_radius(window: &gtk::Widget) -> i32 {
+    let style = window.style_context();
+    style
+        .style_property_for_state("border-radius", style.state())
+        .get()
+        .expect("GTK reports border-radius as an integer")
 }
 
 /// GTK does not clip the page to the window's rounded corners. The clip is built from whole

@@ -19,8 +19,8 @@
 
 use crate::commands::api::{http_client, user_agent};
 use crate::commands::settings;
-use serde_json::{json, Value};
-use std::sync::{Mutex, OnceLock};
+use serde_json::{Value, json};
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::AppHandle;
 
@@ -50,8 +50,8 @@ fn sending_allowed(s: &settings::Settings) -> bool {
     s.analytics_enabled && s.analytics_consent_version >= ANALYTICS_CONSENT_VERSION
 }
 
-const ACTIVITY_INTERVAL: Duration = Duration::from_secs(60);
-const SESSION_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+const ACTIVITY_INTERVAL: Duration = Duration::from_mins(1);
+const SESSION_TIMEOUT: Duration = Duration::from_mins(30);
 
 struct Activity {
     focused: bool,
@@ -95,13 +95,11 @@ impl Activity {
     }
 }
 
-fn activity() -> &'static Mutex<Activity> {
-    static ACTIVITY: OnceLock<Mutex<Activity>> = OnceLock::new();
-    ACTIVITY.get_or_init(|| Mutex::new(Activity::new(Instant::now(), false)))
-}
+static ACTIVITY: LazyLock<Mutex<Activity>> =
+    LazyLock::new(|| Mutex::new(Activity::new(Instant::now(), false)));
 
 pub(crate) fn reset_activity() {
-    let mut state = activity().lock().unwrap_or_else(|e| e.into_inner());
+    let mut state = ACTIVITY.lock().unwrap_or_else(|e| e.into_inner());
     *state = Activity::new(Instant::now(), state.focused);
 }
 
@@ -116,7 +114,7 @@ pub(crate) fn window_focus_changed(app: &AppHandle, label: &str, focused: bool) 
         return;
     }
     {
-        let mut state = activity().lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = ACTIVITY.lock().unwrap_or_else(|e| e.into_inner());
         state.advance(Instant::now());
         state.focused = focused;
     }
@@ -131,7 +129,7 @@ pub(crate) fn start(app: &AppHandle) {
     tauri::async_runtime::spawn(async move {
         loop {
             tokio::time::sleep(ACTIVITY_INTERVAL).await;
-            let focused = activity().lock().unwrap_or_else(|e| e.into_inner()).focused;
+            let focused = ACTIVITY.lock().unwrap_or_else(|e| e.into_inner()).focused;
             if focused {
                 track(&handle, "app_activity", json!({}));
             }
@@ -156,7 +154,7 @@ pub(crate) fn track(app: &AppHandle, name: &str, mut params: Value) {
             return;
         }
     };
-    let (session_id, engagement) = activity()
+    let (session_id, engagement) = ACTIVITY
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .take_event(Instant::now(), timestamp.as_secs());
@@ -185,7 +183,7 @@ async fn send_event(app: &AppHandle, name: &str, mut params: Value, timestamp_mi
     };
 
     let mut device = json!({ "category": "desktop", "operating_system": operating_system(std::env::consts::OS) });
-    let language = language().lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner()).clone();
     attach_language(&language, &mut device, &mut params);
     let body = json!({
         "client_id": settings::ensure_analytics_id(app),
@@ -216,10 +214,10 @@ struct Language {
     system: Option<String>,
 }
 
-fn language() -> &'static Mutex<Language> {
-    static LANGUAGE: OnceLock<Mutex<Language>> = OnceLock::new();
-    LANGUAGE.get_or_init(Mutex::default)
-}
+static LANGUAGE: Mutex<Language> = Mutex::new(Language {
+    app_locale: None,
+    system: None,
+});
 
 /// The system language goes into GA4's built-in language dimension. The UI language is
 /// the app_locale event parameter.
@@ -260,7 +258,7 @@ pub fn set_analytics_language(app_locale: String, system_locale: String) {
     if system.is_none() {
         log::warn!("analytics: dropped a system language that is not a language tag");
     }
-    *language().lock().unwrap_or_else(|e| e.into_inner()) = Language { app_locale, system };
+    *LANGUAGE.lock().unwrap_or_else(|e| e.into_inner()) = Language { app_locale, system };
 }
 
 pub(crate) fn track_mod_installed(app: &AppHandle, game_id: &str, mod_id: i64, format: &str) {
@@ -488,21 +486,27 @@ mod tests {
 
     #[test]
     fn the_catalogs_own_events_are_accepted() {
-        assert!(vet(
-            "search_performed",
-            json!({ "game": "pd3", "query_length": 4, "result_count": 12 })
-        )
-        .is_ok());
-        assert!(vet(
-            "feature_used",
-            json!({ "game": "cb", "feature": "docs_opened" })
-        )
-        .is_ok());
-        assert!(vet(
-            "mod_identification",
-            json!({ "game": "pd2", "total": 9, "identified": 7, "unidentified": 2 })
-        )
-        .is_ok());
+        assert!(
+            vet(
+                "search_performed",
+                json!({ "game": "pd3", "query_length": 4, "result_count": 12 })
+            )
+            .is_ok()
+        );
+        assert!(
+            vet(
+                "feature_used",
+                json!({ "game": "cb", "feature": "docs_opened" })
+            )
+            .is_ok()
+        );
+        assert!(
+            vet(
+                "mod_identification",
+                json!({ "game": "pd2", "total": 9, "identified": 7, "unidentified": 2 })
+            )
+            .is_ok()
+        );
         assert!(vet("feature_used", json!({})).is_ok(), "no params is fine");
     }
 

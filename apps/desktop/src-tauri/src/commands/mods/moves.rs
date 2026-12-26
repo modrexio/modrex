@@ -1,6 +1,6 @@
 use super::engine::{ModEngineConfig, ModUnit, ScanTarget};
 use super::naming::{log_name, sidecar_path};
-use super::native_files::{paths_equal, resolve_existing_ancestor, NativeGuard};
+use super::native_files::{NativeGuard, paths_equal, resolve_existing_ancestor};
 use super::paths::{disabled_base, mods_base};
 use super::state::{save_error, save_state};
 use super::types::{InstalledMod, ModFolder, ModsState};

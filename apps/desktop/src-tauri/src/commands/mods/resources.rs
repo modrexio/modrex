@@ -11,13 +11,13 @@ use super::ini;
 use super::movies;
 use super::naming::hash_filename;
 use super::resource_state::{
-    deployment_paths, live_content, overlapping_paths, sha256_hex, Content, Deployment,
-    DeploymentBody, IniPreset, IniRevision, Manifest, MovieSlot, ResourceGuard, ResourceLocks,
-    ResourceStore, Step,
+    Content, Deployment, DeploymentBody, IniPreset, IniRevision, Manifest, MovieSlot,
+    ResourceGuard, ResourceLocks, ResourceStore, Step, deployment_paths, live_content,
+    overlapping_paths, sha256_hex,
 };
 use super::types::{InstalledMod, ResourceDeployment, ResourceStatus, UpdateStatus};
 use super::unreal_config;
-use super::zip::{extract_entry_at_budget, safe_dest, ResourceArchive, ZipMultiPakPayload};
+use super::zip::{ResourceArchive, ZipMultiPakPayload, extract_entry_at_budget, safe_dest};
 use crate::commands::games::game_spec;
 use crate::commands::settings::{game_settings, read_settings};
 use crate::game_package::{ConfigLocation, ConfigPresets, MovieReplacement};
@@ -381,6 +381,7 @@ pub(super) fn declared_config_path(
 
 #[cfg(windows)]
 fn local_app_data() -> Result<PathBuf, String> {
+    use std::mem::DropGuard;
     use std::os::windows::ffi::OsStringExt;
     #[repr(C)]
     struct Guid {
@@ -390,7 +391,7 @@ fn local_app_data() -> Result<PathBuf, String> {
         data4: [u8; 8],
     }
     #[link(name = "shell32")]
-    extern "system" {
+    unsafe extern "system" {
         fn SHGetKnownFolderPath(
             id: *const Guid,
             flags: u32,
@@ -399,7 +400,7 @@ fn local_app_data() -> Result<PathBuf, String> {
         ) -> i32;
     }
     #[link(name = "ole32")]
-    extern "system" {
+    unsafe extern "system" {
         fn CoTaskMemFree(memory: *mut std::ffi::c_void);
     }
     let id = Guid {
@@ -409,24 +410,25 @@ fn local_app_data() -> Result<PathBuf, String> {
         data4: [0x9d, 0x55, 0x7b, 0x8e, 0x7f, 0x15, 0x70, 0x91],
     };
     let mut pointer = std::ptr::null_mut();
+    // SAFETY: id and pointer are valid for the call, and a null token means the current user.
     let result = unsafe { SHGetKnownFolderPath(&id, 0, std::ptr::null_mut(), &mut pointer) };
+    // SAFETY: the shell allocated the pointer or left it null, and freeing null does nothing.
+    let path = DropGuard::new(pointer, |path| unsafe { CoTaskMemFree(path.cast()) });
     if result < 0 {
-        unsafe {
-            CoTaskMemFree(pointer.cast());
-        }
         return Err(format!(
             "Windows could not resolve Local AppData: {result:#x}"
         ));
     }
     let mut length = 0;
-    unsafe {
-        while *pointer.add(length) != 0 {
+    // SAFETY: a successful call returns a string ending in a null, which is copied here before
+    // the guard frees it.
+    let path = unsafe {
+        while *path.add(length) != 0 {
             length += 1;
         }
-        let path = std::ffi::OsString::from_wide(std::slice::from_raw_parts(pointer, length));
-        CoTaskMemFree(pointer.cast());
-        Ok(PathBuf::from(path))
-    }
+        std::ffi::OsString::from_wide(std::slice::from_raw_parts(*path, length))
+    };
+    Ok(PathBuf::from(path))
 }
 
 /// Checks a candidate Engine.ini and returns its canonical path. Links at the file itself and
@@ -730,7 +732,7 @@ struct Review {
     issued: Instant,
 }
 
-const REVIEW_TTL: Duration = Duration::from_secs(60 * 60);
+const REVIEW_TTL: Duration = Duration::from_hours(1);
 const MAX_REVIEWS: usize = 16;
 
 /// Open reviews. A review is taken out while it installs, so a concurrent cancel or a second
@@ -1482,7 +1484,7 @@ async fn install_selected(
                 ini_choice = Some((entry.entry.name.clone(), staged));
             }
             ResourceEntryKind::Other => {
-                return Err(format!("{} cannot be installed", entry.entry.name))
+                return Err(format!("{} cannot be installed", entry.entry.name));
             }
         }
     }
@@ -1773,7 +1775,7 @@ fn read_ini_bytes(path: &Path) -> Result<(Vec<u8>, Content), String> {
     let file = match std::fs::File::open(path) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok((Vec::new(), Content::Absent))
+            return Ok((Vec::new(), Content::Absent));
         }
         Err(error) => return Err(format!("{} could not be read: {error}", path.display())),
     };
@@ -1852,7 +1854,10 @@ fn restore_owned_ini(text: &str, preset: &IniPreset) -> Result<String, String> {
             .iter()
             .map(|change| format!("[{}] {}", change.section, change.key))
             .collect::<Vec<_>>();
-        return Err(format!("Managed settings changed outside Modrex: {}. Review Engine.ini or use Resource recovery to keep the current files. Nothing was written", settings.join(", ")));
+        return Err(format!(
+            "Managed settings changed outside Modrex: {}. Review Engine.ini or use Resource recovery to keep the current files. Nothing was written",
+            settings.join(", ")
+        ));
     }
     Ok(restored)
 }
@@ -2026,12 +2031,11 @@ fn plan_release_preset(
                 after: Content::Absent,
             });
             revision = Some(before);
-        } else if original_revision != Content::Absent {
-            if let Some((step, before)) = config_step(store, &path, &original_revision, &new_bytes)?
-            {
-                steps.push(step);
-                revision = Some(before);
-            }
+        } else if original_revision != Content::Absent
+            && let Some((step, before)) = config_step(store, &path, &original_revision, &new_bytes)?
+        {
+            steps.push(step);
+            revision = Some(before);
         }
     }
     if remove {

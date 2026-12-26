@@ -7,8 +7,8 @@
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter};
 
-use crate::commands::api::{get_json, user_agent, WorkshopLookupError};
-use crate::commands::domain::{parse_mod_detail, ModDetail};
+use crate::commands::api::{WorkshopLookupError, get_json, user_agent};
+use crate::commands::domain::{ModDetail, parse_mod_detail};
 use crate::commands::sources::{game_id_for_native, native_id};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, specta::Type)]
@@ -185,10 +185,10 @@ async fn workshop_event(app: &AppHandle, mod_id: u32) -> OpenModEvent {
     let value = match get_json(&user_agent(app), &format!("/mods/{mod_id}"), vec![]).await {
         Ok(value) => value,
         Err(WorkshopLookupError::Unavailable(error)) => {
-            return failed(OpenModFailure::NotFound, page, &error)
+            return failed(OpenModFailure::NotFound, page, &error);
         }
         Err(WorkshopLookupError::Failed(error)) => {
-            return failed(OpenModFailure::Unreachable, page, &error)
+            return failed(OpenModFailure::Unreachable, page, &error);
         }
     };
     let game_id = match workshop_owner(&value, mod_id) {

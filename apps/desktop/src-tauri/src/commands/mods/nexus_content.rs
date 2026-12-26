@@ -152,10 +152,9 @@ fn pak_files(
             .map(last_part)
             .and_then(|name| sidecar_path(Path::new(name), extension, ext))
             .and_then(|name| name.to_str().map(String::from))
+            && !names.contains(&original)
         {
-            if !names.contains(&original) {
-                names.push(original);
-            }
+            names.push(original);
         }
         let rel = names[0].clone();
         files.extend(local_file(names, rel, path)?);

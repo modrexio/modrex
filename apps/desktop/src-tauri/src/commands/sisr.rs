@@ -108,11 +108,7 @@ pub fn set_auto_launch_sisr(app: AppHandle, enabled: bool) -> Result<(), String>
             return Err("SISR first-run setup is not complete".to_string());
         }
     }
-    update_settings(&app, |settings| settings.auto_launch_sisr = enabled);
-    if read_settings(&app).auto_launch_sisr == enabled {
-        return Ok(());
-    }
-    Err("SISR auto-launch setting could not be saved".to_string())
+    update_settings(&app, |settings| settings.auto_launch_sisr = enabled)
 }
 
 pub(crate) async fn prepare_for_game_launch(enabled: bool) -> Option<SisrLaunchIssue> {

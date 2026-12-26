@@ -8,7 +8,7 @@ use tauri::{AppHandle, Emitter};
 
 use crate::commands::download::download_file;
 use crate::commands::mods::{
-    cancel_resource_review, install_nexus_download, NexusInstallMeta, NexusInstallOutcome,
+    NexusInstallMeta, NexusInstallOutcome, cancel_resource_review, install_nexus_download,
 };
 use crate::commands::nexus::{
     game_id_for_domain, nexus_get_download_link, nexus_get_file, nexus_get_mod,

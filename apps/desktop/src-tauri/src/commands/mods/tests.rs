@@ -1,9 +1,10 @@
 use super::engine::{ModMetadata, ModUnit, ScanTarget};
 use super::*;
 use crate::commands::mod_index::{
-    open_identification_index_at, IdentificationIndex, NAME_QUERY_COUNT,
+    IdentificationIndex, NAME_QUERY_COUNT, open_identification_index_at,
 };
 use crate::commands::mods::identity::IdentityConfidence;
+use std::assert_matches;
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::Write;
@@ -394,10 +395,10 @@ async fn archive_picker_prepares_only_the_selected_entries_in_one_decode_and_dis
             false,
         )
         .unwrap();
-        assert!(matches!(
+        assert_matches!(
             plan,
             cleanup::CleanupPlan::RemoveOwnedFileWithSidecars { .. }
-        ));
+        );
         assert_eq!(fs::read(&staged).unwrap(), b"other");
         archive_picker_install(&game, cfg, entry, staged, plan).await;
         let (_, staged, plan) = stage_registered_entry(
@@ -473,9 +474,11 @@ async fn archive_picker_discards_partial_preparation_when_the_install_copy_would
         assert_eq!(fs::read(path).unwrap(), bytes);
     }
     cleanup::run_sync(&registry.finalize(&handle).unwrap());
-    assert!(preparation
-        .unwrap_err()
-        .contains("insufficient temporary disk space"));
+    assert!(
+        preparation
+            .unwrap_err()
+            .contains("insufficient temporary disk space")
+    );
     assert!(cache_removed);
     assert!(used_per_entry_extraction);
 }
@@ -563,9 +566,11 @@ fn archive_picker_counts_each_tiny_file_in_a_directory_as_one_block() {
         if fits {
             preparation.unwrap();
         } else {
-            assert!(preparation
-                .unwrap_err()
-                .contains("insufficient temporary disk space"));
+            assert!(
+                preparation
+                    .unwrap_err()
+                    .contains("insufficient temporary disk space")
+            );
         }
         assert_eq!(cached, fits);
     }
@@ -684,13 +689,15 @@ fn resource_extraction_charges_a_shared_budget_across_entries() {
         &mut budget,
     )
     .unwrap();
-    assert!(zip::extract_entry_at_budget(
-        archive.path(),
-        1,
-        &temp.path().join("Second.ini"),
-        &mut budget
-    )
-    .is_err());
+    assert!(
+        zip::extract_entry_at_budget(
+            archive.path(),
+            1,
+            &temp.path().join("Second.ini"),
+            &mut budget
+        )
+        .is_err()
+    );
     assert_eq!(fs::read(temp.path().join("First.ini")).unwrap(), b"123456");
 }
 
@@ -705,10 +712,10 @@ fn loose_resources_are_refused_for_diesel_and_bak2_is_not_a_movie_alias() {
         let path = temp.path().join(name);
         fs::write(&path, b"untouched source").unwrap();
         let registry = staging_tokens::StagingRegistry::new();
-        assert!(matches!(
+        assert_matches!(
             resolve_archive_download(path.clone(), engine_for_game(game).unwrap(), &registry),
             Err(ResolveError::Failure(_))
-        ));
+        );
         assert_eq!(fs::read(path).unwrap(), b"untouched source");
     }
 }
@@ -1094,14 +1101,16 @@ fn extract_archive_flat_rejects_path_traversal() {
     let zip = make_zip(&[("../../evil.dll", b"escape attempt")]);
     let dest = TempDir::new().unwrap();
     extract_archive_flat(zip.path(), dest.path()).unwrap();
-    assert!(!dest
-        .path()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("evil.dll")
-        .exists());
+    assert!(
+        !dest
+            .path()
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("evil.dll")
+            .exists()
+    );
 }
 
 // ── resolve_archive_download: standalone UE4SS sub-mod fallback ──────────────
@@ -1144,10 +1153,7 @@ fn genuinely_unplaceable_archive_errors_on_pd3() {
     let cfg = engine_for_game("pd3").unwrap();
     let err = resolve_archive_download(zip.path().to_path_buf(), cfg, &StagingRegistry::new())
         .unwrap_err();
-    assert!(
-        matches!(err, ResolveError::Failure(ref m) if m.contains("no .pak files inside")),
-        "{err:?}"
-    );
+    assert_matches!(err, ResolveError::Failure(ref m) if m.contains("no .pak files inside"), "{err:?}");
 }
 
 #[test]
@@ -1159,10 +1165,7 @@ fn flat_crime_boss_archive_surfaces_confirm_sentinel_not_dead_end() {
     let cfg = engine_for_game("cb").unwrap();
     let zip_path = zip.path().to_path_buf();
     let err = resolve_archive_download(zip_path.clone(), cfg, &StagingRegistry::new()).unwrap_err();
-    assert!(
-        matches!(&err, ResolveError::Prompt(p) if matches!(**p, InstallPrompt::CbFlatArchive(_))),
-        "{err:?}"
-    );
+    assert_matches!(&err, ResolveError::Prompt(p) if matches!(**p, InstallPrompt::CbFlatArchive(_)), "{err:?}");
     assert!(
         zip_path.exists(),
         "the source archive must survive so the user can confirm install"
@@ -1590,10 +1593,10 @@ fn read_state_missing_file_returns_default() {
 fn read_state_invalid_json_is_an_error_rather_than_a_default() {
     let mut f = NamedTempFile::new().unwrap();
     write!(f, "not valid json").unwrap();
-    assert!(matches!(
+    assert_matches!(
         read_state(f.path()),
         Err(super::state::StateLoadError::Invalid(_))
-    ));
+    );
 }
 
 #[test]
@@ -2846,23 +2849,27 @@ fn detect_rejects_below_min_matches() {
 
 #[test]
 fn detect_rejects_real_override_mod() {
-    assert!(detect_host(&[
-        "Cool Texture Mod/guis/textures/pd2/x.texture",
-        "Cool Texture Mod/units/y.unit",
-    ])
-    .is_none());
+    assert!(
+        detect_host(&[
+            "Cool Texture Mod/guis/textures/pd2/x.texture",
+            "Cool Texture Mod/units/y.unit",
+        ])
+        .is_none()
+    );
 }
 
 #[test]
 fn detect_rejects_mod_with_marker() {
     // Has a marker, so it is a real mod even though it carries background-named images.
-    assert!(detect_host(&[
-        "Some Mod/mod.txt",
-        "Some Mod/standard.png",
-        "Some Mod/crimenet.png",
-        "Some Mod/briefing.png",
-    ])
-    .is_none());
+    assert!(
+        detect_host(&[
+            "Some Mod/mod.txt",
+            "Some Mod/standard.png",
+            "Some Mod/crimenet.png",
+            "Some Mod/briefing.png",
+        ])
+        .is_none()
+    );
 }
 
 #[test]
@@ -2967,10 +2974,11 @@ fn install_host_pack_op_places_set_and_records() {
     install_host_pack_op(game, &sp, zip.path(), "My Set", bg_mod_data(), cfg).unwrap();
 
     // Files land un-nested under the host's Assets folder.
-    assert!(tmp
-        .path()
-        .join("mods/Menu Backgrounds/Assets/My Set/standard.png")
-        .exists());
+    assert!(
+        tmp.path()
+            .join("mods/Menu Backgrounds/Assets/My Set/standard.png")
+            .exists()
+    );
     // Recorded with a host location.
     let rec = read_state(&sp)
         .unwrap()
@@ -3018,10 +3026,11 @@ fn uninstall_removes_host_pack() {
 
     uninstall_mod_op(game, &sp, "999_My Set", cfg).unwrap();
 
-    assert!(!tmp
-        .path()
-        .join("mods/Menu Backgrounds/Assets/My Set")
-        .exists());
+    assert!(
+        !tmp.path()
+            .join("mods/Menu Backgrounds/Assets/My Set")
+            .exists()
+    );
     assert!(read_state(&sp).unwrap().mods.iter().all(|m| m.id != 57135));
 }
 
@@ -3638,7 +3647,9 @@ fn identifying_untracked_mods_appends_discoveries_after_tied_tracked_records() {
     let filenames: Vec<_> = mods.iter().map(|m| m.filename.as_str()).collect();
     assert_eq!(
         filenames,
-        ["Zulu", "Echo", "Kilo", "Delta", "Bravo", "Lima", "Trout", "Perch"]
+        [
+            "Zulu", "Echo", "Kilo", "Delta", "Bravo", "Lima", "Trout", "Perch"
+        ]
     );
 }
 
@@ -4947,9 +4958,11 @@ fn set_enabled_in_file_appends_entry_when_absent() {
     let entries: Vec<serde_json::Value> =
         serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(entries.len(), 2);
-    assert!(entries
-        .iter()
-        .any(|e| e["name"] == "enabled" && e["value"] == "true"));
+    assert!(
+        entries
+            .iter()
+            .any(|e| e["name"] == "enabled" && e["value"] == "true")
+    );
 }
 
 #[test]
@@ -4976,11 +4989,6 @@ fn read_enabled_from_file_none_when_missing_or_malformed() {
     fs::write(&no_enabled_entry, r#"[{"name":"volume","value":"0.8"}]"#).unwrap();
     assert_eq!(read_enabled_from_file(&no_enabled_entry), None);
 }
-
-/// USERPROFILE is process-wide and cargo runs tests in parallel, so two tests pointing it at
-/// their own temporary profile would send one of them to the other's ModSettings folder. Every
-/// test that sets it takes this first.
-static USERPROFILE_GUARD: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 // ── enable after in-game disable (M40 / resync bug) ──────────────────────────
 // resync_crimeboss_enabled_flags sets m.enabled=false without moving files, leaving them at the
@@ -5024,12 +5032,9 @@ fn enable_mod_op_syncs_settings_when_files_are_at_active_path_but_state_says_dis
     let settings_file = settings_dir.join("m40dallaspd.json");
     fs::write(&settings_file, r#"[{"name":"enabled","value":"false"}]"#).unwrap();
 
-    let _profile = USERPROFILE_GUARD.lock().unwrap_or_else(|e| e.into_inner());
-    std::env::set_var("USERPROFILE", profile_tmp.path());
+    crimeboss_settings::USER_PROFILE.set(Some(profile_tmp.path().to_path_buf()));
 
     enable_mod_op(game, &sp, "1", cfg, Some("steam")).unwrap();
-
-    std::env::remove_var("USERPROFILE");
 
     let entries: Vec<serde_json::Value> =
         serde_json::from_str(&fs::read_to_string(&settings_file).unwrap()).unwrap();
@@ -5093,10 +5098,8 @@ fn a_duplicated_crimeboss_mod_is_refused_before_the_game_is_switched() {
     let before = r#"[{"name":"enabled","value":"true"},{"name":"volume","value":"0.8"}]"#;
     fs::write(&settings_file, before).unwrap();
 
-    let _profile = USERPROFILE_GUARD.lock().unwrap_or_else(|e| e.into_inner());
-    std::env::set_var("USERPROFILE", profile_tmp.path());
+    crimeboss_settings::USER_PROFILE.set(Some(profile_tmp.path().to_path_buf()));
     let err = disable_mod_op(game, &sp, "1", cfg, Some("steam")).unwrap_err();
-    std::env::remove_var("USERPROFILE");
 
     assert!(
         err.contains("both the active and disabled folders"),
@@ -5566,9 +5569,11 @@ fn crimeboss_bundle_archive_resolves_to_zip_multi_pak_with_both_entries() {
         .collect();
     assert_eq!(entries.len(), 2);
     assert!(entries.iter().any(|e| e.contains("Slippery_Janitor")));
-    assert!(entries
-        .iter()
-        .any(|e| e.contains("Career_Criminal_Janitor")));
+    assert!(
+        entries
+            .iter()
+            .any(|e| e.contains("Career_Criminal_Janitor"))
+    );
 }
 
 #[test]
@@ -5615,7 +5620,10 @@ fn crimeboss_bundle_archive_each_entry_installs_independently_without_cross_cont
             .join("CrimeBoss/Mods")
             .join(mod_folder_name(mod_name))
             .join("Content/Paks/WindowsNoEditor");
-        assert_eq!(fs::read(pak_dir.join(expected_pak)).unwrap(), expected_bytes);
+        assert_eq!(
+            fs::read(pak_dir.join(expected_pak)).unwrap(),
+            expected_bytes
+        );
     }
 
     // Neither install's content leaked into the other's folder.
@@ -5625,12 +5633,16 @@ fn crimeboss_bundle_archive_each_entry_installs_independently_without_cross_cont
     let sweeper_dir = tmp
         .path()
         .join("CrimeBoss/Mods/The_Sweeper/Content/Paks/WindowsNoEditor");
-    assert!(!cleaner_dir
-        .join("Career_Criminal_JanitorCrimeBoss-WindowsNoEditor.pak")
-        .exists());
-    assert!(!sweeper_dir
-        .join("Slippery_JanitorCrimeBoss-WindowsNoEditor.pak")
-        .exists());
+    assert!(
+        !cleaner_dir
+            .join("Career_Criminal_JanitorCrimeBoss-WindowsNoEditor.pak")
+            .exists()
+    );
+    assert!(
+        !sweeper_dir
+            .join("Slippery_JanitorCrimeBoss-WindowsNoEditor.pak")
+            .exists()
+    );
 }
 
 // ── reorder respects each target's priority_prefix flag ──────────────────────
@@ -6467,11 +6479,12 @@ fn move_crimeboss_mod_unwraps_skeleton_into_legacy_paks() {
     let m = state.mods.iter().find(|m| m.uid == "a").unwrap();
     assert_eq!(m.location.as_deref(), Some("paks"));
     assert_eq!(m.filename, "001_FooCrimeBoss-WindowsNoEditor.pak");
-    assert!(!tmp
-        .path()
-        .join("CrimeBoss/Mods")
-        .join(mod_folder_name("Foo"))
-        .exists());
+    assert!(
+        !tmp.path()
+            .join("CrimeBoss/Mods")
+            .join(mod_folder_name("Foo"))
+            .exists()
+    );
     let moved = tmp
         .path()
         .join("CrimeBoss/Content/Paks/~mods")
@@ -6519,10 +6532,11 @@ fn move_crimeboss_mod_wraps_legacy_pak_into_skeleton() {
     let m = state.mods.iter().find(|m| m.uid == "a").unwrap();
     assert_eq!(m.location, None);
     assert_eq!(m.filename, mod_folder_name("Foo"));
-    assert!(!tmp
-        .path()
-        .join("CrimeBoss/Content/Paks/~mods/001_FooCrimeBoss-WindowsNoEditor.pak")
-        .exists());
+    assert!(
+        !tmp.path()
+            .join("CrimeBoss/Content/Paks/~mods/001_FooCrimeBoss-WindowsNoEditor.pak")
+            .exists()
+    );
     let moved = tmp
         .path()
         .join("CrimeBoss/Mods")
@@ -6647,16 +6661,18 @@ fn stale_entry_none_for_multi_entry_mods_and_negative_ids() {
     assert!(stale_uids(&mods, "98276_zDarkMatter_AG-9").is_empty());
 
     let mods = vec![zip_install_entry("Foo", -42, 0)];
-    assert!(stale_entries_for_zip_install(
-        &mods,
-        "98276_zDarkMatter_AG-9",
-        -42,
-        98276,
-        "zDarkMatter_AG-9.pak",
-        None,
-        None
-    )
-    .is_empty());
+    assert!(
+        stale_entries_for_zip_install(
+            &mods,
+            "98276_zDarkMatter_AG-9",
+            -42,
+            98276,
+            "zDarkMatter_AG-9.pak",
+            None,
+            None
+        )
+        .is_empty()
+    );
 }
 
 #[test]
@@ -6895,10 +6911,10 @@ const TWO_MODS: &str = r#"{"folders":[{"id":"f1","diskName":"001_favs","displayN
 #[test]
 fn read_state_rejects_invalid_utf8() {
     let (_dir, path) = state_file_with(&[0x7b, 0xff, 0xfe, 0x7d]);
-    assert!(matches!(
+    assert_matches!(
         read_state(&path),
         Err(StateLoadError::Unreadable(_) | StateLoadError::Invalid(_))
-    ));
+    );
 }
 
 // Indexing a JSON array by a string key yields null, so the old reader saw a state with no
@@ -6906,14 +6922,14 @@ fn read_state_rejects_invalid_utf8() {
 #[test]
 fn read_state_rejects_a_wrong_top_level_shape() {
     let (_dir, path) = state_file_with(b"[1,2,3]");
-    assert!(matches!(read_state(&path), Err(StateLoadError::Invalid(_))));
+    assert_matches!(read_state(&path), Err(StateLoadError::Invalid(_)));
 }
 
 #[test]
 fn read_state_refuses_a_newer_file_and_leaves_it_alone() {
     let (_dir, path) = state_file_with(br#"{"schemaVersion":999,"folders":[],"mods":[]}"#);
     let before = fs::read(&path).unwrap();
-    assert!(matches!(read_state(&path), Err(StateLoadError::Newer)));
+    assert_matches!(read_state(&path), Err(StateLoadError::Newer));
     assert_eq!(fs::read(&path).unwrap(), before);
 }
 
@@ -6926,7 +6942,7 @@ fn read_state_accepts_a_file_from_before_versioning() {
 #[test]
 fn read_state_rejects_a_schema_version_that_is_not_a_number() {
     let (_dir, path) = state_file_with(br#"{"schemaVersion":"1","folders":[],"mods":[]}"#);
-    assert!(matches!(read_state(&path), Err(StateLoadError::Invalid(_))));
+    assert_matches!(read_state(&path), Err(StateLoadError::Invalid(_)));
 }
 
 #[test]
@@ -6960,7 +6976,7 @@ fn hidden_state_path_stays_put_for_a_directory_unit_game() {
 #[test]
 fn read_state_rejects_an_empty_file() {
     let (_dir, path) = state_file_with(b"");
-    assert!(matches!(read_state(&path), Err(StateLoadError::Invalid(_))));
+    assert_matches!(read_state(&path), Err(StateLoadError::Invalid(_)));
 }
 
 // A dropped entry is invisible: the interface looks normal with one mod fewer, and the next
@@ -6969,14 +6985,14 @@ fn read_state_rejects_an_empty_file() {
 fn read_state_fails_rather_than_dropping_one_invalid_mod() {
     let body = TWO_MODS.replace(r#""name":"Beta","#, "");
     let (_dir, path) = state_file_with(body.as_bytes());
-    assert!(matches!(read_state(&path), Err(StateLoadError::Invalid(_))));
+    assert_matches!(read_state(&path), Err(StateLoadError::Invalid(_)));
 }
 
 #[test]
 fn read_state_fails_rather_than_dropping_one_invalid_folder() {
     let body = TWO_MODS.replace(r#""displayName":"Favs","#, "");
     let (_dir, path) = state_file_with(body.as_bytes());
-    assert!(matches!(read_state(&path), Err(StateLoadError::Invalid(_))));
+    assert_matches!(read_state(&path), Err(StateLoadError::Invalid(_)));
 }
 
 // A newer release adding a field must not make its files unreadable by an older one.
@@ -7101,10 +7117,7 @@ fn a_locked_state_file_is_left_alone_and_reads_again_once_released() {
             .share_mode(0)
             .open(&path)
             .unwrap();
-        assert!(matches!(
-            read_state(&path),
-            Err(StateLoadError::Unreadable(_))
-        ));
+        assert_matches!(read_state(&path), Err(StateLoadError::Unreadable(_)));
     }
 
     assert_untouched(&path, &before);
@@ -8596,10 +8609,11 @@ fn a_store_build_leaves_files_behind() {
     reconcile(&tmp, cfg);
 
     assert!(stray.join("mods.txt").is_file());
-    assert!(tmp
-        .path()
-        .join("PAYDAY3/Binaries/WinGDK/UE4SS/Mods/CoolMod")
-        .is_dir());
+    assert!(
+        tmp.path()
+            .join("PAYDAY3/Binaries/WinGDK/UE4SS/Mods/CoolMod")
+            .is_dir()
+    );
 }
 
 fn flat_ue4ss(bin: &Path) {
@@ -8873,9 +8887,11 @@ fn the_mods_txt_entry_still_tracks_the_toggle() {
         .join("PAYDAY3/Binaries/Win64/UE4SS/Mods/mods.txt");
 
     disable_mod_op(game, &sp, "1", cfg, None).unwrap();
-    assert!(fs::read_to_string(&mods_txt)
-        .unwrap()
-        .contains("CoolMod : 0"));
+    assert!(
+        fs::read_to_string(&mods_txt)
+            .unwrap()
+            .contains("CoolMod : 0")
+    );
     assert!(!read_state(&sp).unwrap().mods[0].enabled);
 }
 
@@ -9375,13 +9391,15 @@ fn shared_folder_pd3_rename_delete_and_toggle_preserve_nested_disabled_ue4ss_mod
     let lua = mods_dir(game, lua_target);
     let mods_txt = fs::read(lua.join("mods.txt")).unwrap();
     rename_folder_op(game, &sp, "pack", "Renamed", cfg).unwrap();
-    assert!(lua
-        .join("001_Renamed/001_Child/Nested/Scripts/main.lua")
-        .exists());
+    assert!(
+        lua.join("001_Renamed/001_Child/Nested/Scripts/main.lua")
+            .exists()
+    );
     enable_mod_op(game, &sp, "nested", cfg, None).unwrap();
-    assert!(lua
-        .join("001_Renamed/001_Child/Nested/enabled.txt")
-        .exists());
+    assert!(
+        lua.join("001_Renamed/001_Child/Nested/enabled.txt")
+            .exists()
+    );
     disable_mod_op(game, &sp, "nested", cfg, None).unwrap();
     assert_eq!(fs::read(lua.join("mods.txt")).unwrap(), mods_txt);
     delete_folder_op(game, &sp, "pack", cfg).unwrap();
@@ -9392,10 +9410,11 @@ fn shared_folder_pd3_rename_delete_and_toggle_preserve_nested_disabled_ue4ss_mod
         fs::read(lua.join(&child_rel).join("Nested/Scripts/main.lua")).unwrap(),
         b"001_Child/Nested"
     );
-    assert!(lua
-        .join(&child_rel)
-        .join("Nested/enabled.txt.disabled")
-        .exists());
+    assert!(
+        lua.join(&child_rel)
+            .join("Nested/enabled.txt.disabled")
+            .exists()
+    );
     assert!(lua.join("Direct/enabled.txt.disabled").exists());
     assert_triplet(&mods_dir(game, cfg.primary()), "003_Pak", "", "009_Pak");
     assert_triplet(
@@ -9419,9 +9438,10 @@ fn shared_folder_nest_and_unnest_move_each_existing_target_tree() {
     let game = tmp.path().to_str().unwrap();
     let lua = mods_dir(game, cfg.target_for(Some("ue4ss_mods")));
     move_folder_op(game, &sp, "pack", Some("parent".into()), cfg).unwrap();
-    assert!(lua
-        .join("002_Parent/001_Pack/001_Child/Nested/Scripts/main.lua")
-        .exists());
+    assert!(
+        lua.join("002_Parent/001_Pack/001_Child/Nested/Scripts/main.lua")
+            .exists()
+    );
     assert_triplet(
         &mods_dir(game, cfg.primary()).join("002_Parent/001_Pack"),
         "009_Pak",
@@ -9438,10 +9458,11 @@ fn shared_folder_nest_and_unnest_move_each_existing_target_tree() {
     let state = read_state(&sp).unwrap();
     let rel = get_folder_path(&state.folders, Some("pack")).unwrap();
     assert_eq!(rel, "003_Pack");
-    assert!(lua
-        .join(&rel)
-        .join("001_Child/Nested/Scripts/main.lua")
-        .exists());
+    assert!(
+        lua.join(&rel)
+            .join("001_Child/Nested/Scripts/main.lua")
+            .exists()
+    );
     assert_triplet(
         &mods_dir(game, cfg.primary()).join(&rel),
         "009_Pak",
@@ -9471,9 +9492,10 @@ fn shared_folder_reorder_changes_each_targets_folder_without_renumbering_its_mod
     let paks = mods_dir(game, cfg.primary());
     let lua = mods_dir(game, cfg.target_for(Some("ue4ss_mods")));
     assert_triplet(&paks.join("002_Pack"), "009_Pak", "", "009_Pak");
-    assert!(lua
-        .join("002_Pack/001_Child/Nested/Scripts/main.lua")
-        .exists());
+    assert!(
+        lua.join("002_Pack/001_Child/Nested/Scripts/main.lua")
+            .exists()
+    );
     assert!(!lua.join("001_Pack").exists());
     assert_eq!(read_state(&sp).unwrap().mods[3].priority, Some(99));
 }
@@ -9493,9 +9515,10 @@ fn shared_folder_secondary_collision_refuses_rename_nest_and_delete_without_movi
     assert!(delete_folder_op(game, &sp, "pack", cfg).is_err());
     assert_eq!(fs::read(&sp).unwrap(), before);
     assert!(lua.join("001_Pack/Direct/Scripts/main.lua").exists());
-    assert!(lua
-        .join("001_Pack/001_Child/Nested/Scripts/main.lua")
-        .exists());
+    assert!(
+        lua.join("001_Pack/001_Child/Nested/Scripts/main.lua")
+            .exists()
+    );
     assert_eq!(fs::read(lua.join("Direct/untracked.txt")).unwrap(), b"keep");
     assert_triplet(
         &mods_dir(game, cfg.primary()).join("001_Pack"),
@@ -9747,9 +9770,11 @@ fn raid_case_only_folder_rename() {
         .map(|entry| entry.unwrap().file_name())
         .collect::<Vec<_>>();
     assert!(names.contains(&std::ffi::OsString::from("weapons")));
-    assert!(!names
-        .iter()
-        .any(|name| name.to_string_lossy().starts_with("__modrex_move_")));
+    assert!(
+        !names
+            .iter()
+            .any(|name| name.to_string_lossy().starts_with("__modrex_move_"))
+    );
 }
 
 #[test]
@@ -9982,15 +10007,19 @@ fn root_folder_create_and_rename_reject_disabled_in_any_case() {
             let sp = get_state_path(game, cfg);
             save_state(&sp, &ModsState::default()).unwrap();
             let before = fs::read(&sp).unwrap();
-            assert!(create_folder_op(game, &sp, name, None, cfg)
-                .unwrap_err()
-                .contains("reserved"));
+            assert!(
+                create_folder_op(game, &sp, name, None, cfg)
+                    .unwrap_err()
+                    .contains("reserved")
+            );
             assert_eq!(fs::read(&sp).unwrap(), before);
             let app = create_folder_op(game, &sp, "Safe", None, cfg).unwrap();
             let before = fs::read(&sp).unwrap();
-            assert!(rename_folder_op(game, &sp, &app.id, name, cfg)
-                .unwrap_err()
-                .contains("reserved"));
+            assert!(
+                rename_folder_op(game, &sp, &app.id, name, cfg)
+                    .unwrap_err()
+                    .contains("reserved")
+            );
             assert_eq!(fs::read(&sp).unwrap(), before);
             assert!(mods_dir(game, cfg.primary()).join(&app.disk_name).is_dir());
         }
@@ -10316,9 +10345,11 @@ fn case_only_folder_rename_rolls_back_when_state_save_fails() {
         .map(|entry| entry.unwrap().file_name())
         .collect::<Vec<_>>();
     assert!(names.contains(&std::ffi::OsString::from("Weapons")));
-    assert!(!names
-        .iter()
-        .any(|name| name.to_string_lossy().starts_with("__modrex_move_")));
+    assert!(
+        !names
+            .iter()
+            .any(|name| name.to_string_lossy().starts_with("__modrex_move_"))
+    );
 }
 
 #[test]
@@ -10826,4 +10857,478 @@ fn a_modworkshop_install_never_continues_another_sources_mod_with_the_same_numbe
     };
 
     assert!(catalog_predecessor(&[nexus], "12", 7).is_none());
+}
+
+// ── a failure is reported rather than recorded as done ───────────────────────
+
+fn installed_with(game: &str, game_id: &str, filename: &str) -> PathBuf {
+    let sp = get_state_path(game, engine_for_game(game_id).unwrap());
+    let mut state = read_state(&sp).unwrap();
+    state.mods.push(InstalledMod {
+        uid: "1".into(),
+        id: 1,
+        name: "Stuck Mod".into(),
+        filename: filename.into(),
+        enabled: true,
+        ..InstalledMod::default()
+    });
+    save_state(&sp, &state).unwrap();
+    sp
+}
+
+#[test]
+fn a_mod_whose_file_cannot_be_removed_stays_installed() {
+    let tmp = TempDir::new().unwrap();
+    let game = tmp.path().to_str().unwrap();
+    let cfg = engine_for_game("pd3").unwrap();
+    let sp = installed_with(game, "pd3", "001_Stuck.pak");
+    // A directory under the name of the pak is something remove_file refuses on every system.
+    fs::create_dir_all(mods_base(game, cfg.primary()).join("001_Stuck.pak")).unwrap();
+
+    uninstall_mod_op(game, &sp, "1", cfg).unwrap_err();
+
+    assert_eq!(read_state(&sp).unwrap().mods.len(), 1);
+}
+
+#[test]
+fn a_mod_whose_folder_cannot_be_removed_stays_installed() {
+    let tmp = TempDir::new().unwrap();
+    let game = tmp.path().to_str().unwrap();
+    let cfg = engine_for_game("pd2").unwrap();
+    let sp = installed_with(game, "pd2", "Stuck");
+    let mods_dir = mods_base(game, cfg.primary());
+    fs::create_dir_all(&mods_dir).unwrap();
+    fs::write(mods_dir.join("Stuck"), b"not a folder").unwrap();
+
+    uninstall_mod_op(game, &sp, "1", cfg).unwrap_err();
+
+    assert_eq!(read_state(&sp).unwrap().mods.len(), 1);
+}
+
+#[test]
+fn a_companion_that_cannot_be_extracted_fails_the_install() {
+    let zip = make_zip(&[("TestMod.pak", b"pak"), ("TestMod.ucas", b"ucas")]);
+    let tmp = TempDir::new().unwrap();
+    let dest = tmp.path().join("TestMod.pak");
+    fs::create_dir(dest.with_extension("ucas")).unwrap();
+
+    super::zip::extract_staged_entry_with_sidecars(
+        zip.path(),
+        &super::zip::staged_entry_for_test(zip.path(), "TestMod.pak"),
+        &dest,
+        &["ucas", "utoc"],
+    )
+    .unwrap_err();
+}
+
+#[test]
+fn a_crimeboss_mod_the_game_was_not_told_about_keeps_its_state() {
+    let game_tmp = TempDir::new().unwrap();
+    let game = game_tmp.path().to_str().unwrap();
+    let cfg = engine_for_game("cb").unwrap();
+    let sp = installed_with(game, "cb", "Stuck");
+    let pak_dir = game_tmp
+        .path()
+        .join("CrimeBoss/Mods/Stuck/Content/Paks/WindowsNoEditor");
+    fs::create_dir_all(&pak_dir).unwrap();
+    fs::write(pak_dir.join("StuckCrimeBoss-WindowsNoEditor.pak"), b"pak").unwrap();
+    let profile = TempDir::new().unwrap();
+    let settings = profile
+        .path()
+        .join("Saved Games/CrimeBoss/Steam/Saved/ModSettings");
+    fs::create_dir_all(&settings).unwrap();
+    fs::write(settings.join("stuck.json"), b"not json").unwrap();
+    crimeboss_settings::USER_PROFILE.set(Some(profile.path().to_path_buf()));
+
+    disable_mod_op(game, &sp, "1", cfg, Some("steam")).unwrap_err();
+
+    assert!(read_state(&sp).unwrap().mods[0].enabled);
+    assert!(pak_dir.exists(), "the mod must stay in the active folder");
+}
+
+// ── a failed extraction leaves nothing in the temp folder ────────────────────
+
+/// Whether a staging folder in the temp folder holds this path. Each test makes its path unique,
+/// because the tests share that folder.
+fn is_staged(path: &str) -> bool {
+    fs::read_dir(std::env::temp_dir())
+        .unwrap()
+        .flatten()
+        .any(|staging| staging.path().join(path).exists())
+}
+
+#[test]
+fn a_mod_folder_that_fails_to_extract_leaves_no_staging_folder() {
+    let name = format!("Broken-{}", Uuid::new_v4());
+    // The second entry needs a folder where the first one put a file.
+    let zip = make_zip(&[
+        (&format!("{name}/mod.txt"), br#"{"name":"Broken"}"#),
+        (&format!("{name}/data"), b"a file"),
+        (&format!("{name}/data/inner.lua"), b"--"),
+    ]);
+    let archive = zip.path().to_path_buf();
+
+    let result = resolve_archive_download(
+        archive.clone(),
+        engine_for_game("pd2").unwrap(),
+        &StagingRegistry::new(),
+    );
+
+    assert_matches!(result, Err(ResolveError::Failure(_)));
+    assert!(!is_staged(&name));
+    assert!(archive.exists(), "the download is the caller's to remove");
+}
+
+#[test]
+fn a_skeleton_with_a_damaged_companion_leaves_no_staging_folder() {
+    let name = format!("Broken-{}", Uuid::new_v4());
+    let pak = format!("{name}.pak");
+    let zip = NamedTempFile::new().unwrap();
+    let mut writer = ::zip::ZipWriter::new(File::create(zip.path()).unwrap());
+    let stored = ::zip::write::SimpleFileOptions::default()
+        .compression_method(::zip::CompressionMethod::Stored);
+    for (entry, data) in [(&pak, "pak bytes"), (&format!("{name}.ucas"), "companion")] {
+        writer.start_file(entry, stored).unwrap();
+        writer.write_all(data.as_bytes()).unwrap();
+    }
+    writer.finish().unwrap();
+    // The entry's checksum stops matching its bytes.
+    let mut bytes = fs::read(zip.path()).unwrap();
+    let at = bytes.windows(9).position(|w| w == b"companion").unwrap();
+    bytes[at] = b'X';
+    fs::write(zip.path(), bytes).unwrap();
+
+    super::zip::extract_entry_into_crimeboss_skeleton_at(
+        zip.path(),
+        &super::zip::staged_entry_for_test(zip.path(), &pak),
+        &["ucas"],
+    )
+    .unwrap_err();
+
+    assert!(!is_staged(&format!("Content/Paks/WindowsNoEditor/{pak}")));
+}
+
+// ── uninstall only forgets a mod once its files are gone ─────────────────────
+
+#[test]
+fn uninstalling_again_still_reports_a_companion_that_stays() {
+    let tmp = TempDir::new().unwrap();
+    let game = tmp.path().to_str().unwrap();
+    let cfg = engine_for_game("cb").unwrap();
+    let sp = installed_with(game, "cb", "001_Stuck.pak");
+    let mut state = read_state(&sp).unwrap();
+    state.mods[0].location = Some("paks".into());
+    // Switched off inside the game, which leaves the files in the active folder.
+    state.mods[0].enabled = false;
+    save_state(&sp, &state).unwrap();
+    let dir = mods_base(game, cfg.target_for(Some("paks")));
+    fs::create_dir_all(dir.join("001_Stuck.ucas")).unwrap();
+    fs::write(dir.join("001_Stuck.pak"), b"pak").unwrap();
+
+    for _ in 0..2 {
+        uninstall_mod_op(game, &sp, "1", cfg).unwrap_err();
+        assert_eq!(read_state(&sp).unwrap().mods.len(), 1);
+    }
+
+    fs::remove_dir(dir.join("001_Stuck.ucas")).unwrap();
+    uninstall_mod_op(game, &sp, "1", cfg).unwrap();
+    assert!(read_state(&sp).unwrap().mods.is_empty());
+}
+
+#[test]
+fn a_mod_switched_off_inside_crimeboss_is_removed_from_the_active_folder() {
+    let tmp = TempDir::new().unwrap();
+    let game = tmp.path().to_str().unwrap();
+    let cfg = engine_for_game("cb").unwrap();
+    let sp = installed_with(game, "cb", "Switched");
+    let mut state = read_state(&sp).unwrap();
+    state.mods[0].enabled = false;
+    save_state(&sp, &state).unwrap();
+    let mod_dir = mods_base(game, cfg.primary()).join("Switched");
+    fs::create_dir_all(&mod_dir).unwrap();
+
+    uninstall_mod_op(game, &sp, "1", cfg).unwrap();
+
+    assert!(!mod_dir.exists());
+    assert!(read_state(&sp).unwrap().mods.is_empty());
+}
+
+/// Writes a Crime Boss settings file for the mod id and points this thread at its profile.
+fn crimeboss_profile(id: &str, content: &str) -> (TempDir, PathBuf) {
+    let profile = TempDir::new().unwrap();
+    let dir = profile
+        .path()
+        .join("Saved Games/CrimeBoss/Steam/Saved/ModSettings");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(format!("{id}.json"));
+    fs::write(&file, content).unwrap();
+    crimeboss_settings::USER_PROFILE.set(Some(profile.path().to_path_buf()));
+    (profile, file)
+}
+
+#[test]
+fn a_legacy_crimeboss_pak_is_switched_on_again_in_the_game() {
+    let tmp = TempDir::new().unwrap();
+    let game = tmp.path().to_str().unwrap();
+    let cfg = engine_for_game("cb").unwrap();
+    let pak = "001_FooCrimeBoss-WindowsNoEditor.pak";
+    let sp = installed_with(game, "cb", pak);
+    let mut state = read_state(&sp).unwrap();
+    state.mods[0].location = Some("paks".into());
+    save_state(&sp, &state).unwrap();
+    let dir = mods_base(game, cfg.target_for(Some("paks")));
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join(pak), b"pak").unwrap();
+    let (_profile, settings) = crimeboss_profile("foo", r#"[{"name":"enabled","value":"true"}]"#);
+
+    disable_mod_op(game, &sp, "1", cfg, Some("steam")).unwrap();
+    assert_eq!(read_enabled_from_file(&settings), Some(false));
+    enable_mod_op(game, &sp, "1", cfg, Some("steam")).unwrap();
+    assert_eq!(read_enabled_from_file(&settings), Some(true));
+}
+
+#[test]
+fn a_failed_crimeboss_toggle_puts_the_settings_file_back_as_it_was() {
+    let tmp = TempDir::new().unwrap();
+    let game = tmp.path().to_str().unwrap();
+    let cfg = engine_for_game("cb").unwrap();
+    let sp = installed_with(game, "cb", "Foo");
+    let mod_dir = mods_base(game, cfg.primary()).join("Foo");
+    let pak_dir = mod_dir.join("Content/Paks/WindowsNoEditor");
+    fs::create_dir_all(&pak_dir).unwrap();
+    fs::write(pak_dir.join("FooCrimeBoss-WindowsNoEditor.pak"), b"pak").unwrap();
+    // A folder where the save writes its temporary file makes it fail on every platform.
+    let mut in_the_way = sp.clone().into_os_string();
+    in_the_way.push(".tmp");
+    fs::create_dir_all(in_the_way).unwrap();
+    let before = r#"[{"name":"volume","value":"0.8"}]"#;
+    let (_profile, settings) = crimeboss_profile("foo", before);
+
+    disable_mod_op(game, &sp, "1", cfg, Some("steam")).unwrap_err();
+
+    assert_eq!(fs::read_to_string(&settings).unwrap(), before);
+}
+
+#[test]
+fn a_crimeboss_move_that_cannot_switch_the_mod_off_leaves_one_copy() {
+    let tmp = TempDir::new().unwrap();
+    let game = tmp.path().to_str().unwrap();
+    let cfg = engine_for_game("cb").unwrap();
+    let pak = "001_FooCrimeBoss-WindowsNoEditor.pak";
+    let sp = installed_with(game, "cb", pak);
+    let mut state = read_state(&sp).unwrap();
+    state.mods[0].location = Some("paks".into());
+    state.mods[0].enabled = false;
+    save_state(&sp, &state).unwrap();
+    let old = disabled_mod_path(game, pak, None, cfg.target_for(Some("paks")));
+    fs::create_dir_all(old.parent().unwrap()).unwrap();
+    fs::write(&old, b"pak").unwrap();
+    let (_profile, _settings) = crimeboss_profile("foo", "not json");
+
+    move_crimeboss_mod_target_op(game, &sp, "1", cfg, Some("steam")).unwrap_err();
+
+    assert!(!old.exists(), "the game would load both copies");
+    let state = read_state(&sp).unwrap();
+    assert_eq!(state.mods[0].location, None);
+    assert!(state.mods[0].enabled, "the record says what the game loads");
+    let moved = mods_base(game, cfg.primary()).join(&state.mods[0].filename);
+    assert!(moved.join("Content/Paks/WindowsNoEditor").exists());
+}
+
+/// Installs a Crime Boss mod, switches it off, installs another of the same name into the folder
+/// and removes the files of the first, whose record then points at nothing.
+fn assert_uninstall_spares_the_second(second_folder: Option<ModFolder>) {
+    let tmp = TempDir::new().unwrap();
+    let game = tmp.path().to_str().unwrap();
+    let cfg = engine_for_game("cb").unwrap();
+    let sp = get_state_path(game, cfg);
+    let folder_id = second_folder.as_ref().map(|f| f.id.clone());
+    let folder_name = second_folder.as_ref().map(|f| f.disk_name.clone());
+    let source = tmp.path().join("source");
+    let install = |uid: &str, folder_id: Option<&str>| {
+        write_skeleton_pak(&source, "FooCrimeBoss-WindowsNoEditor.pak", uid.as_bytes());
+        let m = InstalledMod {
+            uid: uid.into(),
+            name: "Foo".into(),
+            filename: "Foo".into(),
+            ..InstalledMod::default()
+        };
+        let folder_id = folder_id.map(str::to_string);
+        install_mod_from_path(game, &sp, m, &source, folder_id, cfg, cfg.primary()).unwrap();
+    };
+    install("first", None);
+    disable_mod_op(game, &sp, "first", cfg, None).unwrap();
+    let mut state = read_state(&sp).unwrap();
+    state.folders.extend(second_folder);
+    save_state(&sp, &state).unwrap();
+    install("second", folder_id.as_deref());
+    fs::remove_dir_all(disabled_mod_path(game, "Foo", None, cfg.primary())).unwrap();
+
+    uninstall_mod_op(game, &sp, "first", cfg).unwrap();
+
+    let mods = read_state(&sp).unwrap().mods;
+    assert_eq!(mods.iter().map(|m| &m.uid).collect::<Vec<_>>(), ["second"]);
+    let pak = active_mod_path(game, "Foo", folder_name.as_deref(), cfg.primary())
+        .join("Content/Paks/WindowsNoEditor/FooCrimeBoss-WindowsNoEditor.pak");
+    assert_eq!(fs::read(pak).unwrap(), b"second");
+}
+
+#[test]
+fn uninstalling_a_mod_without_files_spares_another_of_the_same_name() {
+    assert_uninstall_spares_the_second(None);
+}
+
+/// A scan can list the folder itself as a mod, which must not protect the mods inside it.
+#[test]
+fn uninstalling_a_crimeboss_mod_off_in_the_game_removes_it_from_a_folder() {
+    let tmp = TempDir::new().unwrap();
+    let game = tmp.path().to_str().unwrap();
+    let cfg = engine_for_game("cb").unwrap();
+    let sp = get_state_path(game, cfg);
+    let folder = create_folder_op(game, &sp, "Set", None, cfg).unwrap();
+    let path = active_mod_path(game, "Foo", Some(&folder.disk_name), cfg.primary());
+    write_skeleton_pak(&path, "FooCrimeBoss-WindowsNoEditor.pak", b"foo");
+    let mut state = read_state(&sp).unwrap();
+    state.mods = vec![
+        InstalledMod {
+            uid: "foo".into(),
+            filename: "Foo".into(),
+            folder_id: Some(folder.id),
+            ..InstalledMod::default()
+        },
+        InstalledMod {
+            uid: "set".into(),
+            filename: folder.disk_name,
+            enabled: true,
+            ..InstalledMod::default()
+        },
+    ];
+    save_state(&sp, &state).unwrap();
+
+    uninstall_mod_op(game, &sp, "foo", cfg).unwrap();
+
+    assert!(!path.exists());
+}
+
+/// Converting reads the disabled folder for a mod that is off, which can hold the files of
+/// another mod with the same name.
+#[test]
+fn converting_a_crimeboss_mod_refuses_when_both_folders_have_its_name() {
+    let tmp = TempDir::new().unwrap();
+    let game = tmp.path().to_str().unwrap();
+    let cfg = engine_for_game("cb").unwrap();
+    let sp = get_state_path(game, cfg);
+    let install = |uid: &str| {
+        let source = tmp.path().join(uid);
+        write_skeleton_pak(&source, "FooCrimeBoss-WindowsNoEditor.pak", uid.as_bytes());
+        let m = InstalledMod {
+            uid: uid.into(),
+            name: "Foo".into(),
+            filename: "Foo".into(),
+            ..InstalledMod::default()
+        };
+        install_mod_from_path(game, &sp, m, &source, None, cfg, cfg.primary()).unwrap();
+    };
+    install("one");
+    disable_mod_op(game, &sp, "one", cfg, None).unwrap();
+    install("two");
+    let mut state = read_state(&sp).unwrap();
+    for m in &mut state.mods {
+        m.enabled = false;
+    }
+    save_state(&sp, &state).unwrap();
+
+    let err = move_crimeboss_mod_target_op(game, &sp, "two", cfg, None).unwrap_err();
+    assert!(err.contains("will not guess"), "{err}");
+    uninstall_mod_op(game, &sp, "one", cfg).unwrap();
+
+    let two = active_mod_path(game, "Foo", None, cfg.primary())
+        .join("Content/Paks/WindowsNoEditor/FooCrimeBoss-WindowsNoEditor.pak");
+    assert_eq!(fs::read(two).unwrap(), b"two");
+}
+
+/// UE4SS keeps a disabled mod in the active folder. A Crime Boss mod of the same name sits in
+/// another folder, so it is no reason to leave the files.
+#[test]
+fn uninstalling_a_disabled_ue4ss_mod_removes_its_files() {
+    for game_id in ["pd3", "cb"] {
+        let tmp = TempDir::new().unwrap();
+        let game = tmp.path().to_str().unwrap();
+        let cfg = engine_for_game(game_id).unwrap();
+        let sp = get_state_path(game, cfg);
+        let lua = cfg.target_for(Some("ue4ss_mods"));
+        let source = tmp.path().join("source");
+        fs::create_dir_all(source.join("Scripts")).unwrap();
+        fs::write(source.join("Scripts/main.lua"), b"lua").unwrap();
+        let m = InstalledMod {
+            uid: "lua".into(),
+            name: "Foo".into(),
+            filename: "Foo".into(),
+            ..InstalledMod::default()
+        };
+        install_mod_from_path(game, &sp, m, &source, None, cfg, lua).unwrap();
+        disable_mod_op(game, &sp, "lua", cfg, None).unwrap();
+        let mut state = read_state(&sp).unwrap();
+        state.mods.push(InstalledMod {
+            uid: "other".into(),
+            filename: "Foo".into(),
+            enabled: true,
+            ..InstalledMod::default()
+        });
+        save_state(&sp, &state).unwrap();
+        let path = active_mod_path(game, "Foo", None, lua);
+        assert!(path.exists(), "{game_id}: a disabled mod stays in place");
+
+        uninstall_mod_op(game, &sp, "lua", cfg).unwrap();
+
+        assert!(!path.exists(), "{game_id}");
+    }
+}
+
+/// Moving a mod that is off in the game updates its record and leaves its files behind, so two
+/// records can end up naming each other's files.
+#[test]
+fn uninstalling_spares_a_mod_whose_record_was_swapped_with_this_one() {
+    let tmp = TempDir::new().unwrap();
+    let game = tmp.path().to_str().unwrap();
+    let cfg = engine_for_game("cb").unwrap();
+    let sp = get_state_path(game, cfg);
+    let x = create_folder_op(game, &sp, "X", None, cfg).unwrap();
+    let y = create_folder_op(game, &sp, "Y", None, cfg).unwrap();
+    for (uid, folder) in [("east", &x), ("west", &y)] {
+        let source = tmp.path().join(uid);
+        write_skeleton_pak(&source, "FooCrimeBoss-WindowsNoEditor.pak", uid.as_bytes());
+        let m = InstalledMod {
+            uid: uid.into(),
+            name: "Foo".into(),
+            filename: "Foo".into(),
+            ..InstalledMod::default()
+        };
+        let folder_id = Some(folder.id.clone());
+        install_mod_from_path(game, &sp, m, &source, folder_id, cfg, cfg.primary()).unwrap();
+    }
+    let mut state = read_state(&sp).unwrap();
+    for m in &mut state.mods {
+        m.enabled = false;
+    }
+    save_state(&sp, &state).unwrap();
+    move_mod_to_folder_op(game, &sp, "east", Some(y.id.clone()), 0, cfg).unwrap();
+    move_mod_to_folder_op(game, &sp, "west", Some(x.id.clone()), 0, cfg).unwrap();
+
+    uninstall_mod_op(game, &sp, "east", cfg).unwrap();
+
+    let west = active_mod_path(game, "Foo", Some(&y.disk_name), cfg.primary())
+        .join("Content/Paks/WindowsNoEditor/FooCrimeBoss-WindowsNoEditor.pak");
+    assert_eq!(fs::read(west).unwrap(), b"west");
+}
+
+#[test]
+fn uninstalling_a_mod_without_files_spares_a_folder_of_the_same_name() {
+    assert_uninstall_spares_the_second(Some(ModFolder {
+        id: "folder".into(),
+        disk_name: "Foo".into(),
+        display_name: "Foo".into(),
+        priority: 1,
+        parent_id: None,
+    }));
 }

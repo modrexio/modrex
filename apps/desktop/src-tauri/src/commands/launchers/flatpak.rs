@@ -1,15 +1,15 @@
-use super::{matches_process, LaunchError};
+use super::{LaunchError, matches_process};
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
 use std::io::ErrorKind;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use uuid::Uuid;
-use zbus::{fdo, Fd};
+use zbus::{Fd, fdo};
 
 const HOST_TIMEOUT: Duration = Duration::from_secs(5);
 const OWNERSHIP_TIMEOUT: Duration = Duration::from_secs(2);
@@ -282,6 +282,7 @@ fn verify_ownership(identifier: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     #[test]
     fn ps_rows_keep_spaces_in_comm_and_the_full_command_line() {
@@ -361,30 +362,30 @@ mod tests {
                 .unwrap()
                 .into()
         };
-        assert!(matches!(
+        assert_matches!(
             host_command_error(error_reply("org.freedesktop.DBus.Error.AccessDenied")),
             LaunchError::Failed(_)
-        ));
-        assert!(matches!(
+        );
+        assert_matches!(
             host_command_error(error_reply("org.freedesktop.Flatpak.Error.Failed")),
             LaunchError::Failed(_)
-        ));
+        );
         for name in [
             "org.freedesktop.DBus.Error.NoReply",
             "org.freedesktop.DBus.Error.Timeout",
             "org.freedesktop.DBus.Error.TimedOut",
             "org.freedesktop.DBus.Error.Disconnected",
         ] {
-            assert!(matches!(
+            assert_matches!(
                 host_command_error(error_reply(name)),
                 LaunchError::StatusUnknown(_)
-            ));
+            );
         }
         let disconnect = std::io::Error::from(ErrorKind::BrokenPipe);
-        assert!(matches!(
+        assert_matches!(
             host_command_error(zbus::Error::InputOutput(disconnect.into())),
             LaunchError::StatusUnknown(_)
-        ));
+        );
     }
 
     #[test]

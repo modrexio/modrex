@@ -1,4 +1,4 @@
-use super::engine::{mods_dir, ModEngineConfig};
+use super::engine::{ModEngineConfig, mods_dir};
 use super::naming::log_name;
 use super::owned_files::{OwnedFiles, PlacedHashes};
 use crate::commands::launchers::epic_manifest::EpicNativeFiles;
@@ -382,35 +382,33 @@ impl NativeGuard {
         }
         check_contained_path(&self.game_root, path)?;
         for target in &self.targets {
-            if let Ok(relative) = path.strip_prefix(&target.root) {
-                if relative.components().next().is_some_and(|component| {
+            if let Ok(relative) = path.strip_prefix(&target.root)
+                && relative.components().next().is_some_and(|component| {
                     component
                         .as_os_str()
                         .to_string_lossy()
                         .eq_ignore_ascii_case("mod.io")
-                }) {
-                    return Err(
-                        "The mod.io subscription folder is managed by the game's mod.io client"
-                            .into(),
-                    );
-                }
+                })
+            {
+                return Err(
+                    "The mod.io subscription folder is managed by the game's mod.io client".into(),
+                );
             }
         }
         let resolved = resolve_existing_ancestor(path)?;
         for target in &self.targets {
             let root = resolve_existing_ancestor(&target.root)?;
-            if let Ok(relative) = resolved.strip_prefix(root) {
-                if relative.components().next().is_some_and(|component| {
+            if let Ok(relative) = resolved.strip_prefix(root)
+                && relative.components().next().is_some_and(|component| {
                     component
                         .as_os_str()
                         .to_string_lossy()
                         .eq_ignore_ascii_case("mod.io")
-                }) {
-                    return Err(
-                        "The mod.io subscription folder is managed by the game's mod.io client"
-                            .into(),
-                    );
-                }
+                })
+            {
+                return Err(
+                    "The mod.io subscription folder is managed by the game's mod.io client".into(),
+                );
             }
         }
         if self.protects(path)? {

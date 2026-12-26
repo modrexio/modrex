@@ -2,8 +2,8 @@ use super::*;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll};
 use tokio::io::AsyncWrite;
 
@@ -259,10 +259,7 @@ fn an_unfinished_download_deletes_its_file() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("partial.zip");
     std::fs::write(&path, b"part").unwrap();
-    drop(TempDownload {
-        path: path.clone(),
-        complete: false,
-    });
+    drop(DropGuard::new(path.clone(), remove_unfinished));
     assert!(!path.exists());
 }
 
@@ -271,9 +268,9 @@ fn a_finished_download_leaves_no_entry_but_keeps_a_newer_one() {
     let first = Cancellable::register("file:3:4");
     let second = Cancellable::register("file:3:4");
     drop(first);
-    assert!(cancels().lock().unwrap().contains_key("file:3:4"));
+    assert!(CANCELS.lock().unwrap().contains_key("file:3:4"));
     drop(second);
-    assert!(!cancels().lock().unwrap().contains_key("file:3:4"));
+    assert!(!CANCELS.lock().unwrap().contains_key("file:3:4"));
 }
 
 #[tokio::test]

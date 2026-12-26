@@ -16,8 +16,8 @@
 //! match what was placed, and keeps and reports any that changed since.
 
 use super::engine::{
-    disabled_dir, set_aside_dir, set_aside_locations, vanilla_dir, ModEngineConfig, ModUnit,
-    Placement, ScanTarget,
+    ModEngineConfig, ModUnit, Placement, ScanTarget, disabled_dir, set_aside_dir,
+    set_aside_locations, vanilla_dir,
 };
 use super::naming::log_name;
 use super::types::{BundleFile, InstalledMod};
@@ -672,13 +672,11 @@ pub(crate) fn install(
         return Ok(());
     };
     let error = super::state::save_error(error);
-    if stays_disabled {
-        if let Err(back) = set_enabled(game_path, target, &record, true) {
-            return Err(format!(
-                "{error}, and the new files could not be taken back out of the disabled folder ({back}), so they stay in {}",
-                disabled_store(game_path, target, &record.uid).display()
-            ));
-        }
+    if stays_disabled && let Err(back) = set_enabled(game_path, target, &record, true) {
+        return Err(format!(
+            "{error}, and the new files could not be taken back out of the disabled folder ({back}), so they stay in {}",
+            disabled_store(game_path, target, &record.uid).display()
+        ));
     }
     Err(undo_message(error, placed.undo(game_path)))
 }

@@ -1,4 +1,4 @@
-use super::engine::{set_aside_dir, ModEngineConfig, ModUnit, ScanTarget};
+use super::engine::{ModEngineConfig, ModUnit, ScanTarget, set_aside_dir};
 use super::identify::hash_file;
 use super::moves::Moves;
 use super::naming::{install_file_id, log_name, sidecar_path, strip_priority_prefix};

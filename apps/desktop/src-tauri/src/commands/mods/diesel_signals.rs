@@ -78,7 +78,7 @@ pub(crate) fn canonical_repository(url: &str) -> Option<(String, String)> {
         .or_else(|| url.strip_prefix("http://"))?;
     let (host, path) = rest.split_once('/')?;
     let host = host.to_ascii_lowercase();
-    let host = host.strip_prefix("www.").unwrap_or(&host);
+    let host = host.trim_prefix("www.");
     let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
     let clean = |segment: &str| {
         segment
@@ -129,7 +129,7 @@ fn host_of(url: &str) -> Option<String> {
         .strip_prefix("https://")
         .or_else(|| url.trim().strip_prefix("http://"))?;
     let host = rest.split(['/', '?', '#']).next()?.to_ascii_lowercase();
-    let host = host.strip_prefix("www.").unwrap_or(&host).to_string();
+    let host = host.trim_prefix("www.").to_string();
     (!host.is_empty()).then_some(host)
 }
 
@@ -141,7 +141,7 @@ fn key_from_download_url(url: &str) -> Option<(String, String)> {
     let host = host_of(url)?;
     let path = url.split(['?', '#']).next()?;
     let file = path.rsplit('/').next()?;
-    let key = file.strip_suffix(".zip").unwrap_or(file);
+    let key = file.trim_suffix(".zip");
     let key = key.trim();
     (!key.is_empty() && key != file.trim_end_matches('/')).then(|| (host, key.to_string()))
 }
@@ -186,16 +186,16 @@ fn signals_from_main_xml(text: &str) -> LocalSignals {
     // BeardLib's AssetUpdates element names the catalog the mod is published on. The provider
     // defaults to modworkshop when omitted, matching the existing id reader.
     let lower = text.to_ascii_lowercase();
-    if let Some(start) = lower.find("<assetupdates") {
-        if let Some(end) = text[start..].find('>') {
-            let tag = &text[start..start + end];
-            let provider = xml_attr(tag, "provider").unwrap_or_else(|| "modworkshop".to_string());
-            if let Some(id) = xml_attr(tag, "id") {
-                // A template placeholder ("-1", non-numeric text) is not an id. Roughly one
-                // AssetUpdates element in three carries one.
-                if id.parse::<i64>().is_ok_and(|value| value > 0) {
-                    signals.embedded_catalog = Some((provider.to_ascii_lowercase(), id));
-                }
+    if let Some(start) = lower.find("<assetupdates")
+        && let Some(end) = text[start..].find('>')
+    {
+        let tag = &text[start..start + end];
+        let provider = xml_attr(tag, "provider").unwrap_or_else(|| "modworkshop".to_string());
+        if let Some(id) = xml_attr(tag, "id") {
+            // A template placeholder ("-1", non-numeric text) is not an id. Roughly one
+            // AssetUpdates element in three carries one.
+            if id.parse::<i64>().is_ok_and(|value| value > 0) {
+                signals.embedded_catalog = Some((provider.to_ascii_lowercase(), id));
             }
         }
     }
@@ -227,10 +227,10 @@ fn signals_from_mod_txt(text: &str) -> LocalSignals {
         (Some(meta), Some(identifier)) => {
             if let Some(repository) = canonical_repository(meta) {
                 signals.repository = Some(repository);
-            } else if signals.updater.is_none() {
-                if let Some(host) = host_of(meta) {
-                    signals.updater = Some((host, identifier.clone()));
-                }
+            } else if signals.updater.is_none()
+                && let Some(host) = host_of(meta)
+            {
+                signals.updater = Some((host, identifier.clone()));
             }
         }
         // An updates entry with an identifier and no host is a paydaymods.com record. The
@@ -262,7 +262,7 @@ pub fn local_signals(dir: &Path) -> LocalSignals {
         let Ok(text) = std::fs::read_to_string(dir.join(marker)) else {
             continue;
         };
-        let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+        let text = text.trim_prefix('\u{feff}');
         return if marker == "main.xml" {
             signals_from_main_xml(text)
         } else {

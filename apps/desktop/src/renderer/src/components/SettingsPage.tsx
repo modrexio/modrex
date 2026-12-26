@@ -107,6 +107,7 @@ export function SettingsPage({
     const [checkState, setCheckState] = useState<'idle' | 'checking' | 'upToDate' | 'failed'>(
         'idle'
     )
+    const [channelError, setChannelError] = useState<string | null>(null)
     const hasGameSettings = game !== undefined
     const [showAnalyticsDetails, setShowAnalyticsDetails] = useState(false)
     const [showInstallNightly, setShowInstallNightly] = useState(false)
@@ -232,7 +233,14 @@ export function SettingsPage({
             setShowInstallNightly(true)
             return
         }
-        await onUpdateChannel(channel)
+        setChannelError(null)
+        try {
+            await onUpdateChannel(channel)
+        } catch (error) {
+            void logError('Saving the update channel failed: ' + String(error))
+            setChannelError(String(error))
+            return
+        }
         if (import.meta.env.DEV) return
         await handleCheckForUpdates()
     }
@@ -400,6 +408,11 @@ export function SettingsPage({
                                             {checkState === 'upToDate' && (
                                                 <span className="text-xs text-success-text">
                                                     {t('settings.updates.upToDate')}
+                                                </span>
+                                            )}
+                                            {channelError && (
+                                                <span className="text-xs text-danger-text">
+                                                    {channelError}
                                                 </span>
                                             )}
                                             {checkState === 'failed' && (

@@ -15,16 +15,16 @@
 
 use super::launchers::try_shell_open_external;
 use super::mods::write_atomic;
-use super::settings::{read_settings, update_channel, UpdateChannel};
+use super::settings::{UpdateChannel, read_settings, update_channel};
 use super::startup::{StartupState, UpdatedNotice};
 use super::updater::{
-    check_for_update, release_url, supports_app_updates, updater_for, OPEN_CHECK,
+    OPEN_CHECK, check_for_update, release_url, supports_app_updates, updater_for,
 };
-use futures::future::{select, Either};
+use futures::future::{Either, select};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tauri::utils::{config::BundleType, platform::bundle_type};
 use tauri::{AppHandle, Emitter, Manager};

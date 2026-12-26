@@ -1,12 +1,15 @@
 [package]
 name = "modrex-game-package"
 version = "0.0.0"
-edition = "2021"
+edition = "2024"
 license = "MIT"
 publish = false
 
 [lib]
 doctest = false
+
+[lints]
+workspace = true
 
 [features]
 # Rendering a package as Rust is only ever done by a build script, so the application does

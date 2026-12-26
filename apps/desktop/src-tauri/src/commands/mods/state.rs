@@ -1,7 +1,7 @@
 use super::engine::{
-    join_subpath, legacy_backup_dir, set_aside_dir, ModEngineConfig, ModUnit, ScanTarget,
+    ModEngineConfig, ModUnit, ScanTarget, join_subpath, legacy_backup_dir, set_aside_dir,
 };
-use super::moves::{folder_targets, Moves};
+use super::moves::{Moves, folder_targets};
 use super::naming::log_name;
 use super::naming::{apply_priority_prefix, hash_filename, make_uid, strip_priority_prefix};
 use super::paths::{
@@ -94,8 +94,7 @@ fn drop_unservable_catalog_link(cfg: &ModEngineConfig, m: &mut InstalledMod) {
         let file = strip_priority_prefix(&m.filename);
         m.name = match &cfg.target_for(m.location.as_deref()).unit {
             ModUnit::File { extension, .. } => file
-                .strip_suffix(&format!(".{extension}"))
-                .unwrap_or(file)
+                .trim_suffix(format!(".{extension}").as_str())
                 .to_string(),
             ModUnit::Directory { .. } | ModUnit::Bundle { .. } => file.to_string(),
         };
@@ -703,12 +702,11 @@ fn migrate_ue4ss_mods_folder(game_path: &str, cfg: &ModEngineConfig, mods: &mut 
             m.filename = installed_as.clone();
             m.enabled
         });
-        if let Some(enabled) = enabled {
-            if let Err(e) =
+        if let Some(enabled) = enabled
+            && let Err(e) =
                 ue4ss_modstxt::set_enabled(&new_dir.join("mods.txt"), &installed_as, enabled)
-            {
-                log::warn!("migrate ue4ss mods: recording '{installed_as}': {e}");
-            }
+        {
+            log::warn!("migrate ue4ss mods: recording '{installed_as}': {e}");
         }
     }
 }
@@ -742,10 +740,10 @@ fn migrate_to_live_ue4ss_mods(game_path: &str, cfg: &ModEngineConfig) {
         move_sub_mod_dirs(&old_backup, &live_backup);
         remove_if_empty(&old_backup);
     }
-    if let Some(legacy) = legacy_ue4ss_mods_dir(game_path, target) {
-        if !same_dir(&legacy, &live) {
-            remove_if_empty(&legacy);
-        }
+    if let Some(legacy) = legacy_ue4ss_mods_dir(game_path, target)
+        && !same_dir(&legacy, &live)
+    {
+        remove_if_empty(&legacy);
     }
     let game = Path::new(game_path);
     for dir in old_mods.ancestors().take_while(|dir| *dir != game) {
@@ -1108,10 +1106,10 @@ pub fn reconcile_state(
         );
         let legacy = dis_dir.join(&m.filename);
         if !new_path.exists() && legacy.exists() {
-            if let Some(rel) = &folder_rel {
-                if let Err(e) = fs::create_dir_all(dis_dir.join(rel)) {
-                    log::warn!("migrate legacy path: create_dir_all: {e}");
-                }
+            if let Some(rel) = &folder_rel
+                && let Err(e) = fs::create_dir_all(dis_dir.join(rel))
+            {
+                log::warn!("migrate legacy path: create_dir_all: {e}");
             }
             if let Err(e) = fs::rename(&legacy, &new_path) {
                 log::warn!("migrate legacy path {}: {e}", log_name(&legacy));

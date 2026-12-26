@@ -5,8 +5,8 @@
 //! decide a destination. The user maps each payload to a movie of the same format.
 
 use super::resource_state::{
-    hash_live_resource, live_content, open_live_resource, Content, Deployment, DeploymentBody,
-    Manifest, MovieBaseline, MovieSlot, ResourceStore, Step,
+    Content, Deployment, DeploymentBody, Manifest, MovieBaseline, MovieSlot, ResourceStore, Step,
+    hash_live_resource, live_content, open_live_resource,
 };
 use crate::commands::file_stamp::FileStamp;
 use crate::commands::games::game_spec;
@@ -44,16 +44,14 @@ fn movies_dir_for(
 ) -> Result<PathBuf, String> {
     if let Some(store) =
         launcher.filter(|store| crate::commands::launchers::is_store_launcher(store))
-    {
-        if !replacement
+        && !replacement
             .storefronts
             .iter()
             .any(|allowed| allowed.provider() == store)
-        {
-            return Err(format!(
-                "movie replacement is not verified for {store} installs yet"
-            ));
-        }
+    {
+        return Err(format!(
+            "movie replacement is not verified for {store} installs yet"
+        ));
     }
     let sub = replacement.directory.join("/");
     let root = Path::new(game_path)
@@ -447,10 +445,11 @@ pub(crate) fn plan_apply(
     let new_slots = slots_of(pack);
     let mut switched_off: Vec<String> = Vec::new();
     for slot in new_slots {
-        if let Some((owner, _)) = enabled_owner(manifest, &slot.destination, &[pack.id.as_str()]) {
-            if Some(owner.id.as_str()) != replacing && !switched_off.contains(&owner.id) {
-                switched_off.push(owner.id.clone());
-            }
+        if let Some((owner, _)) = enabled_owner(manifest, &slot.destination, &[pack.id.as_str()])
+            && Some(owner.id.as_str()) != replacing
+            && !switched_off.contains(&owner.id)
+        {
+            switched_off.push(owner.id.clone());
         }
     }
     let mut leaving: Vec<&str> = switched_off.iter().map(String::as_str).collect();

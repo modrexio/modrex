@@ -219,7 +219,7 @@ mod resource_tests;
 const INDEX_MANIFEST_URL: &str = "https://index.modrex.net/catalog/latest.json";
 const INDEX_BASE_URL: &str = "https://index.modrex.net";
 
-const INDEX_CHECK_INTERVAL: Duration = Duration::from_secs(30 * 60);
+const INDEX_CHECK_INTERVAL: Duration = Duration::from_mins(30);
 static INDEX_CHECK: tokio::sync::Mutex<IndexCheck> = tokio::sync::Mutex::const_new(IndexCheck {
     last_completed: None,
 });
@@ -413,7 +413,7 @@ async fn refresh_game_index(
     let response = crate::commands::api::http_client()
         .get(url)
         .header("User-Agent", crate::commands::api::user_agent(app))
-        .timeout(std::time::Duration::from_secs(300))
+        .timeout(std::time::Duration::from_mins(5))
         .send()
         .await
         .map_err(|error| crate::commands::api::describe_request_error(&error))?;
@@ -763,7 +763,8 @@ fn matches_at_word_boundary(needle: &str, haystack: &str) -> bool {
         if !before.is_some_and(wordish) && !after.is_some_and(wordish) {
             return true;
         }
-        from = at + 1;
+        // The search resumes on a character boundary, since slicing inside a letter panics.
+        from = haystack.ceil_char_boundary(at + 1);
     }
     false
 }

@@ -1,4 +1,5 @@
 use super::*;
+use std::assert_matches;
 
 fn catalog() -> rusqlite::Connection {
     let conn = rusqlite::Connection::open_in_memory().unwrap();
@@ -44,10 +45,10 @@ fn legacy_duplicate_observations_identify_one_project() {
 
 #[test]
 fn movie_hash_is_scoped_to_game_and_excludes_configs() {
-    assert!(matches!(
+    assert_matches!(
         query_movie_hash(&catalog(), "config-only", "PAYDAY 3").unwrap(),
         ResourceRecognition::NoMatch
-    ));
+    );
     let ResourceRecognition::Matched { mod_remote_id, .. } =
         query_movie_hash(&catalog(), "abc", "Crime Boss: Rockay City").unwrap()
     else {
@@ -64,19 +65,19 @@ fn same_remote_id_in_another_source_is_ambiguous() {
         [],
     )
     .unwrap();
-    assert!(matches!(
+    assert_matches!(
         query_movie_hash(&conn, "abc", "PAYDAY 3").unwrap(),
         ResourceRecognition::Ambiguous
-    ));
+    );
 }
 
 #[test]
 fn old_schema_is_unavailable_but_broken_new_schema_is_an_error() {
     let conn = rusqlite::Connection::open_in_memory().unwrap();
-    assert!(matches!(
+    assert_matches!(
         query_movie_hash(&conn, "abc", "PAYDAY 3").unwrap(),
         ResourceRecognition::Unavailable
-    ));
+    );
     conn.execute("CREATE TABLE resource_entries (sha256 TEXT)", [])
         .unwrap();
     assert!(query_movie_hash(&conn, "abc", "PAYDAY 3").is_err());
