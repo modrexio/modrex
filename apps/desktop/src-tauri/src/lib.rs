@@ -4,6 +4,10 @@ mod games;
 #[cfg(target_os = "linux")]
 mod linux_frame;
 #[cfg(target_os = "linux")]
+mod linux_page_surface;
+#[cfg(target_os = "linux")]
+mod linux_refresh_rate;
+#[cfg(target_os = "linux")]
 mod linux_webkit;
 mod preview_fixtures;
 
@@ -201,7 +205,7 @@ fn ipc_builder() -> tauri_specta::Builder<tauri::Wry> {
 
 pub fn run() {
     #[cfg(target_os = "linux")]
-    linux_webkit::configure_frame_transport();
+    let gpu_frames = linux_webkit::configure_frame_transport();
 
     std::panic::set_hook(Box::new(|panic_info| {
         log::error!("PANIC: {panic_info}");
@@ -292,6 +296,11 @@ pub fn run() {
             }
             #[cfg(target_os = "linux")]
             linux_frame::install(app)?;
+            // Shared memory frames keep the 60 fps cap, because each one is copied by the CPU.
+            #[cfg(target_os = "linux")]
+            if gpu_frames {
+                linux_refresh_rate::install(app)?;
+            }
 
             // An unmarked Linux release comes from a package that installs its own desktop
             // entry. A handler written here would name this binary's absolute path, which
