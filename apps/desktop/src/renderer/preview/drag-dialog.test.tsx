@@ -104,7 +104,8 @@ test('popup interactions cannot start a mod drag or disrupt first-click dismissa
     fireEvent.pointerMove(window, { pointerId: 1, clientX: 30, clientY: 30 })
     expect(screen.getByTestId('drag-state').textContent).toBe('idle')
     fireEvent.pointerUp(overlay, { pointerId: 1 })
-    fireEvent.click(overlay)
+    // Radix dismisses in a microtask after a synthetic click.
+    await act(async () => fireEvent.click(overlay))
     expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false)
 })
 
