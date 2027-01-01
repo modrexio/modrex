@@ -86,8 +86,7 @@
         "fast-uri": "3.1.9",
         "js-yaml": "^4.3.3",
         "@babel/core": "^7.29.6",
-        "rolldown": "1.5.1",
-        "vite": "8.4.5",
+        "vite": "8.4.6",
         "@types/node": "^26.6.5"
     },
     "workspaces": [
