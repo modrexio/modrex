@@ -1,5 +1,5 @@
 //! The desktop half of the representative-file contract. The vectors live in
-//! apps/index/marker-contract.json and the indexer runs the same ones against its own picker,
+//! apps/indexer/marker-contract.json and the indexer runs the same ones against its own picker,
 //! so a change to either implementation that breaks the agreement fails a test on both sides
 //! instead of silently making a class of mods unidentifiable.
 
@@ -23,7 +23,7 @@ struct Case {
 fn the_representative_file_matches_the_shared_contract() {
     let raw = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../index/marker-contract.json"
+        "/../../indexer/marker-contract.json"
     ));
     let contract: Contract = serde_json::from_str(raw).expect("marker-contract.json parses");
     assert!(!contract.cases.is_empty());

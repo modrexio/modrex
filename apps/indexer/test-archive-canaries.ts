@@ -1,6 +1,6 @@
 // Real ModWorkshop RAR4 archives that crash Ubuntu's distro 7-Zip; the pinned build in
 // install-7zip.sh must decode them correctly. Network- and extractor-dependent, so this
-// runs on demand rather than folding into index:test, which stays offline and hermetic.
+// runs on demand rather than folding into indexer:test, which stays offline and hermetic.
 
 import { strict as assert } from 'node:assert'
 

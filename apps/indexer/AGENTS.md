@@ -1,8 +1,8 @@
-# Index builder
+# Indexer
 
 ## What this is
 
-TypeScript build pipeline for PD2, PDTH, PD3, Crime Boss: Rockay City, and RAID: World
+The whole mod index pipeline, from listing sync to publishing, for PD2, PDTH, PD3, Crime Boss: Rockay City, and RAID: World
 War II. The current production path syncs listings and extracted content into Neon
 Postgres, exports immutable per-game SQLite snapshots, and publishes them to R2 at
 `index.modrex.net`. The desktop app downloads those snapshots locally and queries them
@@ -16,10 +16,10 @@ workspace never publishes legacy assets.
 
 ```bash
 bun install
-bun index:build                         # From repo root, build local index.db
-bun index:build --concurrency=10    # Higher concurrency (careful: rate limits)
-bun index:test                          # Run the index test suite from repo root
-cd apps/index
+bun indexer:build                         # From repo root, build local index.db
+bun indexer:build --concurrency=10    # Higher concurrency (careful: rate limits)
+bun indexer:test                          # Run the index test suite from repo root
+cd apps/indexer
 bun check-pak.mts <path>               # Inspect a single .pak file (reads local app DB, not index.db)
 bun check-index.mts                    # Stats + duplicate summary (reads local app DB, not index.db)
 bun lookup-mod.mts <name-or-id>        # Look up a mod by name or remote_id (reads local app DB)
@@ -27,7 +27,7 @@ bun lookup-mod.mts <name-or-id>        # Look up a mod by name or remote_id (rea
 
 > The three `*.mts` dev utils hardcode a path to the installed app's cached DB (`C:/Users/oleh/AppData/…`). To query a freshly built `index.db` instead, edit the `APP_DB` constant at the top of each file.
 
-`7z` must be on `PATH` — used for 7z and RAR extraction and `.pdmod` decryption. Windows: install from 7-zip.org. Ubuntu CI: `apps/index/scripts/install-7zip.sh`, run by both Postgres workflows before any archive work. Ubuntu's packaged 7-Zip 23.01 (what `p7zip-full`/`p7zip-rar` resolve to on Noble) segfaults decompressing valid RAR4 archives; RAR5/ZIP/7z are unaffected. The script pins upstream 7-Zip 26.02 instead, verifying its checksum and its resolved `--help` banner before adding it ahead of the distro binary on `PATH`. A RAR4 download that still fails extraction is a checked listing with no files; `markerFromFullArchive` logs each archive it could not open. `apps/index/test-archive-canaries.ts` (`bun test:archive-canaries`) proves the fix against two real ModWorkshop RAR4 archives that crash the distro binary; it needs network and the pinned extractor, so it runs on demand rather than as part of `index:test`.
+`7z` must be on `PATH` — used for 7z and RAR extraction and `.pdmod` decryption. Windows: install from 7-zip.org. Ubuntu CI: `apps/indexer/scripts/install-7zip.sh`, run by both Postgres workflows before any archive work. Ubuntu's packaged 7-Zip 23.01 (what `p7zip-full`/`p7zip-rar` resolve to on Noble) segfaults decompressing valid RAR4 archives; RAR5/ZIP/7z are unaffected. The script pins upstream 7-Zip 26.02 instead, verifying its checksum and its resolved `--help` banner before adding it ahead of the distro binary on `PATH`. A RAR4 download that still fails extraction is a checked listing with no files; `markerFromFullArchive` logs each archive it could not open. `apps/indexer/test-archive-canaries.ts` (`bun test:archive-canaries`) proves the fix against two real ModWorkshop RAR4 archives that crash the distro binary; it needs network and the pinned extractor, so it runs on demand rather than as part of `indexer:test`.
 
 ## Architecture
 
@@ -43,7 +43,7 @@ resource_entries (mod_id, sha256, resource_kind, byte_length)
 metadata      (key, value)                                          -- game
 ```
 
-`entry_name` is the file's path inside its archive (forward slashes; the download's filename for bare files). In the local monolithic database, rows predating this column hold `''`. Run `bun build-index --backfill` from `apps/index` to fill them. `modrex-main` uses it to list a mod's full pak set for the reinstall-missing-files UI.
+`entry_name` is the file's path inside its archive (forward slashes; the download's filename for bare files). In the local monolithic database, rows predating this column hold `''`. Run `bun build-index --backfill` from `apps/indexer` to fill them. `modrex-main` uses it to list a mod's full pak set for the reinstall-missing-files UI.
 
 `modrex-main` queries via `files → mods → sources → games` filtered by `games.name`. Cross-game isolation is enforced: a PD2 SHA256 never matches a PD3 mod. The `games.name` string is load-bearing, not cosmetic — it must match `modrex-main`'s `ModEngineConfig.index_game_name` exactly (e.g. Crime Boss's row is `"Crime Boss: Rockay City"`).
 

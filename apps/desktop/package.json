@@ -1,5 +1,5 @@
 {
-    "name": "modrex",
+    "name": "@modrex/desktop",
     "version": "0.18.0",
     "type": "module",
     "scripts": {

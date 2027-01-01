@@ -24,7 +24,7 @@ The build script reads every directory under `src/games/`. Creating the director
 the game.
 
 That covers the desktop application and the catalog the site reads. The mod-identification
-index is a separate pipeline: `apps/index` and the `*-postgres-index` workflows still name the
+index is a separate pipeline: `apps/indexer` and the `*-postgres-index` workflows still name the
 games they build for, so a new game has no index until those are extended.
 
 ## 2. Write the manifest

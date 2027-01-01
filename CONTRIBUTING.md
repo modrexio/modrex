@@ -30,14 +30,14 @@ Scripts run as `bun <script>`, except `bun run build` and `bun run test`: plain 
 `bun checks` is the one to run before opening a pull request: it runs everything CI does
 (formatting, lint, typecheck, tests, and the consistency checks below) in one pass.
 
-Bun runs the fast default checks for the desktop, index and repository tooling. Microsoft
+Bun runs the fast default checks for the desktop, indexer and repository tooling. Microsoft
 TypeScript 7 is installed alongside it for direct compiler checks and its native language server.
 Installing TypeScript 7 does not change Bun's checker. The site keeps TypeScript 6 for Astro
 checking. Each workspace resolves its own compiler dependency.
 
 TypeScript 7 includes a native language server. In VS Code, use the
 [TypeScript 7 extension](https://marketplace.visualstudio.com/items?itemName=TypeScriptTeam.native-preview)
-for desktop and index work, and the Astro extension for website work. Other editors can start
+for desktop and indexer work, and the Astro extension for website work. Other editors can start
 the installed server with `bun run tsc --lsp --stdio` from the repository root. The native server
 does not replace Astro's TypeScript 6 language tooling.
 

@@ -43,7 +43,7 @@
         "i18n:presentation-write": "bun run --cwd apps/desktop i18n:presentation-write",
         "update-i18n-readme": "bun run --cwd apps/desktop update-i18n-readme",
         "checks": "bun run check-version && bun run check-overrides && bun run check-commands && bun run check-csp && bun run check-updater && bun run check-i18n && bun run check-lexmit && bun run check-changes && bun run check-agents && bun run site:check-legal-dates && bun run format:check && bun run lint && bun run typecheck && bun run test && bun run site:build",
-        "test": "bun run --cwd apps/desktop test && bun run site:test && bun run index:test",
+        "test": "bun run --cwd apps/desktop test && bun run site:test && bun run indexer:test",
         "test:renderer": "bun run --cwd apps/desktop test:renderer",
         "format": "bun fmt --no-script --ignore-pattern apps/site/ && bun run --cwd apps/site format",
         "format:check": "bun fmt --no-script --ignore-pattern apps/site/ --check && bun run site:format:check",
@@ -61,9 +61,9 @@
         "site:test": "bun run --cwd apps/site test:run",
         "site:format:check": "bun run --cwd apps/site format:check",
         "site:checks": "bun run site:typecheck && bun run site:typecheck:functions && bun run site:check-legal-dates && bun run site:lint && bun run site:format:check && bun run site:test && bun run site:build",
-        "index:build": "bun run --cwd apps/index build-index",
-        "index:test": "bun run --cwd apps/index --parallel test:export-determinism test:snapshot-delta test:game-schedule test:marker-contract test:marker-archive test:process-failure test:postgres-architecture test:postgres-queries test:staged-rebuild test:unreal-resources",
-        "index:typecheck": "bun check -p apps/index/tsconfig.json",
+        "indexer:build": "bun run --cwd apps/indexer build-index",
+        "indexer:test": "bun run --cwd apps/indexer --parallel test:export-determinism test:snapshot-delta test:game-schedule test:marker-contract test:marker-archive test:process-failure test:postgres-architecture test:postgres-queries test:staged-rebuild test:unreal-resources",
+        "indexer:typecheck": "bun check -p apps/indexer/tsconfig.json",
         "prepare": "husky"
     },
     "devDependencies": {
