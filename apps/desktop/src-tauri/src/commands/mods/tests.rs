@@ -3890,7 +3890,7 @@ async fn hash_untracked_hashes_the_mod_txt_marker() {
     let dir = game.path().join("mods").join("Link Hosted Mod");
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("mod.txt"), b"{\"name\":\"Link Hosted Mod\"}").unwrap();
-    // A BeardLib marker alongside it must not win: modrex-index's selectMarkerPath checks
+    // A BeardLib marker alongside it must not win: the indexer's chooseMarker checks
     // mod.txt first, so hashing main.xml here would miss every mod that ships both.
     fs::write(dir.join("main.xml"), b"<mod/>").unwrap();
 
@@ -3992,7 +3992,7 @@ async fn identify_untracked_falls_back_to_the_declared_name_when_the_folder_matc
     assert_eq!(m.update_status, UpdateStatus::Outdated);
 }
 
-/// The table shape apps/index/postgres/export-sqlite.ts writes into a published snapshot,
+/// The table shape apps/indexer/postgres/export-sqlite.ts writes into a published snapshot,
 /// so the tests below read the same file the app downloads rather than a hand-shaped one.
 const SNAPSHOT_SCHEMA: &str = "
     CREATE TABLE games (id INTEGER PRIMARY KEY, name TEXT NOT NULL, slug TEXT NOT NULL UNIQUE);
@@ -4828,7 +4828,7 @@ fn hashable_file_for_mod_dir_prefers_pak_over_alphabetically_first_file() {
 
 // RAID BLT mods: the marker must win over the alphabetical-first file (which sorts before
 // supermod.xml for typical mods, e.g. WolfgangHUD's WolfgangHUDTweakData.lua) because
-// modrex-index records SHA256 for the marker, not the first file.
+// the indexer records SHA256 for the marker, not the first file.
 #[test]
 fn hashable_file_for_mod_dir_prefers_raid_supermod_marker() {
     let dir = TempDir::new().unwrap();

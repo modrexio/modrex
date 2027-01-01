@@ -8,7 +8,7 @@
             "path": "apps/desktop/tsconfig.config.json"
         },
         {
-            "path": "apps/index/tsconfig.json"
+            "path": "apps/indexer/tsconfig.json"
         },
         {
             "path": "apps/site/functions/tsconfig.json"

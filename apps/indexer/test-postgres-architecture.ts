@@ -1009,7 +1009,7 @@ assert.deepEqual(
         { ...file, remoteId: 102, objectKey: 'failed.zip' },
         at
     )
-    await deferDownloadable(db, sibling, at, 'temporary host failure')
+    await deferDownloadable(db, sibling, at)
     const completedAgain = await registerDownloadable(db, mod, replacementInput, at)
     assert.equal(
         needsProcessing(completedAgain, at),

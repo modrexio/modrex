@@ -1,5 +1,5 @@
 {
-    "name": "modrex-index",
+    "name": "@modrex/indexer",
     "version": "1.0.0",
     "type": "module",
     "license": "MIT",
@@ -11,6 +11,10 @@
         "report:postgres-coverage": "bun postgres/report-coverage.ts",
         "sync:postgres-listings": "bun postgres/sync-listings.ts",
         "verify:postgres-catalog": "bun postgres/verify-catalog.ts",
+        "typecheck": "bun check",
+        "lint": "bun lint --no-script .",
+        "lint:fix": "bun lint --no-script . --fix",
+        "test": "bun run --parallel test:export-determinism test:snapshot-delta test:game-schedule test:marker-contract test:marker-archive test:process-failure test:postgres-architecture test:postgres-queries test:staged-rebuild test:unreal-resources",
         "test:archive-canaries": "bun test-archive-canaries.ts",
         "test:export-determinism": "bun test-export-determinism.ts",
         "test:game-schedule": "bun test-game-schedule.ts",

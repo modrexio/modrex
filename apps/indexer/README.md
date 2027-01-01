@@ -1,6 +1,6 @@
-# modrex-index
+# Modrex indexer
 
-SHA256 hash index of mods on [modworkshop](https://modworkshop.net) for PAYDAY 3, PAYDAY 2, PAYDAY: The Heist, Crime Boss: Rockay City, and RAID: World War II, used by [modrex](https://github.com/modrexio/modrex) to identify manually placed mod files.
+The pipeline that builds and publishes the SHA256 hash index of mods on [modworkshop](https://modworkshop.net) for PAYDAY 3, PAYDAY 2, PAYDAY: The Heist, Crime Boss: Rockay City, and RAID: World War II, used by [modrex](https://github.com/modrexio/modrex) to identify manually placed mod files.
 
 ## How it works
 
@@ -23,7 +23,7 @@ through 0.12.2. It is not fed by this pipeline and does not receive new games.
 
 ```bash
 bun install
-bun index:build
-bun index:build --concurrency=10
-bun index:test
+bun indexer:build
+bun indexer:build --concurrency=10
+bun indexer:test
 ```

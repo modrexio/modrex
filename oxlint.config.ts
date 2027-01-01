@@ -14,7 +14,7 @@ function motionClassSelector(pattern: string) {
     )
 }
 
-// bun lint reads this file in oxlint's config format for the desktop app and the site. The rules
+// bun lint reads this file in oxlint's config format for every app. The rules
 // below match eslint:recommended, typescript-eslint's recommended set and the renderer's
 // react-hooks recommended set. The correctness category stays on as well. The parser already
 // rejects legacy octal literals, which covers no-octal.

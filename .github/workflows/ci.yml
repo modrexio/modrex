@@ -27,7 +27,7 @@ jobs:
             renderer: ${{ steps.full.outputs.full == 'true' || steps.filter.outputs.renderer == 'true' || steps.filter.outputs.js == 'true' }}
             tooling: ${{ steps.full.outputs.full == 'true' || steps.filter.outputs.tooling == 'true' || steps.filter.outputs.js == 'true' }}
             site: ${{ steps.full.outputs.full == 'true' || steps.filter.outputs.site == 'true' || steps.filter.outputs.js == 'true' }}
-            index: ${{ steps.full.outputs.full == 'true' || steps.filter.outputs.index == 'true' || steps.filter.outputs.js == 'true' }}
+            indexer: ${{ steps.full.outputs.full == 'true' || steps.filter.outputs.indexer == 'true' || steps.filter.outputs.js == 'true' }}
             licenses: ${{ steps.full.outputs.full == 'true' || steps.filter.outputs.licenses == 'true' || steps.filter.outputs.js == 'true' }}
         steps:
             - uses: actions/checkout@v7
@@ -213,9 +213,9 @@ jobs:
               env:
                   GITHUB_TOKEN: ${{ github.token }}
 
-    index:
+    indexer:
         needs: changes
-        if: needs.changes.outputs.index == 'true'
+        if: needs.changes.outputs.indexer == 'true'
         runs-on: ubuntu-24.04
         steps:
             - uses: actions/checkout@v7
@@ -225,8 +225,8 @@ jobs:
                   bun-version-file: package.json
             - run: bun install --frozen-lockfile
             - name: Install pinned 7-Zip
-              run: bash apps/index/scripts/install-7zip.sh
-            - run: bun run index:test
+              run: bash apps/indexer/scripts/install-7zip.sh
+            - run: bun run indexer:test
 
     check-licenses:
         needs: changes

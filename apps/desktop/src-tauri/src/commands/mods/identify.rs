@@ -56,7 +56,7 @@ pub(crate) async fn staged_content_sha256(
 /// The representative file of a mod that ships no marker: the one whose path relative to the
 /// mod folder sorts first by UTF-8 bytes. The indexer chooses the same file from the archive by
 /// the same rule, and the two are tested against one set of vectors
-/// (apps/index/marker-contract.json). Any other ordering disagrees somewhere - a
+/// (apps/indexer/marker-contract.json). Any other ordering disagrees somewhere - a
 /// directory-by-directory walk on the boundary between a file and a folder sharing its stem, a
 /// locale-aware comparison on punctuation - and a mod whose two sides disagree can never be
 /// identified by hash.
@@ -129,7 +129,7 @@ pub(crate) fn hashable_file_for_mod_dir(
     // Marker preference mirrors the indexer's chooseMarker so both sides hash the same
     // representative file: main.xml (BeardLib), then RAID's supermod.xml (RAID-SuperBLT) and
     // mod.xml (legacy RaidBLT). The marker-less fallback below is the other half of that
-    // contract, tested against apps/index/marker-contract.json.
+    // contract, tested against apps/indexer/marker-contract.json.
     for marker in ["main.xml", "supermod.xml", "mod.xml"] {
         let p = dir.join(marker);
         if p.exists() {

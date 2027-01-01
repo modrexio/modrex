@@ -35,7 +35,7 @@ jobs:
                   bun-version-file: package.json
 
             - name: Install system dependencies
-              run: bash apps/index/scripts/install-7zip.sh
+              run: bash apps/indexer/scripts/install-7zip.sh
 
             - name: Install dependencies
               run: bun install --frozen-lockfile
@@ -43,14 +43,14 @@ jobs:
             - name: Apply Postgres schema migrations
               env:
                   INDEX_DATABASE_URL: ${{ secrets.INDEX_DATABASE_URL }}
-              run: bun run --cwd apps/index migrate:postgres
+              run: bun run --cwd apps/indexer migrate:postgres
 
             - name: Verify Postgres game catalog
               env:
                   INDEX_DATABASE_URL: ${{ secrets.INDEX_DATABASE_URL }}
-              run: bun run --cwd apps/index verify:postgres-catalog
+              run: bun run --cwd apps/indexer verify:postgres-catalog
 
             - name: Process archive content
               env:
                   INDEX_DATABASE_URL: ${{ secrets.INDEX_DATABASE_URL }}
-              run: bun run --cwd apps/index process:postgres-content --game=${{ inputs.game }} --limit=${{ inputs.limit }}
+              run: bun run --cwd apps/indexer process:postgres-content --game=${{ inputs.game }} --limit=${{ inputs.limit }}

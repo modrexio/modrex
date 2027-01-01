@@ -57,8 +57,8 @@ function listPackages(command: string) {
 
 // Tailwind is a dev dependency, but its base styles are compiled into the shipped CSS.
 const npmPackages = [
-    ...listPackages('bun pm licenses --filter modrex --prod --json'),
-    ...listPackages('bun pm licenses --filter modrex --dev --json').filter(
+    ...listPackages('bun pm licenses --filter @modrex/desktop --prod --json'),
+    ...listPackages('bun pm licenses --filter @modrex/desktop --dev --json').filter(
         (pkg) => pkg.name === 'tailwindcss'
     ),
 ]

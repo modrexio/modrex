@@ -27,9 +27,9 @@ jobs:
             - name: Apply Postgres schema migrations
               env:
                   INDEX_DATABASE_URL: ${{ secrets.INDEX_DATABASE_URL }}
-              run: bun run --cwd apps/index migrate:postgres
+              run: bun run --cwd apps/indexer migrate:postgres
 
             - name: Verify Postgres game catalog
               env:
                   INDEX_DATABASE_URL: ${{ secrets.INDEX_DATABASE_URL }}
-              run: bun run --cwd apps/index verify:postgres-catalog
+              run: bun run --cwd apps/indexer verify:postgres-catalog

@@ -18,26 +18,39 @@ Scripts run as `bun <script>`, except `bun run build` and `bun run test`: plain 
 | Command                 | Description                                     |
 | ----------------------- | ----------------------------------------------- |
 | `bun install`           | Install dependencies                            |
-| `bun dev`               | Start with hot reload                           |
+| `bun dev`               | Start every app that has a dev server           |
+| `bun dev:desktop`       | Start only the desktop app                      |
+| `bun dev:site`          | Start only the website                          |
+| `bun dev:preview`       | Start the desktop interface in a browser        |
+| `bun dev:socials`       | Start the socials page                          |
 | `bun run build`         | Production build                                |
 | `bun typecheck`         | Type-check with Bun and Astro                   |
 | `bun format`            | Format all files through Bun                    |
-| `bun lint`              | Lint renderer source                            |
-| `bun run test`          | Run all tests (Rust + renderer)                 |
+| `bun lint`              | Lint every app                                  |
+| `bun run test`          | Run the tests of every app                      |
 | `bun checks`            | Run the full CI gate locally                    |
 | `bun generate-licenses` | Regenerate apps/desktop/THIRD_PARTY_LICENSES.md |
+
+`bun dev` shows one log at a time. Pick a server in the sidebar with the mouse, the arrow keys or its
+number, and scroll with the wheel. To select text with the mouse, hold Shift, or Option
+in some macOS terminals.
+
+`bun dev:desktop` and `bun dev:preview` use the same port, so run one at a time.
+
+An app joins `bun dev`, `bun run test` and `bun lint` by having a `dev`, `test` or `lint` script in
+its own `package.json`. A second dev server in the same app joins as `dev:<name>`.
 
 `bun checks` is the one to run before opening a pull request: it runs everything CI does
 (formatting, lint, typecheck, tests, and the consistency checks below) in one pass.
 
-Bun runs the fast default checks for the desktop, index and repository tooling. Microsoft
+Bun runs the fast default checks for the desktop, indexer and repository tooling. Microsoft
 TypeScript 7 is installed alongside it for direct compiler checks and its native language server.
 Installing TypeScript 7 does not change Bun's checker. The site keeps TypeScript 6 for Astro
 checking. Each workspace resolves its own compiler dependency.
 
 TypeScript 7 includes a native language server. In VS Code, use the
 [TypeScript 7 extension](https://marketplace.visualstudio.com/items?itemName=TypeScriptTeam.native-preview)
-for desktop and index work, and the Astro extension for website work. Other editors can start
+for desktop and indexer work, and the Astro extension for website work. Other editors can start
 the installed server with `bun run tsc --lsp --stdio` from the repository root. The native server
 does not replace Astro's TypeScript 6 language tooling.
 

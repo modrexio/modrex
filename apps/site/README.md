@@ -1,16 +1,19 @@
-# modrex-site
+# Modrex site
 
 Marketing and documentation site for [Modrex](https://github.com/modrexio/modrex) at [modrex.net](https://modrex.net). Built with Astro 6, deployed automatically to Cloudflare Pages on every push to `main`.
 
 ## Development
 
+Run these from the repository root:
+
 ```bash
 bun install
-bun dev        # Start dev server at localhost:4321
-bun run build      # Static build to dist/
-bun typecheck  # Type-check .astro and .ts files
-bun lint       # Lint scripts and .astro frontmatter
-bun format     # Prettier
+bun dev:site        # Start dev server at localhost:4321
+bun site:build      # Static build to apps/site/dist/
+bun site:typecheck  # Type-check .astro and .ts files
+bun site:lint       # Lint scripts and .astro frontmatter
+bun site:test       # Run the site tests once
+bun format          # Format every app
 ```
 
 ## Stack
@@ -33,7 +36,7 @@ Cloudflare Pages deploys automatically on every push to `main` — no manual ste
 
 ## Socials
 
-`bun dev-socials` serves the directory at `/`. `bun build-socials` writes the static site to `socials/dist/`.
+`bun dev:socials`, run from the repository root, serves the directory at `/`. Inside `apps/site`, `bun build-socials` writes the static site to `socials/dist/`.
 
 Deploy `socials.modrex.net` as its own Pages project from this repository.
 

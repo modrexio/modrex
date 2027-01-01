@@ -38,7 +38,7 @@ records in `preview/library.ts`, so do not write large JSON libraries by hand.
 ## Game packages
 
 Each built-in game is one `src-tauri/src/games/<id>/package.toml`, and nothing else in the desktop
-backend enumerates the games. `apps/index`, its workflows and `docsGames.ts` on the site still name
+backend enumerates the games. `apps/indexer`, its workflows and `docsGames.ts` on the site still name
 them. `docs/architecture/game-packages.md` explains the design. Read it before changing the contract
 or the adapter in `commands/games.rs`.
 
@@ -93,7 +93,7 @@ first waits on `wait_for_startup_gate` while an update on open may install.
 - **modworkshop has two distinct version fields**: `/mods/{id}` returns a `version` field (e.g. `"2.11"`) and `/mods/{id}/files/latest` returns its own `version` field (e.g. `"1.9.4"`). `InstalledMod.version` must store the **mod-level** value, because the update check compares it with the mod-level version from `/mods/versions`. Never store the file-level version.
 - **Mod folders**: arbitrary nesting. `ModFolder.parentId` is `string | null` (null = root). Disk paths built by `get_folder_path` walking the `parentId` chain. Priority scoped to siblings within the same parent.
 
-The mod-identification index is built by `apps/index` and published to R2. The app downloads one
+The mod-identification index is built by `apps/indexer` and published to R2. The app downloads one
 snapshot per game and checks it by sha256 against the catalog manifest (`commands/mod_index.rs`).
 
 ## Usage analytics

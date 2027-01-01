@@ -1,5 +1,5 @@
 {
-    "comment": "Which file inside a mod folder both sides hash to identify it. The indexer reads archive entries, modrex-main reads the installed directory, and a disagreement makes that mod permanently unidentifiable, so the vectors live here once and both sides test against them. Paths are relative to the mod's own root; the indexer strips a single wrapper directory before comparing. Read by apps/index/test-marker-contract.ts and by modrex-main's marker_contract_tests.rs.",
+    "comment": "Which file inside a mod folder both sides hash to identify it. The indexer reads archive entries, modrex-main reads the installed directory, and a disagreement makes that mod permanently unidentifiable, so the vectors live here once and both sides test against them. Paths are relative to the mod's own root; the indexer strips a single wrapper directory before comparing. Read by apps/indexer/test-marker-contract.ts and by modrex-main's marker_contract_tests.rs.",
     "rule": "A marker file at the mod root wins: main.xml, then supermod.xml, then mod.xml (the indexer also recognises mod.txt and base.lua ahead of those, which the games writing them always ship). Otherwise take the path whose UTF-8 bytes sort first, skipping files the OS regenerates. Never locale-aware comparison, never directory-walk order.",
     "cases": [
         {

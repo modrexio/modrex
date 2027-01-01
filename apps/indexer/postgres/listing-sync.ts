@@ -203,7 +203,7 @@ export async function syncGameListings(
     let stored = 0
     let pending = 0
     let page = 1
-    let batch: ModListing[] = []
+    const batch: ModListing[] = []
     while (true) {
         const result = await api.listings(workshopId, page)
         for (const listing of result.data) {

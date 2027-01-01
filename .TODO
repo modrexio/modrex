@@ -8,11 +8,11 @@ Desktop paths written as src/, src-tauri/, scripts/ or THIRD_PARTY_LICENSES.md a
 relative to apps/desktop. CHANGELOG.md, .github/, docs/ and assets/i18n/status/ are
 repository-root paths.
 
-Index work happens in apps/index/, never in the standalone modrex-index repository at
+Index work happens in apps/indexer/, never in the standalone modrex-index repository at
 C:\local\modrexio\modrex-index. That checkout is the frozen legacy producer for desktop
 versions through 0.12.2 and must not gain new features.
 
-Two index paths coexist inside apps/index/, and entries below name which one they mean:
+Two index paths coexist inside apps/indexer/, and entries below name which one they mean:
 - The PRODUCTION path: postgres/*.ts, with Neon as the source of truth, per-game SQLite
   snapshots exported by postgres/export-sqlite.ts and published to R2 at index.modrex.net.
 - The LEGACY builder: build-index.ts, which still writes a single monolithic index.db for
@@ -167,11 +167,11 @@ The App.tsx startup notice and English diesel3Notice namespace are already remov
 ## TODO: pak-analyzer
 
 The desktop's commands/pak_viewer.rs already reads pak/IoStore paths locally. This
-does not complete the indexer task: apps/index has no asset-manifest parser/schema/
+does not complete the indexer task: apps/indexer has no asset-manifest parser/schema/
 export pipeline. Assess reuse of the existing parser libraries before writing another
 binary parser; retain the hash/size/status contract and real-file verification below.
 
-Phase 1 of the pak content manifest feature. The work happens in apps/index/. Phases must
+Phase 1 of the pak content manifest feature. The work happens in apps/indexer/. Phases must
 land in order: pak-analyzer -> pak-entries-schema -> manifest-backfill-and-size ->
 pak-conflict-detection (the last one is the only apps/desktop change).
 
@@ -201,7 +201,7 @@ files is the only risky part of the feature. Everything else is plumbing that al
 has proven patterns in postgres/process-content.ts. Isolating the risk makes it cheap to
 verify and cheap to throw away if an assumption is wrong.
 
-### What to build (in apps/index/)
+### What to build (in apps/indexer/)
 
 The parser is a new module beside content-archive.ts, which is where archive bytes are
 already turned into ContentEntry rows. It stays pure (Buffer in, parse result out) so it
@@ -251,7 +251,7 @@ says it changes.
 
 ## TODO: pak-entries-schema
 
-Phase 2, only after pak-analyzer is verified. Work happens in apps/index/, on the
+Phase 2, only after pak-analyzer is verified. Work happens in apps/indexer/, on the
 PRODUCTION Postgres path. The legacy build-index.ts gets nothing.
 
 REWRITTEN 2026-08-01: the original text targeted a single index.db written by
@@ -740,7 +740,7 @@ on disk" is source-agnostic and stays untouched.
 
 ## TODO: index-multi-source
 
-Phase 6 of the multi-source expansion. Work spans apps/index and apps/desktop.
+Phase 6 of the multi-source expansion. Work spans apps/indexer and apps/desktop.
 
 ### Context
 
@@ -762,7 +762,7 @@ source-scoped key. The index reader is the holdout.
   modworkshop. Precedence policy for multi-source SHA256 hits: prefer the source
   the mod was installed from (InstalledMod.source now makes this answerable),
   else a fixed priority order.
-- apps/index gains per-source fetchers. Constraint: the "download everything
+- apps/indexer gains per-source fetchers. Constraint: the "download everything
   and hash SHA256" strategy is modworkshop-shaped. Nexus ToS will not tolerate
   mass-downloading, but Nexus offers an MD5 lookup API - identification there
   wants MD5, which means per-source identification strategies and possibly

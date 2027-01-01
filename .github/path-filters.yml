@@ -12,8 +12,8 @@ rust:
     - 'apps/desktop/src-tauri/**'
     - 'apps/desktop/src/shared/bindings.ts'
     - 'apps/desktop/THIRD_PARTY_LICENSES.md'
-    - 'apps/index/marker-contract.json'
-    - 'apps/index/zip-name-contract.json'
+    - 'apps/indexer/marker-contract.json'
+    - 'apps/indexer/zip-name-contract.json'
     - 'packages/games/**'
     - 'docs/reference/**'
     - 'LICENSE'
@@ -50,10 +50,10 @@ site:
     - 'packages/games/**'
     - 'packages/scrollbars/**'
     - 'install.config.json'
-index:
+indexer:
     - 'tsconfig.base.json'
     - 'types/**'
-    - 'apps/index/**'
+    - 'apps/indexer/**'
     - 'packages/games/**'
     - '.github/workflows/*postgres*.yml'
 licenses:

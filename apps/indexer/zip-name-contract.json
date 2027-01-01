@@ -1,5 +1,5 @@
 {
-    "comment": "How a ZIP entry name is read from its central directory record. The desktop reads names through its zip crate (list_entries_zip in zip.rs) and the indexer through postgres/zip-names.ts, and a name spelled differently on the two sides hides a marker or changes which file is hashed. Read by apps/index/test-marker-contract.ts and by the desktop's zip_name_contract_tests.rs. rawHex is the stored name, extraHex the whole central extra field, flags the general purpose bit flags.",
+    "comment": "How a ZIP entry name is read from its central directory record. The desktop reads names through its zip crate (list_entries_zip in zip.rs) and the indexer through postgres/zip-names.ts, and a name spelled differently on the two sides hides a marker or changes which file is hashed. Read by apps/indexer/test-marker-contract.ts and by the desktop's zip_name_contract_tests.rs. rawHex is the stored name, extraHex the whole central extra field, flags the general purpose bit flags.",
     "cases": [
         {
             "name": "plain ASCII",

@@ -34,7 +34,7 @@ A mistake against these rules loses or corrupts a user's mods:
 - Equal hashes do not prove the same installation, because unrelated Unreal mods ship identical stub
   paks. Uninstall deletes the filename a record holds, so moving a record to the wrong file deletes
   another mod.
-- `hashable_file_for_mod_dir` must pick the same file as `chooseMarker` in `apps/index`. Both sides
-  test against `apps/index/marker-contract.json`, so change them together. The order of
+- `hashable_file_for_mod_dir` must pick the same file as `chooseMarker` in `apps/indexer`. Both sides
+  test against `apps/indexer/marker-contract.json`, so change them together. The order of
   `entry_markers` in a game package is part of the same contract, and that file has no case for it.
 - Modrex never writes a host mod's own settings to activate a pack.

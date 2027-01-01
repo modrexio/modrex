@@ -1,4 +1,4 @@
-//! The desktop half of the ZIP name contract. The vectors live in apps/index/zip-name-contract.json
+//! The desktop half of the ZIP name contract. The vectors live in apps/indexer/zip-name-contract.json
 //! and the indexer decodes the same ones in postgres/zip-names.ts. A name read differently on the
 //! two sides hides a marker or changes which file is hashed, so a zip crate upgrade that changes
 //! how names decode fails here instead of quietly making mods unidentifiable.
@@ -63,7 +63,7 @@ fn one_entry_zip(name: &[u8], extra: &[u8], flags: u16) -> Vec<u8> {
 fn zip_entry_names_match_the_shared_contract() {
     let raw = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../index/zip-name-contract.json"
+        "/../../indexer/zip-name-contract.json"
     ));
     let contract: Contract = serde_json::from_str(raw).expect("zip-name-contract.json parses");
     assert!(!contract.cases.is_empty());
