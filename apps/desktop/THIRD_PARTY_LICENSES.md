@@ -373,7 +373,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ---
 
-### simple-icons 16.41.0
+### simple-icons 16.42.0
 
 **License:** CC0-1.0
 
@@ -436,7 +436,7 @@ PERFORMANCE OF THIS SOFTWARE.
 
 ---
 
-### lucide-react 1.94.0
+### lucide-react 1.96.0
 
 **License:** ISC
 
@@ -642,7 +642,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ---
 
-### @radix-ui/react-arrow 1.1.21
+### @radix-ui/react-arrow 1.1.23
 
 **License:** MIT
 
@@ -672,7 +672,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-collection 1.2.4
+### @radix-ui/react-collection 1.2.6
 
 **License:** MIT
 
@@ -762,7 +762,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-dialog 1.3.6
+### @radix-ui/react-dialog 1.3.8
 
 **License:** MIT
 
@@ -822,7 +822,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-dismissable-layer 1.2.5
+### @radix-ui/react-dismissable-layer 1.3.1
 
 **License:** MIT
 
@@ -852,7 +852,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-focus-guards 1.2.2
+### @radix-ui/react-focus-guards 1.2.4
 
 **License:** MIT
 
@@ -882,7 +882,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-focus-scope 1.3.5
+### @radix-ui/react-focus-scope 1.4.1
 
 **License:** MIT
 
@@ -912,7 +912,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-id 1.1.7
+### @radix-ui/react-id 1.1.9
 
 **License:** MIT
 
@@ -942,7 +942,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-popover 1.4.1
+### @radix-ui/react-popover 1.5.1
 
 **License:** MIT
 
@@ -972,7 +972,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-popper 1.5.1
+### @radix-ui/react-popper 1.5.3
 
 **License:** MIT
 
@@ -1002,7 +1002,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-portal 1.3.1
+### @radix-ui/react-portal 1.3.3
 
 **License:** MIT
 
@@ -1032,7 +1032,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-presence 1.1.15
+### @radix-ui/react-presence 1.1.17
 
 **License:** MIT
 
@@ -1062,7 +1062,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-primitive 2.2.4
+### @radix-ui/react-primitive 2.2.6
 
 **License:** MIT
 
@@ -1092,7 +1092,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-roving-focus 1.2.6
+### @radix-ui/react-roving-focus 1.3.1
 
 **License:** MIT
 
@@ -1122,7 +1122,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-select 2.5.1
+### @radix-ui/react-select 2.5.3
 
 **License:** MIT
 
@@ -1152,7 +1152,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-slider 1.7.1
+### @radix-ui/react-slider 1.7.3
 
 **License:** MIT
 
@@ -1182,7 +1182,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-slot 1.5.4
+### @radix-ui/react-slot 1.5.6
 
 **License:** MIT
 
@@ -1212,7 +1212,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-tabs 1.2.6
+### @radix-ui/react-tabs 1.2.8
 
 **License:** MIT
 
@@ -1242,7 +1242,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-tooltip 1.5.1
+### @radix-ui/react-tooltip 1.5.3
 
 **License:** MIT
 
@@ -1272,7 +1272,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-use-callback-ref 1.1.7
+### @radix-ui/react-use-callback-ref 1.1.9
 
 **License:** MIT
 
@@ -1302,7 +1302,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-use-controllable-state 1.3.4
+### @radix-ui/react-use-controllable-state 1.3.6
 
 **License:** MIT
 
@@ -1332,7 +1332,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-use-effect-event 0.0.7
+### @radix-ui/react-use-effect-event 0.0.9
 
 **License:** MIT
 
@@ -1392,7 +1392,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-use-layout-effect 1.1.6
+### @radix-ui/react-use-layout-effect 1.1.8
 
 **License:** MIT
 
@@ -1422,7 +1422,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-use-size 1.1.8
+### @radix-ui/react-use-size 1.1.10
 
 **License:** MIT
 
@@ -1452,7 +1452,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/react-visually-hidden 1.2.17
+### @radix-ui/react-visually-hidden 1.2.19
 
 **License:** MIT
 
@@ -1482,7 +1482,7 @@ SOFTWARE.
 
 ---
 
-### @radix-ui/utils 0.0.6
+### @radix-ui/utils 0.0.8
 
 **License:** MIT
 
@@ -2879,7 +2879,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ---
 
-### markdown-it 15.2.0
+### markdown-it 15.2.2
 
 **License:** MIT
 
