@@ -3,9 +3,9 @@
     "version": "0.18.0",
     "type": "module",
     "scripts": {
-        "dev": "tauri dev",
-        "dev-renderer": "vite",
-        "dev-preview": "bun scripts/preview-fixtures.mts && vite --mode preview",
+        "dev": "bun run --bun tauri dev",
+        "dev-renderer": "bun run --bun vite",
+        "dev-preview": "bun scripts/preview-fixtures.mts && bun run --bun vite --mode preview",
         "build": "tauri build --config src-tauri/tauri.local.conf.json",
         "build:signed": "tauri build --config src-tauri/tauri.release.conf.json",
         "build-renderer": "vite build",

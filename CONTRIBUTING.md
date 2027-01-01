@@ -18,7 +18,11 @@ Scripts run as `bun <script>`, except `bun run build` and `bun run test`: plain 
 | Command                 | Description                                     |
 | ----------------------- | ----------------------------------------------- |
 | `bun install`           | Install dependencies                            |
-| `bun dev`               | Start with hot reload                           |
+| `bun dev`               | Start every app that has a dev server           |
+| `bun dev:desktop`       | Start only the desktop app                      |
+| `bun dev:site`          | Start only the website                          |
+| `bun dev:preview`       | Start the desktop interface in a browser        |
+| `bun dev:socials`       | Start the socials page                          |
 | `bun run build`         | Production build                                |
 | `bun typecheck`         | Type-check with Bun and Astro                   |
 | `bun format`            | Format all files through Bun                    |
@@ -26,6 +30,14 @@ Scripts run as `bun <script>`, except `bun run build` and `bun run test`: plain 
 | `bun run test`          | Run the tests of every app                      |
 | `bun checks`            | Run the full CI gate locally                    |
 | `bun generate-licenses` | Regenerate apps/desktop/THIRD_PARTY_LICENSES.md |
+
+`bun dev` shows one log at a time. Pick a server in the sidebar with the mouse, the arrow keys or its
+number, and scroll with the wheel. To select text with the mouse, hold Shift.
+
+`bun dev:desktop` and `bun dev:preview` use the same port, so run one at a time.
+
+An app joins `bun dev`, `bun run test` and `bun lint` by having a `dev`, `test` or `lint` script in
+its own `package.json`. A second dev server in the same app joins as `dev:<name>`.
 
 `bun checks` is the one to run before opening a pull request: it runs everything CI does
 (formatting, lint, typecheck, tests, and the consistency checks below) in one pass.

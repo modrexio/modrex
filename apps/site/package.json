@@ -3,9 +3,9 @@
     "type": "module",
     "version": "0.0.1",
     "scripts": {
-        "dev": "astro dev",
+        "dev": "bun run --bun astro dev",
         "build": "astro build",
-        "dev-socials": "astro dev --root socials",
+        "dev:socials": "bun run --bun astro dev --root socials --port 4322",
         "build-socials": "astro build --root socials",
         "preview": "astro preview",
         "typecheck": "astro check",
