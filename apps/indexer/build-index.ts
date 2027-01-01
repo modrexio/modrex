@@ -456,7 +456,7 @@ async function listModsSince(gameId: number, since: Date | null): Promise<Mod[]>
     const threshold = since ? new Date(since.getTime() - SINCE_BUFFER_MS) : null
     const mods: Mod[] = []
     let page = 1
-    let lastPage = 1
+    let lastPage: number
     do {
         const result = await apiGet<Paginated<Mod>>(`/games/${gameId}/mods`, {
             limit: 50,
@@ -483,7 +483,7 @@ async function listModsSince(gameId: number, since: Date | null): Promise<Mod[]>
 async function listModFiles(modId: number): Promise<ModFile[]> {
     const files: ModFile[] = []
     let page = 1
-    let lastPage = 1
+    let lastPage: number
     do {
         const result = await apiGet<Paginated<ModFile>>(`/mods/${modId}/files`, {
             limit: 50,
@@ -1351,7 +1351,7 @@ async function main(): Promise<void> {
                 progress[label]++
                 return
             }
-            let files: ModFile[] = []
+            let files: ModFile[]
             try {
                 files = await listModFiles(mod.id)
             } catch (e) {
@@ -1532,7 +1532,7 @@ async function main(): Promise<void> {
         } else if (!indexedPd2ModIds.has(mod.id)) {
             // Fallback: has_download but the listing carried no download_id (download_type
             // null/link). The /files endpoint still lists the real archive(s).
-            let files: ModFile[] = []
+            let files: ModFile[]
             try {
                 files = await listModFiles(mod.id)
             } catch (e) {
@@ -1649,7 +1649,7 @@ async function main(): Promise<void> {
                 errors.push(`pdth mod ${mod.id} file ${fileId}: ${e}`)
             }
         } else if (!indexedPdthModIds.has(mod.id)) {
-            let files: ModFile[] = []
+            let files: ModFile[]
             try {
                 files = await listModFiles(mod.id)
             } catch (e) {
@@ -1763,7 +1763,7 @@ async function main(): Promise<void> {
                 errors.push(`raid mod ${mod.id} file ${fileId}: ${e}`)
             }
         } else if (!indexedRaidModIds.has(mod.id)) {
-            let files: ModFile[] = []
+            let files: ModFile[]
             try {
                 files = await listModFiles(mod.id)
             } catch (e) {

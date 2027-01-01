@@ -94,6 +94,7 @@ export function parseFile(value: unknown): ModFile {
 // An uploader chooses this name, so it is display data and never a path: only its last segment
 // survives, control characters are dropped, and a dot-only or blank name leaves nothing.
 function sanitizedFilename(value: string): string | null {
+    // oxlint-disable-next-line no-control-regex -- matching control characters is the point
     const segment = (value.split(/[\\/]/).pop() ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim()
     if (!segment || segment === '.' || segment === '..') return null
     return segment

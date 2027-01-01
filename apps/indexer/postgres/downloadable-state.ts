@@ -371,8 +371,7 @@ export async function settleDownloadable(
 export async function deferDownloadable(
     db: Database,
     state: DownloadableState,
-    now: Date,
-    error: string
+    now: Date
 ): Promise<void> {
     const attempts = state.attempts + 1
     const delay = Math.min(24 * 60 * 60 * 1000, 15 * 60 * 1000 * 2 ** Math.min(attempts - 1, 7))

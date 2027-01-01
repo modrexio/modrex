@@ -135,7 +135,7 @@ async function processDownloadable(
         const subject = `${game} mod ${listing.remote_id} ${state.input.kind} ${state.input.remoteId}`
         if (error instanceof TransientFetchError) {
             console.warn(`${subject} deferred: ${error.message}`)
-            await deferDownloadable(db, state, now, error.message)
+            await deferDownloadable(db, state, now)
             return { indexed: false, pending: true }
         }
         if (error instanceof UnusableDownloadError) {

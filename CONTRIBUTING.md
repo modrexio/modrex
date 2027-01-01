@@ -22,8 +22,8 @@ Scripts run as `bun <script>`, except `bun run build` and `bun run test`: plain 
 | `bun run build`         | Production build                                |
 | `bun typecheck`         | Type-check with Bun and Astro                   |
 | `bun format`            | Format all files through Bun                    |
-| `bun lint`              | Lint renderer source                            |
-| `bun run test`          | Run all tests (Rust + renderer)                 |
+| `bun lint`              | Lint every app                                  |
+| `bun run test`          | Run the tests of every app                      |
 | `bun checks`            | Run the full CI gate locally                    |
 | `bun generate-licenses` | Regenerate apps/desktop/THIRD_PARTY_LICENSES.md |
 
