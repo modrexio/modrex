@@ -41,6 +41,7 @@ const style = (codes: string) => (text: string) => `\x1b[${codes}m${text}\x1b[0m
 const accent = style('38;5;208')
 const dim = style('38;5;245')
 const bold = style('1')
+const selected = style('1;38;5;208')
 const green = style('32')
 const red = style('31')
 
@@ -160,8 +161,9 @@ function icon({ exit }: Server) {
 function sidebar(nameWidth: number) {
     return servers.map((server, i) => {
         const name = nameWidth ? ` ${server.name.padEnd(nameWidth)}` : ''
-        const color = i === shown ? bold : server.exit ? red : dim
-        return `${i === shown ? accent('▌') : ' '} ${icon(server)}${color(name)} ${dim(String(i + 1))} `
+        const color = i === shown ? selected : server.exit ? red : dim
+        const number = i === shown && !nameWidth ? selected : dim
+        return ` ${icon(server)}${color(name)} ${number(String(i + 1))} `
     })
 }
 
