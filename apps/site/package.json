@@ -24,7 +24,7 @@
         "@astrojs/mdx": "8.2.1",
         "@pagefind/default-ui": "1.6.0",
         "@tailwindcss/vite": "4.3.5",
-        "astro": "7.5.3",
+        "astro": "7.5.4",
         "bun-types": "1.5.0",
         "pagefind": "1.6.0",
         "prettier": "3.10.3",
@@ -32,7 +32,7 @@
         "sharp": "0.35.6",
         "tailwindcss": "4.3.3",
         "typescript": "6.0.3",
-        "vite": "8.4.5",
+        "vite": "8.4.6",
         "zod": "4.6.7"
     },
     "dependencies": {
@@ -40,7 +40,7 @@
         "@modrex/scrollbars": "workspace:*",
         "@astrojs/sitemap": "3.7.8",
         "@astrojs/starlight": "0.43.4",
-        "lucide": "1.94.0",
+        "lucide": "1.96.0",
         "p5": "2.4.0"
     }
 }
