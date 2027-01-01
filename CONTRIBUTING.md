@@ -32,7 +32,8 @@ Scripts run as `bun <script>`, except `bun run build` and `bun run test`: plain 
 | `bun generate-licenses` | Regenerate apps/desktop/THIRD_PARTY_LICENSES.md |
 
 `bun dev` shows one log at a time. Pick a server in the sidebar with the mouse, the arrow keys or its
-number, and scroll with the wheel. To select text with the mouse, hold Shift.
+number, and scroll with the wheel. To select text with the mouse, hold Shift, or Option
+in some macOS terminals.
 
 `bun dev:desktop` and `bun dev:preview` use the same port, so run one at a time.
 

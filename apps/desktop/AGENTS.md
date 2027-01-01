@@ -23,7 +23,7 @@ say:
 
 ### Browser preview
 
-`bun dev:preview` runs the renderer in a browser against fixtures, with no Rust backend. Its state
+`bun dev-preview` runs the renderer in a browser against fixtures, with no Rust backend. Its state
 comes from independent URL dimensions, parsed in `src/renderer/preview/previewState.ts`. Add a value
 to the dimension that owns the behavior, and a new dimension only for a genuinely independent state.
 Never add a cross-product name such as `offline-large-library`. The old `?scenario=` values are

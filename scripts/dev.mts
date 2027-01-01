@@ -37,8 +37,9 @@ const CONTROL =
     /(\x1b\[[\d;:]*m)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b.?|[\x00-\x08\x0b-\x1f\x7f]/g
 
 const style = (codes: string) => (text: string) => `\x1b[${codes}m${text}\x1b[0m`
-const accent = style('38;2;248;125;54')
-const dim = style('38;2;146;140;135')
+// From the 256 color palette, since older versions of Terminal on macOS have no true color.
+const accent = style('38;5;208')
+const dim = style('38;5;245')
 const bold = style('1')
 const green = style('32')
 const red = style('31')
@@ -95,10 +96,12 @@ function show(index: number) {
     total = 0
 }
 
-// The terminal cannot select one pane, so copying goes through its clipboard sequence.
+// The terminal cannot select one pane, so copying goes through its clipboard sequence. Terminal on
+// macOS ignores that sequence.
 function copy() {
     const text = Bun.stripANSI(view.join('\n')).trim()
-    stdout.write(`\x1b]52;c;${Buffer.from(text).toString('base64')}\x07`)
+    if (process.platform === 'darwin') Bun.spawn(['pbcopy'], { stdin: Buffer.from(text) })
+    else stdout.write(`\x1b]52;c;${Buffer.from(text).toString('base64')}\x07`)
     notice = 'copied'
 }
 
@@ -112,9 +115,12 @@ function open(url?: string) {
         win32: ['cmd', '/c', 'start', url],
         darwin: ['open', url],
     }
-    Bun.spawn(openers[process.platform] ?? ['xdg-open', url], {
-        stdio: ['ignore', 'ignore', 'ignore'],
-    })
+    const opener = openers[process.platform] ?? ['xdg-open', url]
+    if (!Bun.which(opener[0]!)) {
+        notice = `${opener[0]} is not installed`
+        return
+    }
+    Bun.spawn(opener, { stdio: ['ignore', 'ignore', 'ignore'] })
 }
 
 function press(key: string) {
@@ -132,6 +138,18 @@ function press(key: string) {
     if (key === '\x1b[6~') scrolled -= height
     // Terminals disagree on what End sends.
     if (['\x1b[F', '\x1bOF', '\x1b[4~'].includes(key)) scrolled = 0
+}
+
+function click(event: string) {
+    if (event.endsWith('m')) return
+    const [button, column, row] = event.slice(3, -1).split(';').map(Number)
+    if (button === 64) scrolled += 3
+    if (button === 65) scrolled -= 3
+    if (button !== 0) return
+    const target = clickable.find(
+        (area) => area.row === row && column! > area.from && column! <= area.to
+    )
+    target?.run()
 }
 
 function icon({ exit }: Server) {
@@ -231,19 +249,19 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => p
 stdout.write('\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1006h')
 stdout.on('resize', () => (stale = true))
 stdin.setRawMode(true)
+
+const KEYS = /\x1b\[<\d+;\d+;\d+[Mm]|\x1b\[[\d;]*[A-Za-z~]|\x1bO[A-Z]|[^]/g
+const UNFINISHED = /\x1b(?:O|\[[<\d;]*)?$/
+let pending = ''
+
+// One chunk can hold several keys or end in the middle of one.
 stdin.on('data', (data) => {
     stale = true
-    const input = data.toString()
-    const mouse = [...input.matchAll(/\x1b\[<(\d+);(\d+);(\d+)M/g)]
-    if (!input.startsWith('\x1b[<')) press(input)
-    for (const [button, column, row] of mouse.map((event) => event.slice(1).map(Number))) {
-        if (button === 64) scrolled += 3
-        if (button === 65) scrolled -= 3
-        if (button !== 0) continue
-        const target = clickable.find(
-            (area) => area.row === row && column! > area.from && column! <= area.to
-        )
-        target?.run()
+    const input = pending + data.toString()
+    pending = input.match(UNFINISHED)?.[0] ?? ''
+    for (const [key] of input.slice(0, input.length - pending.length).matchAll(KEYS)) {
+        if (key.startsWith('\x1b[<')) click(key)
+        else press(key)
     }
 })
 setInterval(draw, 50)
